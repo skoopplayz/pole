@@ -9,6 +9,10 @@ const elements = {
 };
 
 const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=" };
+const searchAnchor = document.createElement("div");
+searchAnchor.className = "search-anchor";
+elements.startSearchForm.before(searchAnchor);
+searchAnchor.append(elements.startSearchForm, elements.suggestions);
 const DEFAULT_SETTINGS = { transport: "libcurl", searchEngine: "duckduckgo", wispUrl: "", cloak: false, theme: "aurora", glass: true, reducedMotion: false, recents: true };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }

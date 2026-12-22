@@ -383,6 +383,14 @@ body[data-theme=light] {
   padding:0 10px 0 18px;
 }
 #start-search-input { font-size:14px; }
+.search-anchor { position:relative; width:min(680px,100%); flex-shrink:0; z-index:6; }
+.search-anchor .start-search { width:100%; }
+.search-anchor .search-suggestions {
+  position:absolute; top:100%; left:0; width:100%;
+  max-height:min(320px,40dvh); overflow-y:auto;
+  scrollbar-width:none;
+}
+.search-anchor .search-suggestions::-webkit-scrollbar { display:none; }
 #engine-button { background:var(--chrome-tile); color:var(--ink); padding:10px 13px; }
 .sidebar:not(.collapsed) .pinned-apps { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .sidebar .pinned-apps .app-tile { background:var(--chrome-tile); border-radius:11px; }
