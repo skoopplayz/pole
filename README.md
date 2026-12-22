@@ -1,5 +1,21 @@
 # Polestar
 
+Open Settings → General → Extension catalog to install official Chromium ZIP releases from [uBlock Origin](https://github.com/gorhill/uBlock/releases) or [AdGuard](https://github.com/AdguardTeam/AdguardBrowserExtension/releases). Extensions run through Sapphire, not native Chrome; compatibility varies. Reload open sites after installation. Restart the server after updating dependencies or routes.
+
+Drag the sidebar's right edge to resize; click the edge to collapse or expand. Drag a tab near the collapsed edge to expand it. Tabler icons are served locally from the installed package.
+
+## Sapphire extensions
+
+The toolbar puzzle button opens the catalog. Enable, disable, or remove installed extensions there. Extensions may access visited sites; only install ones you trust.
+
+The browser bundle `public/sapphire.js` is checked in for production Docker builds. After changing Sapphire or its entry point, run `npx esbuild sapphire-entry.ts --bundle --format=esm --platform=browser --outfile=public/sapphire.js --minify`. Sapphire requires the pinned Scramjet controller version in `package.json`. Restart the server after dependency changes and reload Polestar. Permission requests are denied by default; extensions requiring additional permissions or unsupported browser UI may not work.
+
+## Bare compatibility
+
+Set a strong `BARE_TOKEN` environment variable to enable the separate TOMP Bare endpoint at `/bare/`. Bare HTTP and WebSocket requests must include `Authorization: Bearer <token>`. It is disabled by default. Use a trusted server-side client; never embed the token in public JavaScript. Scramjet's Libcurl and Epoxy transports continue to use Wisp, not Bare.
+
+The Chrome Web Store link opens the catalog in Polestar. A web page cannot install or execute Chrome extensions; supporting extension APIs requires a separate browser runtime. [Chemical](https://github.com/chemicaljs/chemical) is a separate Svelte proxy application, not a Chrome extension runtime.
+
 A vertical-tab browser shell using Scramjet 2, selectable Epoxy/Libcurl transports, and a bundled Wisp WebSocket server. Requires a long-running Node server or Docker container, not static hosting or short-lived serverless functions.
 
 ## Run locally

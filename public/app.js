@@ -8,14 +8,14 @@ const elements = {
   clearData: document.querySelector("#clear-data")
 };
 
-const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=" };
+const SEARCH_ENGINES = { duckduckgo: "https://html.duckduckgo.com/html/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=" };
 const DEFAULT_SETTINGS = { transport: "libcurl", searchEngine: "duckduckgo", wispUrl: "", cloak: false, theme: "aurora", glass: true, reducedMotion: false, recents: true };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []);
-let controller;  let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
+let controller; let sapphire; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
 const tabs = [];
 
 
@@ -23,20 +23,79 @@ function updateClock() { const now = new Date(); elements.clock.textContent = no
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
 function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
-function faviconForUrl(url) { try { return `/api/favicon?domain=${encodeURIComponent(new URL(url).hostname)}`; } catch { return ""; } }
-function updateDocumentCloak() { document.title = settings.cloak ? "New Tab" : "Polestar"; }
+function faviconForUrl(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    return host === "peekon.top" ? "https://peekon.top/favicon-32.png" : `/api/favicon?domain=${encodeURIComponent(host)}`;
+  } catch { return ""; }
+}
+function updateDocumentCloak() { document.title = settings.cloak ? "New Tab" : "Polestar — Private browsing, beautifully arranged"; }
+
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; }
 function setStartPlaceholder() { const name = settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine === "google" ? "Google" : "Brave"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? "Wisp Connected · Scramjet Ready" : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? " Wisp connected — Scramjet transport ready" : " Checking Polestar Wisp status…"; }
-function renderIcons() { window.lucide?.createIcons({ icons: window.lucide.icons, attrs: { "stroke-width": 1.8 } }); }
+const tablerNames = { "settings-2":"settings", sparkles:"sparkles", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right" };
+const iconCache = new Map();
+function renderIcons() {
+  document.querySelectorAll("i[data-lucide]").forEach((element) => {
+    if (element.dataset.lucide === "settings-2") {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.8");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.innerHTML = '<path d="M14 17H5M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>';
+      element.replaceWith(svg);
+      return;
+    }
+    const name = tablerNames[element.dataset.lucide];
+    if (!name) return;
+    if (!iconCache.has(name)) iconCache.set(name, fetch(`/tabler/${name}.svg`).then((response) => { if (!response.ok) throw new Error("Icon unavailable"); return response.text(); }));
+    iconCache.get(name).then((svg) => {
+      if (!element.isConnected) return;
+      const template = document.createElement("template");
+      template.innerHTML = svg;
+      const icon = template.content.firstElementChild;
+      icon.classList.add("tabler-icon");
+      icon.setAttribute("stroke-width", "1.7");
+      element.replaceWith(icon);
+    }).catch(() => { if (element.isConnected) window.lucide?.createIcons({ icons: window.lucide.icons }); });
+  });
+}
 function activeTab() { return tabs.find((tab) => tab.id === activeTabId); }
-function updateBookmarkButton() { const tab = activeTab(); const bookmarked = tab?.url && bookmarks.some((bookmark) => bookmark.url === tab.url); elements.bookmarkPage.classList.toggle("selected-control", Boolean(bookmarked)); elements.bookmarkPage.title = bookmarked ? "Remove favorite" : "Favorite page"; elements.bookmarkPage.querySelector("span").textContent = bookmarked ? "Remove favorite" : "Favorite page"; }
+function updateBookmarkButton() { const tab = activeTab(); const bookmarked = tab?.url && bookmarks.some((bookmark) => bookmark.url === tab.url); elements.bookmarkPage.classList.toggle("selected-control", Boolean(bookmarked)); elements.bookmarkPage.title = bookmarked ? "Remove favorite" : "Favorite page"; elements.bookmarkPage.querySelector("span").textContent = bookmarked ? "Remove favorite" : "Favorite page"; const topFavorite = document.querySelector("#page-favorite"); topFavorite.classList.toggle("selected-control", Boolean(bookmarked)); topFavorite.title = bookmarked ? "Remove favorite" : "Favorite page"; topFavorite.setAttribute("aria-label", topFavorite.title); topFavorite.setAttribute("aria-pressed", String(Boolean(bookmarked))); }
 function renderSuggestions(query = "") { const search = query.trim().toLowerCase(); const candidates = recentPages.filter((page) => page.title.toLowerCase().includes(search) || page.url.toLowerCase().includes(search)).slice(0, 4); elements.suggestions.replaceChildren(); if (!search) { elements.suggestions.classList.remove("visible"); return; } const createSuggestion = (label, value, icon) => { const button = document.createElement("button"); button.type = "button"; button.innerHTML = `<i data-lucide="${icon}"></i><span>${escapeText(label)}</span>`; button.addEventListener("click", () => { navigateActive(value); elements.startSearch.value = ""; elements.suggestions.classList.remove("visible"); }); elements.suggestions.append(button); }; candidates.forEach((page) => createSuggestion(page.title, page.url, "history")); createSuggestion(`Search ${settings.searchEngine} for “${query.trim()}”`, query, "search"); elements.suggestions.classList.add("visible"); renderIcons(); }
 
 function renderRecents() {
   elements.recentGrid.replaceChildren();
   if (!settings.recents || !recentPages.length) { const message = document.createElement("p"); message.className = "empty-recents"; message.textContent = settings.recents ? "Sites you visit will appear here." : "Recent pages are disabled in Privacy settings."; elements.recentGrid.append(message); return; }
-  recentPages.slice(0, 6).forEach((page) => { const button = document.createElement("button"); button.className = "recent-card"; const image = document.createElement("img"); image.src = faviconForUrl(page.url); image.alt = ""; image.onerror = () => { image.replaceWith(Object.assign(document.createElement("span"), { className: "recent-fallback", textContent: "✦" })); }; const name = document.createElement("span"); name.textContent = page.title; button.append(image, name); button.addEventListener("click", () => navigateActive(page.url)); elements.recentGrid.append(button); });
+  const seen = new Set();
+  for (const page of recentPages) {
+    const host = labelForUrl(page.url);
+    if (seen.has(host)) continue;
+    seen.add(host);
+    const button = document.createElement("button");
+    button.className = "recent-card";
+    button.title = page.url;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.alt = "";
+    image.onerror = () => image.replaceWith(Object.assign(document.createElement("span"), { className: "recent-fallback", textContent: host[0].toUpperCase() }));
+    image.src = faviconForUrl(page.url);
+    const name = document.createElement("span");
+    name.textContent = page.title || host;
+    if (page.title && page.title !== host) {
+      const domain = document.createElement("small");
+      domain.textContent = host;
+      name.append(domain);
+    }
+    button.append(image, name);
+    button.onclick = () => navigateActive(page.url);
+    elements.recentGrid.append(button);
+    if (seen.size === 6) break;
+  }
 }
 function renderBookmarks() {
   const section = document.querySelector(".bookmarks");
@@ -47,7 +106,7 @@ function renderBookmarks() {
     const button = document.createElement("button");
     button.className = "bookmark dynamic";
     button.title = item.url;
-    button.innerHTML = `<span class="bookmark-icon"><img src="${faviconForUrl(item.url)}" alt=""></span><span>${escapeText(item.title)}</span>`;
+    button.innerHTML = `<span class="bookmark-icon"><img crossorigin="anonymous" src="${faviconForUrl(item.url)}" alt=""></span><span>${escapeText(item.title)}</span>`;
     button.addEventListener("click", () => navigateActive(item.url));
     const remove = document.createElement("button");
     remove.className = "remove-link";
@@ -106,7 +165,10 @@ async function startEngine() {
     const transport = await createTransport(settings);
     const api = window.$scramjetController; const utils = window.$scramjetUtils;
     controller = new api.Controller({ serviceworker: navigator.serviceWorker.controller || registration.active, transport, config: { scramjetPath: "/scram/scramjet.js", wasmPath: "/scram/scramjet.wasm", injectPath: "/controller/controller.inject.js" } });
-    await controller.wait(); engineReady = true; window.polestarUtils = utils; checkWisp();
+    await controller.wait();
+    try { await initializeSapphire(); } catch (error) { console.error("Sapphire initialization failed", error); }
+    engineReady = true; window.polestarUtils = utils; checkWisp();
+    void ensureDefaultAdGuard();
     const selected = activeTabId;
     tabs.filter((tab) => !tab.isNewTab).forEach((tab) => navigateTab(tab, tab.url));
     switchTab(selected);
@@ -120,19 +182,125 @@ function showConnectionError(error) {
 }
 
 function createTab(url = null) { const tab = { id: `tab-${++tabCount}`, url, title: url ? labelForUrl(url) : "New Tab", frame: null, isNewTab: !url }; tabs.push(tab); switchTab(tab.id); if (url) navigateTab(tab, url); return tab; }
+document.querySelector("#ai-button").onclick = () => createTab("https://peekon.top/");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? "polestar://newtab" : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1); tab.frame?.element.remove(); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
-function renderTabs() { elements.tabs.replaceChildren(...tabs.map((tab) => { const button = document.createElement("button"); button.className = `tab-item ${tab.id === activeTabId ? "active" : ""}`; button.draggable = true; button.dataset.tabId = tab.id; const favicon = document.createElement("span"); favicon.className = "tab-favicon"; if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>'; else { const image = document.createElement("img"); image.src = faviconForUrl(tab.url); image.alt = ""; image.onerror = () => { favicon.innerHTML = '<i data-lucide="globe-2"></i>'; renderIcons(); }; favicon.append(image); } const title = document.createElement("span"); title.className = "tab-title"; title.textContent = tab.title; const close = document.createElement("span"); close.className = "close-tab"; close.setAttribute("aria-label", "Close tab"); close.textContent = "×"; button.append(favicon, title, close); button.addEventListener("click", (event) => event.target.closest(".close-tab") ? closeTab(tab.id) : switchTab(tab.id)); button.addEventListener("dragstart", () => button.classList.add("dragging")); button.addEventListener("dragend", () => button.classList.remove("dragging")); button.addEventListener("dragover", (event) => event.preventDefault()); button.addEventListener("drop", (event) => { event.preventDefault(); const dragged = document.querySelector(".tab-item.dragging")?.dataset.tabId; if (dragged && dragged !== tab.id) { const from = tabs.findIndex((item) => item.id === dragged); const to = tabs.findIndex((item) => item.id === tab.id); tabs.splice(to, 0, tabs.splice(from, 1)[0]); renderTabs(); } }); return button; })); renderIcons(); }
-function ensureFrame(tab) { if (tab.frame || !engineReady) return; const iframe = document.createElement("iframe"); iframe.title = tab.title; iframe.loading = "eager"; iframe.addEventListener("load", () => { try { const title = iframe.contentDocument?.title; if (title) { tab.title = title; iframe.title = title; const recent = recentPages.find((page) => page.url === tab.url); if (recent) { recent.title = title; localStorage.setItem("polestar-recents", JSON.stringify(recentPages)); renderRecents(); } renderTabs(); } } catch {} }); elements.frames.append(iframe); const utils = window.polestarUtils; tab.frame = controller.createFrame(iframe, { plugins: [new utils.HttpCachePlugin(), new utils.UrlWatcherPlugin((url) => { tab.url = url; tab.title = labelForUrl(url); tab.isNewTab = false; iframe.title = tab.title; rememberPage(url); if (activeTabId === tab.id) elements.address.value = url; renderTabs(); }), new utils.CatchEscapedLinksPlugin((url) => { createTab(url.href); return new URL(location.href); })] }); }
-function navigateTab(tab, url) { if (!url) return; tab.url = url; tab.title = labelForUrl(url); tab.isNewTab = false; rememberPage(url); if (!engineReady) { elements.startPage.classList.remove("hidden"); toast("The proxy is not ready yet. Open Settings to inspect or retry the connection."); renderTabs(); return; } ensureFrame(tab); tab.frame.go(url); switchTab(tab.id); }
+function renderTabs() {
+  const existing = new Map([...elements.tabs.children].map((node) => [node.dataset.tabId, node]));
+  for (const tab of tabs) {
+    let button = existing.get(tab.id);
+    if (!button) {
+      button = document.createElement("button");
+      button.className = "tab-item";
+      button.dataset.tabId = tab.id;
+      button.draggable = true;
+      button.innerHTML = '<span class="tab-favicon"></span><span class="tab-title"></span><span class="close-tab" aria-label="Close tab">×</span>';
+      button.onclick = (event) => event.target.closest(".close-tab") ? closeTab(tab.id) : switchTab(tab.id);
+      button.oncontextmenu = (event) => { event.preventDefault(); showTabMenu(tab, event.clientX, event.clientY); };
+      button.onkeydown = (event) => {
+        if (event.key === "Delete") { event.preventDefault(); closeTab(tab.id); }
+        if (event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          const index = tabs.indexOf(tab);
+          const next = index + (event.key === "ArrowUp" ? -1 : 1);
+          if (next < 0 || next >= tabs.length) return;
+          [tabs[index], tabs[next]] = [tabs[next], tabs[index]];
+          const target = elements.tabs.querySelector(`[data-tab-id="${tabs[next + (next < index ? 1 : -1)]?.id}"]`);
+          if (next < index) elements.tabs.insertBefore(button, target);
+          else elements.tabs.insertBefore(button, target?.nextSibling || null);
+          button.focus();
+        }
+      };
+      button.ondragstart = (event) => { event.dataTransfer.setData("text/plain", tab.id); event.dataTransfer.effectAllowed = "move"; button.classList.add("dragging"); };
+      button.ondragend = () => {
+        const order = [...elements.tabs.children].map((node) => node.dataset.tabId);
+        tabs.sort((first, second) => order.indexOf(first.id) - order.indexOf(second.id));
+        button.classList.remove("dragging");
+        renderTabs();
+      };
+      button.ondragover = (event) => {
+        event.preventDefault();
+        const dragged = elements.tabs.querySelector(".dragging");
+        if (!dragged || dragged === button) return;
+        const bounds = button.getBoundingClientRect();
+        elements.tabs.insertBefore(dragged, event.clientY < bounds.top + bounds.height / 2 ? button : button.nextSibling);
+      };
+      button.ondrop = (event) => {
+        event.preventDefault();
+        const order = [...elements.tabs.children].map((node) => node.dataset.tabId);
+        tabs.sort((first, second) => order.indexOf(first.id) - order.indexOf(second.id));
+      };
+      elements.tabs.append(button);
+    }
+    existing.delete(tab.id);
+    button.classList.toggle("active", tab.id === activeTabId);
+    button.querySelector(".tab-title").textContent = tab.title;
+    const faviconKey = tab.isNewTab ? "new" : labelForUrl(tab.url);
+    if (button.dataset.favicon !== faviconKey) {
+      button.dataset.favicon = faviconKey;
+      const favicon = button.querySelector(".tab-favicon");
+      if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
+      else {
+        const image = document.createElement("img");
+        image.crossOrigin = "anonymous";
+        image.src = faviconForUrl(tab.url);
+        image.alt = "";
+        image.onerror = () => { favicon.textContent = "◎"; };
+        favicon.replaceChildren(image);
+      }
+    }
+  }
+  for (const node of existing.values()) node.remove();
+  renderIcons();
+}
+function ensureFrame(tab) { if (tab.frame || !engineReady) return; const iframe = document.createElement("iframe"); iframe.title = tab.title; iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation"); iframe.loading = "eager"; iframe.addEventListener("load", () => { iframe.classList.remove("loading"); applyTabMute(tab); }); iframe.addEventListener("load", () => { try { const title = iframe.contentDocument?.title; if (title) { tab.title = title; iframe.title = title; const recent = recentPages.find((page) => page.url === tab.url); if (recent) { recent.title = title; localStorage.setItem("polestar-recents", JSON.stringify(recentPages)); renderRecents(); } renderTabs(); } } catch {} }); elements.frames.append(iframe); const utils = window.polestarUtils; tab.frame = controller.createFrame(iframe, { plugins: [...(sapphire ? [sapphire.createPlugin(Number(tab.id.split("-")[1]))] : []), new utils.HttpCachePlugin(), new utils.UrlWatcherPlugin((url) => { tab.url = url; tab.title = labelForUrl(url); tab.isNewTab = false; iframe.title = tab.title; rememberPage(url); if (activeTabId === tab.id) {
+    elements.address.value = url;
+    if (document.activeElement !== pageInput) pageInput.value = url;
+    updateBookmarkButton();
+  } renderTabs(); }), new utils.CatchEscapedLinksPlugin((url) => { navigateTab(tab, url.href); return new URL(location.href); })] }); }
+function navigateTab(tab, url) { if (!url) return; tab.url = url; tab.title = labelForUrl(url); tab.isNewTab = false; rememberPage(url); if (!engineReady) { elements.startPage.classList.remove("hidden"); toast("The proxy is not ready yet. Open Settings to inspect or retry the connection."); renderTabs(); return; } ensureFrame(tab); tab.frame.element.classList.add("loading"); tab.frame.go(url); switchTab(tab.id); }
 function navigateActive(value) { const url = resolveInput(value); const tab = tabs.find((item) => item.id === activeTabId); if (url && tab) navigateTab(tab, url); }
 function activeFrameAction(action) { const tab = tabs.find((item) => item.id === activeTabId); if (tab?.frame && typeof tab.frame[action] === "function") tab.frame[action](); }
 function toggleBookmark() { const tab = activeTab(); if (!tab?.url || tab.isNewTab) return; const index = bookmarks.findIndex((bookmark) => bookmark.url === tab.url); if (index >= 0) bookmarks.splice(index, 1); else bookmarks.unshift({ url: tab.url, title: tab.title }); localStorage.setItem("polestar-bookmarks", JSON.stringify(bookmarks)); renderBookmarks(); updateBookmarkButton(); }
+function applyTabMute(tab) {
+  try { tab.frame?.element.contentDocument?.querySelectorAll("audio,video").forEach((media) => { media.muted = Boolean(tab.muted); }); }
+  catch { toast("This page does not allow Polestar to mute its media."); }
+}
+let tabMenu;
+function closeTabMenu() { tabMenu?.remove(); tabMenu = null; }
+function showTabMenu(tab, x, y) {
+  closeTabMenu();
+  const menu = document.createElement("div");
+  menu.className = "tab-context-menu";
+  menu.setAttribute("role", "menu");
+  const add = (label, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
+    button.textContent = label;
+    button.onclick = () => { closeTabMenu(); action(); };
+    menu.append(button);
+  };
+  add(tab.muted ? "Unmute tab" : "Mute tab", () => { tab.muted = !tab.muted; applyTabMute(tab); });
+  if (!tab.isNewTab) {
+    add("Reload tab", () => tab.frame?.reload());
+    add("Duplicate tab", () => createTab(tab.url));
+    add(bookmarks.some((item) => item.url === tab.url) ? "Remove favorite" : "Favorite page", () => { switchTab(tab.id); toggleBookmark(); });
+  }
+  add("Close tab", () => closeTab(tab.id));
+  document.body.append(menu);
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  tabMenu = menu;
+  menu.querySelector("button")?.focus();
+}
+document.addEventListener("pointerdown", (event) => { if (tabMenu && !tabMenu.contains(event.target)) closeTabMenu(); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeTabMenu(); });
 function toggleSplitScreen() { if (splitTabId) { splitTabId = undefined; } else { const other = tabs.find((tab) => tab.frame && tab.id !== activeTabId); if (!other || !activeTab()?.frame) return toast("Open two websites, then choose split view."); splitTabId = other.id; } switchTab(activeTabId); }
 async function toggleFullscreen() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { toast("Fullscreen is unavailable in this browser."); } }
-async function applySettings() { const next = { ...settings, transport: document.querySelector("#proxy-transport").value, searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloak: elements.cloak.checked, theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked };
-  const save = document.querySelector("#save-settings");
-  save.disabled = true;
+let savingSettings = false;
+async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloak: elements.cloak.checked, theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked };
+  savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
     next.wispUrl = normalizeWispUrl(next.wispUrl);
@@ -150,7 +318,7 @@ async function applySettings() { const next = { ...settings, transport: document
     toast(error.message || "Could not switch transport. Your previous settings are unchanged.");
     showConnectionError(error);
     console.error("Polestar transport switch failed", error);
-  } finally { save.disabled = false; }
+  } finally { savingSettings = false; }
 }
 function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; elements.cloak.checked = settings.cloak; elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; }
 
@@ -181,6 +349,9 @@ async function checkWisp() {
   } catch (error) { if (generation === connectionGeneration) showConnectionError(error); }
 }
 elements.settings.addEventListener("close", () => { applyAppearance(); if (engineReady) checkWisp(); });
+elements.settings.addEventListener("close", () => {
+  if (!savingSettings) void applySettings();
+});
 document.querySelector("#retry-connection").addEventListener("click", async () => {
   if (!engineReady) await initializeEngine();
   else await checkWisp();
@@ -203,6 +374,27 @@ document.querySelectorAll("input[name=theme]").forEach((radio) => radio.addEvent
 elements.settings.addEventListener("close", applyAppearance);
 elements.wispUrl.addEventListener("input", () => elements.wispUrl.setCustomValidity(/^wss?:\/\//.test(elements.wispUrl.value) ? "" : "Enter a ws:// or wss:// address."));
 elements.startSearch.addEventListener("keydown", (event) => { if (event.key === "Escape") elements.suggestions.classList.remove("visible"); if (event.key === "ArrowDown") { event.preventDefault(); elements.suggestions.querySelector("button")?.focus(); } });
+let suggestionTimer;
+elements.startSearch.addEventListener("input", () => {
+  clearTimeout(suggestionTimer);
+  const query = elements.startSearch.value.trim();
+  if (query.length < 2 || isUrl(query)) return;
+  suggestionTimer = setTimeout(async () => {
+    try {
+      const response = await fetch(`/api/suggest?q=${encodeURIComponent(query)}`);
+      const suggestions = await response.json();
+      if (elements.startSearch.value.trim() !== query || !elements.suggestions.classList.contains("visible")) return;
+      for (const phrase of suggestions.slice(0, 4)) {
+        if (typeof phrase !== "string" || phrase.toLowerCase() === query.toLowerCase()) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = phrase;
+        button.onclick = () => { navigateActive(phrase); elements.startSearch.value = ""; elements.suggestions.classList.remove("visible"); };
+        elements.suggestions.insertBefore(button, elements.suggestions.lastElementChild);
+      }
+    } catch {}
+  }, 180);
+});
 const divider = document.createElement("div");
 divider.className = "split-divider";
 divider.setAttribute("role", "separator");
@@ -236,14 +428,40 @@ function renderShortcuts(group) {
     button.title = item.title;
     button.setAttribute("aria-label", item.title);
     const image = document.createElement("img");
+    image.crossOrigin = "anonymous";
     image.src = faviconForUrl(item.url);
     image.alt = "";
     image.addEventListener("error", () => { image.replaceWith(Object.assign(document.createElement("span"), { textContent: "✦" })); });
     button.append(image);
     if (group.key !== "polestar-pinned") button.append(Object.assign(document.createElement("span"), { textContent: item.title }));
     button.addEventListener("click", () => navigateActive(item.url));
-    group.container.append(button);
+    if (group.key === "polestar-pinned") {
+      const wrapper = document.createElement("div");
+      wrapper.className = "pin-wrap";
+      const remove = document.createElement("button");
+      remove.className = "pin-remove";
+      remove.type = "button";
+      remove.innerHTML = '<i data-lucide="x"></i>';
+      remove.setAttribute("aria-label", `Remove ${item.title}`);
+      remove.onclick = () => {
+        group.items = group.items.filter((entry) => entry !== item);
+        localStorage.setItem(group.key, JSON.stringify(group.items));
+        renderShortcuts(group);
+      };
+      wrapper.append(button, remove);
+      group.container.append(wrapper);
+    } else group.container.append(button);
   });
+  if (group.key === "polestar-pinned") {
+    const add = document.createElement("button");
+    add.className = "app-tile add-tile";
+    add.title = "Add shortcut";
+    add.setAttribute("aria-label", add.title);
+    add.innerHTML = '<i data-lucide="plus"></i>';
+    add.addEventListener("click", () => document.querySelector("#add-pin-modal").showModal());
+    group.container.append(add);
+    renderIcons();
+  }
 }
 function addShortcutFields(item = { title: "", url: "" }) {
   const row = document.createElement("div");
@@ -281,7 +499,6 @@ function editShortcuts(group) {
   group.items.forEach(addShortcutFields);
   shortcutDialog.showModal();
 }
-document.querySelector("#edit-pinned").addEventListener("click", () => editShortcuts(shortcutGroups[0]));
 const editStart = document.createElement("button");
 editStart.className = "edit-start-shortcuts";
 editStart.textContent = "Edit shortcuts";
@@ -332,4 +549,406 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("focusin", (event) => {
   if (!event.target.closest(".more-controls")) closeMoreMenu();
 });
+
+const engineButton = document.querySelector("#engine-button");
+const soundToggle = document.querySelector("#sound-toggle");
+let soundEnabled = readStored("polestar-sounds", true);
+let audioContext;
+elements.settingsButton.addEventListener("click", () => { soundToggle.checked = soundEnabled; });
+elements.settings.addEventListener("close", () => {
+  soundEnabled = soundToggle.checked;
+  localStorage.setItem("polestar-sounds", JSON.stringify(soundEnabled));
+});
+document.addEventListener("click", (event) => {
+  if (!soundEnabled || !event.target.closest("button, .theme-card, .toggle-row")) return;
+  try {
+    audioContext ||= new AudioContext();
+    if (audioContext.state === "suspended") void audioContext.resume();
+    const tone = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    const now = audioContext.currentTime;
+    tone.type = "sine";
+    tone.frequency.setValueAtTime(540, now);
+    tone.frequency.exponentialRampToValueAtTime(360, now + 0.045);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.025, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+    tone.connect(gain).connect(audioContext.destination);
+    tone.start(now);
+    tone.stop(now + 0.07);
+    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+  } catch {}
+});
+const startPage = document.querySelector("#start-page");
+startPage.addEventListener("pointermove", (event) => {
+  const bounds = startPage.getBoundingClientRect();
+  startPage.style.setProperty("--cursor-x", `${event.clientX - bounds.left}px`);
+  startPage.style.setProperty("--cursor-y", `${event.clientY - bounds.top}px`);
+  startPage.classList.add("cursor-active");
+});
+startPage.addEventListener("pointerleave", () => startPage.classList.remove("cursor-active"));
+async function initializeSapphire() {
+  const { Sapphire } = await import("./sapphire.js");
+  const findTab = (id) => tabs.find((tab) => Number(tab.id.split("-")[1]) === id);
+  const info = (tab) => tab ? { id: Number(tab.id.split("-")[1]), windowId: 1, url: tab.url || "polestar://newtab", title: tab.title, active: tab.id === activeTabId } : null;
+  sapphire = new Sapphire({ controller, host: {
+    getTabId: (win) => info(tabs.find((tab) => tab.frame?.element?.contentWindow === win))?.id ?? null,
+    getTab: (id) => info(findTab(id)),
+    getAllTabs: () => tabs.map(info),
+    getActiveTabId: () => info(activeTab())?.id ?? null,
+    getTabWindow: (id) => findTab(id)?.frame?.element?.contentWindow ?? null,
+    navigateTab: (id, url) => { if (id === null) createTab(sapphire.resolveUrl(url)); else { const tab = findTab(id); if (tab) navigateTab(tab, sapphire.resolveUrl(url)); } },
+    createTab: (url, options) => { const tab = createTab(sapphire.resolveUrl(url)); return info(tab).id; },
+    closeTab: (id) => { const tab = findTab(id); if (tab) closeTab(tab.id); },
+    activateTab: (id) => { const tab = findTab(id); if (tab) switchTab(tab.id); },
+    reloadTab: (id) => findTab(id)?.frame?.reload(),
+    goBack: (id) => findTab(id)?.frame?.back(),
+    goForward: (id) => findTab(id)?.frame?.forward(),
+    openPopup: (id, tabId) => { void showExtensionPopup(id, tabId); return true; },
+    closePopup: () => closeExtensionPopup(),
+    requestPermissions: () => false
+  }});
+  await sapphire.init();
+  sapphire.onChange(renderExtensionToolbar);
+  renderExtensionToolbar();
+}
+document.querySelector("#open-web-store").addEventListener("click", () => toast("AdGuard is managed by Polestar."));
+const engineMenu = document.querySelector("#engine-menu");
+const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"] };
+function renderSettingsEngines() {
+  const container = document.querySelector("#settings-engine-options");
+  container.replaceChildren();
+  const selected = engineLabels[elements.searchEngine.value] || engineLabels.duckduckgo;
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "settings-engine-trigger";
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML = `<img class="settings-engine-icon" src="/api/favicon?domain=${selected[1]}" alt=""><span>${selected[0]}</span><i data-lucide="chevron-down"></i>`;
+  const options = document.createElement("div");
+  options.className = "settings-engine-menu";
+  options.hidden = true;
+  trigger.onclick = () => {
+    options.hidden = !options.hidden;
+    trigger.setAttribute("aria-expanded", String(!options.hidden));
+  };
+  for (const [key, [name, domain]] of Object.entries(engineLabels)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-engine-option";
+    button.setAttribute("aria-pressed", String(elements.searchEngine.value === key));
+    const image = document.createElement("img");
+    image.className = "settings-engine-icon";
+    image.src = `/api/favicon?domain=${domain}`;
+    image.alt = "";
+    button.append(image, document.createTextNode(name));
+    button.onclick = () => { elements.searchEngine.value = key; renderSettingsEngines(); };
+    options.append(button);
+  }
+  container.append(trigger, options);
+  renderIcons();
+}
+elements.settingsButton.addEventListener("click", renderSettingsEngines);
+function renderEnginePicker() {
+  const [label, icon] = engineLabels[settings.searchEngine] || engineLabels.duckduckgo;
+  engineButton.innerHTML = `<img class="engine-logo" src="/api/favicon?domain=${icon}" alt=""><span>${label}</span><i data-lucide="chevron-down"></i>`;
+  engineMenu.replaceChildren();
+  Object.entries(engineLabels).forEach(([key, [name, symbol]]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = `<img class="engine-logo" src="/api/favicon?domain=${symbol}" alt="">${name}`;
+    button.addEventListener("click", () => {
+      settings.searchEngine = key;
+      localStorage.setItem("polestar-settings", JSON.stringify(settings));
+      setStartPlaceholder();
+      closeEngineMenu();
+      renderEnginePicker();
+    });
+    engineMenu.append(button);
+  });
+  renderIcons();
+}
+function closeEngineMenu() { engineMenu.hidden = true; engineButton.setAttribute("aria-expanded", "false"); }
+engineButton.addEventListener("click", () => { engineMenu.hidden = !engineMenu.hidden; engineButton.setAttribute("aria-expanded", String(!engineMenu.hidden)); });
+document.addEventListener("click", (event) => { if (!event.target.closest(".engine-picker")) closeEngineMenu(); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeEngineMenu(); });
+elements.settings.addEventListener("close", renderEnginePicker);
+renderEnginePicker();
+const pageAddress = document.querySelector("#page-address");
+document.querySelector("#page-sidebar").onclick = () => elements.sidebar.classList.toggle("collapsed");
+document.querySelector("#page-back").onclick = () => activeFrameAction("back");
+document.querySelector("#page-forward").onclick = () => activeFrameAction("forward");
+document.querySelector("#page-reload").onclick = () => activeFrameAction("reload");
+document.querySelector("#page-fullscreen").onclick = toggleFullscreen;
+document.querySelector("#page-favorite").onclick = toggleBookmark;
+document.querySelector("#page-split").onclick = toggleSplitScreen;
+document.querySelector("#page-store")?.remove();
+
+let extensionPopup;
+function closeExtensionPopup() {
+  if (!extensionPopup) return;
+  const { panel, frame } = extensionPopup;
+  extensionPopup = null;
+  sapphire?.unmountExtensionPopup(frame);
+  panel.remove();
+}
+async function showExtensionPopup(id, tabId, full = false) {
+  if (extensionPopup?.id === id && !full) return true;
+  closeExtensionPopup();
+  const panel = document.createElement("div");
+  panel.className = "extension-popup";
+  const header = document.createElement("div");
+  header.className = "extension-popup-header";
+  const title = document.createElement("span");
+  const extension = sapphire.getInstalledExtensions(tabId).find((item) => item.id === id);
+  const options = extension?.manifest.options_ui?.page || extension?.manifest.options_page;
+  const useOptions = options && (full || !extension.hasPopup);
+  panel.classList.toggle("options-panel", Boolean(useOptions));
+  if (options && !useOptions) {
+    const settingsLink = document.createElement("button");
+    settingsLink.className = "extension-settings";
+    settingsLink.textContent = "Settings";
+    settingsLink.onclick = () => showExtensionPopup(id, tabId, true);
+    header.append(title, settingsLink);
+  } else header.append(title);
+  title.textContent = extension?.name || "Extension";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "Close extension panel");
+  close.onclick = closeExtensionPopup;
+  header.append(close);
+  const frame = document.createElement("iframe");
+  frame.title = "Extension popup";
+  panel.append(header, frame);
+  document.body.append(panel);
+  extensionPopup = { panel, frame, id };
+  try {
+    const mounted = useOptions
+      ? await sapphire.mountExtensionPage(frame, id, options, tabId)
+      : await sapphire.mountExtensionPopup(frame, id, tabId);
+    if (!mounted) {
+      if (extensionPopup?.frame === frame) closeExtensionPopup();
+      toast("This extension does not provide a compatible popup.");
+      return false;
+    }
+    if (extensionPopup?.frame !== frame) sapphire.unmountExtensionPopup(frame);
+    return true;
+  } catch (error) {
+    if (extensionPopup?.frame === frame) closeExtensionPopup();
+    toast(error.message || "Could not open extension.");
+    return false;
+  }
+}
+document.addEventListener("pointerdown", (event) => {
+  if (extensionPopup && !event.target.closest(".extension-popup, .extension-action")) closeExtensionPopup();
+});
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeExtensionPopup(); });
+
+function renderExtensionToolbar() {
+  const actions = document.querySelector(".page-actions");
+  actions.querySelectorAll(".extension-action").forEach((button) => button.remove());
+  for (const extension of sapphire?.getInstalledExtensions() || []) {
+    if (!extension.enabled) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "extension-action";
+    button.title = extension.name;
+    const image = document.createElement("img");
+    image.src = extension.id === "cjpalhdlnbpafiamejdnhcphjbkeiagm" || extension.name === "uBlock Origin" ? "/ublock-icon.png" : extension.iconUrl || "";
+    image.alt = extension.name;
+    button.append(image);
+    button.onclick = () => {
+      if (extensionPopup?.id === extension.id) { closeExtensionPopup(); return; }
+      closeExtensionPopup();
+      const tabId = activeTab() ? Number(activeTab().id.split("-")[1]) : null;
+      void showExtensionPopup(extension.id, tabId);
+    };
+    actions.prepend(button);
+  }
+}
+function renderInstalledExtensions() {
+  const list = document.querySelector("#catalog-installed");
+  list.replaceChildren();
+  for (const extension of sapphire?.getInstalledExtensions() || []) {
+    const row = document.createElement("div");
+    row.className = "catalog-entry";
+    const icon = document.createElement("img");
+    icon.src = extension.iconUrl || (extension.name === "uBlock Origin" ? "/ublock-icon.png" : "/polestar-logo.svg");
+    icon.alt = "";
+    icon.onerror = () => { icon.removeAttribute("src"); icon.className = "catalog-shield"; };
+    const name = document.createElement("span");
+    name.textContent = extension.name;
+    const toggle = document.createElement("button");
+    toggle.textContent = extension.enabled ? "Disable" : "Enable";
+    toggle.onclick = async () => {
+      try { await sapphire.setExtensionEnabled(extension.id, !extension.enabled); renderInstalledExtensions(); }
+      catch (error) { document.querySelector("#catalog-status").textContent = error.message; }
+    };
+    const remove = document.createElement("button");
+    remove.textContent = "Remove";
+    remove.onclick = async () => {
+      if (!confirm(`Remove ${extension.name}?`)) return;
+      try { await sapphire.uninstallExtension(extension.id); renderInstalledExtensions(); }
+      catch (error) { document.querySelector("#catalog-status").textContent = error.message; }
+    };
+    row.append(icon, name, toggle, remove);
+    list.append(row);
+  }
+  if (!list.childElementCount) list.textContent = "No extensions installed yet.";
+}
+function openCatalog() {
+  renderInstalledExtensions();
+  document.querySelector("#catalog-modal").showModal();
+}
+async function ensureDefaultAdGuard() {
+  const status = document.querySelector("#adguard-status");
+  if (!sapphire) { status.textContent = "AdGuard unavailable: extension runtime failed to start."; return; }
+  if (localStorage.getItem("polestar-adguard-initialized")) { status.textContent = "AdGuard setup completed."; return; }
+  try {
+    if (!sapphire.getInstalledExtensions().some((extension) => /adguard/i.test(extension.name))) {
+      status.textContent = "Installing AdGuard…";
+      const response = await fetch("/api/catalog/adguard");
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || "Official release download unavailable.");
+      await sapphire.installExtension(await response.arrayBuffer(), "adguard.zip");
+    }
+    localStorage.setItem("polestar-adguard-initialized", "1");
+    status.textContent = "AdGuard installed. Reload open pages to apply it.";
+    renderExtensionToolbar();
+  } catch (error) { status.textContent = `AdGuard setup failed: ${error.message}`; }
+}
+document.querySelector("#close-catalog").onclick = () => document.querySelector("#catalog-modal").close();
+async function installCatalogEntry(event, id, name) {
+  const status = document.querySelector("#catalog-status");
+  if (!sapphire || !engineReady) { status.textContent = "Proxy is not ready. Reload Polestar and try again."; return; }
+  if (!confirm(`Install ${name} from its official GitHub release? Extensions can access proxied websites.`)) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  status.textContent = "Downloading official release…";
+  try {
+    const response = await fetch(`/api/catalog/${id}`);
+    if (!response.ok) throw new Error("Official release unavailable. Restart the server if recently updated.");
+    await sapphire.installExtension(await response.arrayBuffer(), `${id}.zip`);
+    status.textContent = "Installed. Reload open sites to apply content scripts.";
+    renderExtensionToolbar();
+    renderInstalledExtensions();
+  } catch (error) { status.textContent = `Install failed: ${error.message}`; }
+  finally { button.disabled = false; }
+}
+document.querySelector("#install-ublock").onclick = (event) => installCatalogEntry(event, "ublock", "uBlock Origin");
+document.querySelector("#install-adguard").onclick = (event) => installCatalogEntry(event, "adguard", "AdGuard");
+
+const pinDialog = document.querySelector("#add-pin-modal");
+document.querySelector("#cancel-pin").onclick = () => pinDialog.close();
+document.querySelector("#add-pin-form").onsubmit = (event) => {
+  event.preventDefault();
+  const input = document.querySelector("#pin-url");
+  try {
+    const value = input.value.trim();
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
+    if (!["https:", "http:"].includes(url.protocol)) throw new Error();
+    const group = shortcutGroups[0];
+    group.items.push({ title: url.hostname.replace(/^www\./, ""), url: url.href });
+    localStorage.setItem(group.key, JSON.stringify(group.items));
+    renderShortcuts(group);
+    input.value = "";
+    pinDialog.close();
+  } catch { input.setCustomValidity("Enter an HTTP or HTTPS URL."); input.reportValidity(); }
+};
+document.querySelector("#pin-url").oninput = (event) => event.target.setCustomValidity("");
+
+const resizeHandle = document.querySelector("#sidebar-resize");
+let sidebarWidth = Math.max(180, Math.min(420, Number(localStorage.getItem("polestar-sidebar-width")) || 240));
+let resizeStart;
+function setSidebarWidth(width) {
+  sidebarWidth = Math.max(180, Math.min(420, width));
+  document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
+}
+setSidebarWidth(sidebarWidth);
+resizeHandle.onpointerdown = (event) => {
+  resizeStart = { x: event.clientX, collapsed: elements.sidebar.classList.contains("collapsed"), moved: false };
+  resizeHandle.setPointerCapture(event.pointerId);
+  elements.sidebar.classList.add("resizing");
+};
+resizeHandle.onpointermove = (event) => {
+  if (!resizeHandle.hasPointerCapture(event.pointerId)) return;
+  if (!resizeStart || (!resizeStart.moved && Math.abs(event.clientX - resizeStart.x) < 4)) return;
+  resizeStart.moved = true;
+  if (event.clientX < 95) elements.sidebar.classList.add("collapsed");
+  else { elements.sidebar.classList.remove("collapsed"); setSidebarWidth(event.clientX); }
+};
+function finishResize() { elements.sidebar.classList.remove("resizing"); localStorage.setItem("polestar-sidebar-width", String(sidebarWidth)); }
+resizeHandle.onpointerup = () => {
+  if (resizeStart && !resizeStart.moved) elements.sidebar.classList.toggle("collapsed", !resizeStart.collapsed);
+  resizeStart = null;
+  finishResize();
+};
+resizeHandle.onpointercancel = finishResize;
+resizeHandle.ondblclick = () => elements.sidebar.classList.toggle("collapsed");
+let autoExpanded = false;
+let sidebarHoverTimer;
+elements.sidebar.addEventListener("pointerenter", () => {
+  if (!elements.sidebar.classList.contains("collapsed") || resizeStart) return;
+  clearTimeout(sidebarHoverTimer);
+  sidebarHoverTimer = setTimeout(() => {
+    if (!elements.sidebar.matches(":hover") || resizeStart) return;
+    autoExpanded = true;
+    elements.sidebar.classList.remove("collapsed");
+  }, 380);
+});
+elements.sidebar.addEventListener("pointerleave", () => {
+  clearTimeout(sidebarHoverTimer);
+  if (!autoExpanded || resizeStart || elements.settings.open) return;
+  sidebarHoverTimer = setTimeout(() => {
+    if (elements.sidebar.matches(":hover")) return;
+    autoExpanded = false;
+    elements.sidebar.classList.add("collapsed");
+  }, 300);
+});
+elements.settings.addEventListener("close", () => {
+  if (autoExpanded && !elements.sidebar.matches(":hover")) {
+    autoExpanded = false;
+    elements.sidebar.classList.add("collapsed");
+  }
+});
+resizeHandle.onkeydown = (event) => {
+  if (!["ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === "Enter") elements.sidebar.classList.toggle("collapsed");
+  else { elements.sidebar.classList.remove("collapsed"); setSidebarWidth(sidebarWidth + (event.key === "ArrowRight" ? 16 : -16)); finishResize(); }
+};
+document.addEventListener("dragover", (event) => {
+  if (document.querySelector(".tab-item.dragging") && elements.sidebar.classList.contains("collapsed") && event.clientX < 90) elements.sidebar.classList.remove("collapsed");
+});
+const pageInput = document.querySelector("#page-address-input");
+pageAddress.addEventListener("submit", (event) => { event.preventDefault(); navigateActive(pageInput.value); });
+const originalSwitchTab = switchTab;
+switchTab = function(id) {
+  closeExtensionPopup();
+  originalSwitchTab(id);
+  const tab = activeTab();
+  pageAddress.hidden = !tab || tab.isNewTab;
+  pageInput.value = tab?.url || "";
+};
+const defaultApps = document.querySelector("#default-apps");
+for (const [name, url] of [["TikTok", "https://tiktok.com/"], ["Discord", "https://discord.com/app"], ["YouTube", "https://youtube.com/"]]) {
+  const button = document.createElement("button");
+  button.type = "button";
+  const image = document.createElement("img");
+  image.src = faviconForUrl(url);
+  image.alt = "";
+  const label = document.createElement("span");
+  label.textContent = name;
+  button.append(image, label);
+  button.addEventListener("click", () => navigateActive(url));
+  defaultApps.append(button);
+}
+function ensureNewTab() {
+  if (tabs.length) return;
+  tabs.push({ id: `tab-${++tabCount}`, url: null, title: "New Tab", frame: null, isNewTab: true });
+  renderTabs();
+}
+const originalNavigateTab = navigateTab;
+navigateTab = function(tab, url) { originalNavigateTab(tab, url); ensureNewTab(); };
+const originalCloseTab = closeTab;
+closeTab = function(id) { originalCloseTab(id); ensureNewTab(); };
 

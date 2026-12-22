@@ -39,7 +39,7 @@ export async function createTransport(config) {
   const wisp = normalizeWispUrl(config.wispUrl);
   if (!["epoxy", "libcurl"].includes(config.transport)) throw new Error("Choose Epoxy or Libcurl.");
   const module = config.transport === "epoxy" ? await import("/epoxy/index.mjs") : await import("/libcurl/index.mjs");
-  const options = config.transport === "epoxy" ? { wisp, wisp_v2: false } : { wisp, transport: "wisp" };
+  const options = config.transport === "epoxy" ? { wisp, wisp_v2: false } : { websocket: wisp };
   const transport = new module.default(options);
   let timer;
   try {

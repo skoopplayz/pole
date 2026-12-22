@@ -29,7 +29,15 @@ async function routeWhenReady(event) {
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
     });
   }
-  return $scramjetController.route(event);
+  try {
+    return await $scramjetController.route(event);
+  } catch (error) {
+    console.error("Polestar proxy request failed", error);
+    return new Response("Polestar could not load this resource. Check the Wisp connection and retry.", {
+      status: 502,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+    });
+  }
 }
 
 self.addEventListener("fetch", (event) => {
