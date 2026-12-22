@@ -37,6 +37,21 @@ app.get("/api/config", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.json({ wispUrl: defaultWispUrl });
 });
+app.get("/api/peek-config", async (_request, response) => {
+  response.set("Cache-Control", "no-store");
+  try {
+    const upstream = await fetch("https://peekon.top/api/config", {
+      redirect: "error",
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!upstream.ok) return response.sendStatus(502);
+    const config = await upstream.json();
+    if (!Array.isArray(config?.supportedModels)) return response.sendStatus(502);
+    response.json(config);
+  } catch {
+    response.sendStatus(502);
+  }
+});
 app.get("/api/suggest", async (request, response) => {
   const query = String(request.query.q || "").trim().slice(0, 100);
   if (!query) return response.json([]);

@@ -8,7 +8,7 @@ const elements = {
   clearData: document.querySelector("#clear-data")
 };
 
-const SEARCH_ENGINES = { duckduckgo: "https://html.duckduckgo.com/html/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=" };
+const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=" };
 const DEFAULT_SETTINGS = { transport: "libcurl", searchEngine: "duckduckgo", wispUrl: "", cloak: false, theme: "aurora", glass: true, reducedMotion: false, recents: true };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
@@ -124,7 +124,7 @@ function renderBookmarks() {
   });
   renderIcons();
 }
-function rememberPage(url) { if (!settings.recents || !/^https?:/i.test(url)) return; const title = labelForUrl(url); recentPages = [{ url, title }, ...recentPages.filter((page) => page.url !== url)].slice(0, 12); localStorage.setItem("polestar-recents", JSON.stringify(recentPages)); renderRecents(); }
+function rememberPage(url) { if (!settings.recents || recentPages[0]?.url === url || !/^https?:/i.test(url)) return; const title = labelForUrl(url); recentPages = [{ url, title }, ...recentPages.filter((page) => page.url !== url)].slice(0, 12); localStorage.setItem("polestar-recents", JSON.stringify(recentPages)); if (activeTab()?.isNewTab) renderRecents(); }
 
 let engineInitialization;
 async function initializeEngine() {
@@ -164,7 +164,12 @@ async function startEngine() {
     if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
     const transport = await createTransport(settings);
     const api = window.$scramjetController; const utils = window.$scramjetUtils;
-    controller = new api.Controller({ serviceworker: navigator.serviceWorker.controller || registration.active, transport, config: { scramjetPath: "/scram/scramjet.js", wasmPath: "/scram/scramjet.wasm", injectPath: "/controller/controller.inject.js" } });
+    controller = new api.Controller({
+      serviceworker: navigator.serviceWorker.controller || registration.active,
+      transport,
+      scramjetConfig: { flags: { sourcemaps: false, cleanErrors: false, allowFailedIntercepts: true } },
+      config: { scramjetPath: "/scram/scramjet.js", wasmPath: "/scram/scramjet.wasm", injectPath: "/controller/controller.inject.js" }
+    });
     await controller.wait();
     try { await initializeSapphire(); } catch (error) { console.error("Sapphire initialization failed", error); }
     engineReady = true; window.polestarUtils = utils; checkWisp();
@@ -184,7 +189,11 @@ function showConnectionError(error) {
 function createTab(url = null) { const tab = { id: `tab-${++tabCount}`, url, title: url ? labelForUrl(url) : "New Tab", frame: null, isNewTab: !url }; tabs.push(tab); switchTab(tab.id); if (url) navigateTab(tab, url); return tab; }
 document.querySelector("#ai-button").onclick = () => createTab("https://peekon.top/");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? "polestar://newtab" : tab.url; renderTabs(); updateBookmarkButton(); }
-function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1); tab.frame?.element.remove(); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
+function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1); if (tab.frame) {
+    tab.frame.element.remove();
+    const position = controller.frames.indexOf(tab.frame);
+    if (position >= 0) controller.frames.splice(position, 1);
+  } if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
 function renderTabs() {
   const existing = new Map([...elements.tabs.children].map((node) => [node.dataset.tabId, node]));
   for (const tab of tabs) {
@@ -253,12 +262,65 @@ function renderTabs() {
   for (const node of existing.values()) node.remove();
   renderIcons();
 }
-function ensureFrame(tab) { if (tab.frame || !engineReady) return; const iframe = document.createElement("iframe"); iframe.title = tab.title; iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation"); iframe.loading = "eager"; iframe.addEventListener("load", () => { iframe.classList.remove("loading"); applyTabMute(tab); }); iframe.addEventListener("load", () => { try { const title = iframe.contentDocument?.title; if (title) { tab.title = title; iframe.title = title; const recent = recentPages.find((page) => page.url === tab.url); if (recent) { recent.title = title; localStorage.setItem("polestar-recents", JSON.stringify(recentPages)); renderRecents(); } renderTabs(); } } catch {} }); elements.frames.append(iframe); const utils = window.polestarUtils; tab.frame = controller.createFrame(iframe, { plugins: [...(sapphire ? [sapphire.createPlugin(Number(tab.id.split("-")[1]))] : []), new utils.HttpCachePlugin(), new utils.UrlWatcherPlugin((url) => { tab.url = url; tab.title = labelForUrl(url); tab.isNewTab = false; iframe.title = tab.title; rememberPage(url); if (activeTabId === tab.id) {
-    elements.address.value = url;
-    if (document.activeElement !== pageInput) pageInput.value = url;
-    updateBookmarkButton();
-  } renderTabs(); }), new utils.CatchEscapedLinksPlugin((url) => { navigateTab(tab, url.href); return new URL(location.href); })] }); }
-function navigateTab(tab, url) { if (!url) return; tab.url = url; tab.title = labelForUrl(url); tab.isNewTab = false; rememberPage(url); if (!engineReady) { elements.startPage.classList.remove("hidden"); toast("The proxy is not ready yet. Open Settings to inspect or retry the connection."); renderTabs(); return; } ensureFrame(tab); tab.frame.element.classList.add("loading"); tab.frame.go(url); switchTab(tab.id); }
+function ensureFrame(tab) {
+  if (tab.frame || !engineReady) return;
+  const iframe = document.createElement("iframe");
+  iframe.title = tab.title;
+  iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation");
+  iframe.addEventListener("load", () => {
+    const doc = iframe.contentDocument;
+    if (!doc || doc.URL === "about:blank") return;
+    iframe.classList.remove("loading");
+    if (tab.muted) applyTabMute(tab);
+    const title = doc.title.trim();
+    if (!title || title === tab.title) return;
+    tab.title = iframe.title = title;
+    const recent = recentPages.find((page) => page.url === tab.url);
+    if (settings.recents && recent && recent.title !== title) {
+      recent.title = title;
+      localStorage.setItem("polestar-recents", JSON.stringify(recentPages));
+      if (activeTab()?.isNewTab) renderRecents();
+    }
+    renderTabs();
+  });
+  const utils = window.polestarUtils;
+  const plugins = sapphire ? [sapphire.createPlugin(Number(tab.id.split("-")[1]))] : [];
+  plugins.push(new utils.UrlWatcherPlugin((value) => {
+    const url = String(value);
+    if (url === tab.url || !/^https?:/i.test(url)) return;
+    tab.url = url;
+    tab.title = iframe.title = labelForUrl(url);
+    rememberPage(url);
+    if (activeTabId === tab.id) {
+      elements.address.value = url;
+      if (document.activeElement !== pageInput) pageInput.value = url;
+      updateBookmarkButton();
+    }
+    renderTabs();
+  }));
+  plugins.push(new utils.CatchEscapedLinksPlugin((url) => {
+    if (url.href !== tab.url && /^https?:$/.test(url.protocol)) createTab(url.href);
+    return "about:blank";
+  }));
+  tab.frame = controller.createFrame(iframe, { plugins });
+  elements.frames.append(iframe);
+}
+function navigateTab(tab, url) {
+  if (!url) return;
+  tab.url = url;
+  tab.title = labelForUrl(url);
+  tab.isNewTab = false;
+  rememberPage(url);
+  if (!engineReady) {
+    elements.startPage.classList.remove("hidden");
+    renderTabs();
+    return;
+  }
+  ensureFrame(tab);
+  tab.frame.element.classList.add("loading");
+  tab.frame.go(url);
+  switchTab(tab.id);
+}
 function navigateActive(value) { const url = resolveInput(value); const tab = tabs.find((item) => item.id === activeTabId); if (url && tab) navigateTab(tab, url); }
 function activeFrameAction(action) { const tab = tabs.find((item) => item.id === activeTabId); if (tab?.frame && typeof tab.frame[action] === "function") tab.frame[action](); }
 function toggleBookmark() { const tab = activeTab(); if (!tab?.url || tab.isNewTab) return; const index = bookmarks.findIndex((bookmark) => bookmark.url === tab.url); if (index >= 0) bookmarks.splice(index, 1); else bookmarks.unshift({ url: tab.url, title: tab.title }); localStorage.setItem("polestar-bookmarks", JSON.stringify(bookmarks)); renderBookmarks(); updateBookmarkButton(); }
@@ -925,6 +987,7 @@ const originalSwitchTab = switchTab;
 switchTab = function(id) {
   closeExtensionPopup();
   originalSwitchTab(id);
+  if (activeTab()?.isNewTab) renderRecents();
   const tab = activeTab();
   pageAddress.hidden = !tab || tab.isNewTab;
   pageInput.value = tab?.url || "";
