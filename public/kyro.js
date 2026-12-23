@@ -85,7 +85,6 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     </div>
     <div class="kyro-live-bar" hidden>
       <span class="kyro-live-title"></span>
-      <span class="kyro-live-note">New Ottaplay account</span>
       <button type="button" class="kyro-live-exit">Exit game</button>
     </div>`;
   document.body.append(loader);
@@ -99,7 +98,6 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   const liveBar = loader.querySelector(".kyro-live-bar");
   const liveTitle = loader.querySelector(".kyro-live-title");
   const liveExit = loader.querySelector(".kyro-live-exit");
-  const liveNoteEl = loader.querySelector(".kyro-live-note");
   for (const step of STEPS) {
     const item = document.createElement("li");
     item.dataset.step = step.id;
@@ -433,83 +431,6 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     return data;
   }
 
-  // ---------- account queue ----------
-  const READY_TARGET = 2;
-  let warming = false;
-
-  async function claimAccount() {
-    try {
-      const response = await fetch("/api/kyro/accounts/claim", { method: "POST", signal: AbortSignal.timeout(8000) });
-      if (!response.ok) return null;
-      const data = await response.json().catch(() => null);
-      const account = data && data.account;
-      return account && account.email && account.password ? account : null;
-    } catch { return null; }
-  }
-
-  async function storeAccount(account) {
-    try {
-      const response = await fetch("/api/kyro/accounts", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(account),
-        signal: AbortSignal.timeout(8000)
-      });
-      return response.ok;
-    } catch { return false; }
-  }
-
-  async function accountQueue() {
-    try {
-      const response = await fetch("/api/kyro/accounts", { cache: "no-store", signal: AbortSignal.timeout(5000) });
-      if (!response.ok) return null;
-      const data = await response.json().catch(() => null);
-      return data && typeof data.count === "number" ? data : null;
-    } catch { return null; }
-  }
-
-  // Keep a small queue of ready accounts for later game launches.
-  async function warm() {
-    if (warming) return;
-    warming = true;
-    try {
-      for (let attempt = 0; attempt < READY_TARGET; attempt += 1) {
-        const info = await accountQueue();
-        if (!info) return;
-        const limit = Math.min(typeof info.limit === "number" ? info.limit : READY_TARGET, READY_TARGET);
-        if (info.count >= limit) return;
-        if (!(await createWarmAccount())) return;
-      }
-    } finally {
-      warming = false;
-    }
-  }
-
-  async function createWarmAccount() {
-    const iframe = document.createElement("iframe");
-    iframe.className = "kyro-warm-frame";
-    iframe.title = "Ottaplay account setup";
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.tabIndex = -1;
-    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
-    document.body.append(iframe);
-    let warmFrame = null;
-    try {
-      warmFrame = await createFrame(iframe);
-      const created = await signUp(warmFrame, iframe, () => false, {});
-      return await storeAccount(created);
-    } catch (error) {
-      console.warn("[kyro] account warm-up failed", error && error.message ? error.message : error);
-      return false;
-    } finally {
-      try { iframe.src = "about:blank"; } catch {}
-      if (warmFrame && typeof releaseFrame === "function") {
-        try { releaseFrame(warmFrame); } catch {}
-      }
-      try { iframe.remove(); } catch {}
-    }
-  }
-
   async function start(game) {
     if (busy) return;
     busy = true;
@@ -699,45 +620,6 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     return { nickname, email: mail.address, password };
   }
 
-  async function signIn(frameObj, iframe, stale, account, { onStep, onText }) {
-    const doc = () => frameDocument(iframe);
-    const step = (id, text) => { if (onStep) onStep(id); if (onText && text) onText(text); };
-    step("open", "Loading a ready Ottaplay account…");
-    frameObj.go(LOGIN_URL);
-    const loginDoc = await waitFor(() => {
-      const current = doc();
-      if (!current) return null;
-      const popup = pageError(current);
-      if (popup) throw fatal(popup);
-      const email = current.querySelector("#email");
-      return email && email.getClientRects().length ? current : null;
-    }, 60000, "Ottaplay to open. Check that Polestar is connected to Wisp.", stale);
-    step("account", "Signing in with a ready account…");
-    const win = iframe.contentWindow;
-    if (!win) throw new Error("The Ottaplay page closed. Try again.");
-    const agree = loginDoc.querySelector("#statecheck_register");
-    if (agree && !agree.checked) agree.click();
-    setField(win, loginDoc.querySelector("#email"), account.email);
-    setField(win, loginDoc.querySelector("#password"), account.password);
-    await sleep(150);
-    const button = loginDoc.querySelector('button[onclick="login()"]') || loginDoc.querySelector("button.login_sub.login_need");
-    if (!button) throw new Error("The sign-in button was not found.");
-    button.click();
-    await waitFor(() => {
-      const current = doc();
-      if (!current) return null;
-      const popup = pageError(current);
-      if (popup) {
-        const error = new Error("The ready account could not sign in: " + popup);
-        error.kyroAccount = true;
-        throw error;
-      }
-      const email = current.querySelector("#email");
-      if (!email && current.readyState === "complete" && current.body && current.body.childElementCount) return current;
-      return null;
-    }, 45000, "the ready account to sign in", stale);
-  }
-
   async function launchGame(game, iframe, stale, { onStep, onText }) {
     const doc = () => frameDocument(iframe);
     // 6. Open the game page and start the game in the site's player.
@@ -792,30 +674,15 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   async function run(game, iframe, session) {
     const stale = () => session !== generation;
     const ui = { onStep: setStep, onText: (text) => { if (text) textEl.textContent = text; } };
-    let usedReady = false;
-    let account = await claimAccount();
-    if (account) {
-      try {
-        await signIn(frame, iframe, stale, account, ui);
-        usedReady = true;
-      } catch (error) {
-        if (error && error.kyroAccount) {
-          console.warn("[kyro] ready account failed, creating a new one", error.message);
-          account = null;
-        } else throw error;
-      }
-    }
-    if (!account) await signUp(frame, iframe, stale, ui);
+    await signUp(frame, iframe, stale, ui);
     await launchGame(game, iframe, stale, ui);
     if (stale()) return;
-    liveNoteEl.textContent = usedReady ? "Ready account" : "New Ottaplay account";
     loader.classList.add("is-live");
     card.hidden = true;
     liveBar.hidden = false;
     liveFrame = iframe;
     focusGame(iframe);
-    void warm();
   }
 
-  return { start, stop, warm };
+  return { start, stop };
 }

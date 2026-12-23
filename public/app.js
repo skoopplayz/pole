@@ -1264,7 +1264,7 @@ switchTab = function(id) {
   internalPanel.hidden = !current?.internal;
   if (current?.internal) {
     internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : elements.settingsForm);
-    if (current.internal === "cloud") { renderIcons(); void cloud.load(); void kyro.warm(); }
+    if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }

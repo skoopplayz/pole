@@ -209,24 +209,6 @@ app.get("/api/kyro/mail/code", async (request, response) => {
     response.status(502).json({ error: error.message || "Temporary mail is unavailable." });
   }
 });
-// Queue of ready Ottaplay accounts. Kyro creates accounts in the browser and stores them here for later launches.
-const KYRO_ACCOUNT_LIMIT = 2;
-const KYRO_ACCOUNT_TTL = 7 * 24 * 60 * 60 * 1000;
-const kyroAccounts = [];
-function trimKyroAccounts() {
-  const cutoff = Date.now() - KYRO_ACCOUNT_TTL;
-  for (let index = kyroAccounts.length - 1; index >= 0; index -= 1) {
-    if (kyroAccounts[index].createdAt < cutoff) kyroAccounts.splice(index, 1);
-  }
-}
-function cleanKyroAccount(input) {
-  const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
-  const password = typeof input?.password === "string" ? input.password : "";
-  const nickname = typeof input?.nickname === "string" ? input.nickname.trim().slice(0, 40) : "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) return null;
-  if (password.length < 6 || password.length > 64) return null;
-  return { id: randomUUID(), email, password, nickname: nickname || "Player", createdAt: Date.now() };
-}
 function readRequestBody(request, limit = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -255,36 +237,6 @@ async function readJsonBody(request, limit) {
     return null;
   }
 }
-app.get("/api/kyro/accounts", (_request, response) => {
-  response.setHeader("Cache-Control", "no-store");
-  trimKyroAccounts();
-  response.json({ count: kyroAccounts.length, limit: KYRO_ACCOUNT_LIMIT });
-});
-app.post("/api/kyro/accounts", async (request, response) => {
-  response.setHeader("Cache-Control", "no-store");
-  const body = await readJsonBody(request);
-  const account = cleanKyroAccount(body && body.account ? body.account : body);
-  if (!account) return response.status(400).json({ error: "A valid account is required." });
-  trimKyroAccounts();
-  if (!kyroAccounts.some((entry) => entry.email === account.email) && kyroAccounts.length < KYRO_ACCOUNT_LIMIT) kyroAccounts.push(account);
-  response.json({ ok: true, count: kyroAccounts.length, limit: KYRO_ACCOUNT_LIMIT });
-});
-app.post("/api/kyro/accounts/claim", (_request, response) => {
-  response.setHeader("Cache-Control", "no-store");
-  trimKyroAccounts();
-  const account = kyroAccounts.shift();
-  if (!account) return response.status(404).json({ error: "No ready account." });
-  response.json({ account: { id: account.id, email: account.email, password: account.password, nickname: account.nickname } });
-});
-app.post("/api/kyro/accounts/release", async (request, response) => {
-  response.setHeader("Cache-Control", "no-store");
-  const body = await readJsonBody(request);
-  const account = cleanKyroAccount(body && body.account ? body.account : body);
-  if (!account) return response.status(400).json({ error: "A valid account is required." });
-  trimKyroAccounts();
-  if (!kyroAccounts.some((entry) => entry.email === account.email) && kyroAccounts.length < KYRO_ACCOUNT_LIMIT) kyroAccounts.unshift(account);
-  response.json({ ok: true, count: kyroAccounts.length, limit: KYRO_ACCOUNT_LIMIT });
-});
 // AI chat, adapted from algebra2day/al-trashal-ai: free guest models from Obscurify.ai and TII Falcon Chat.
 const AI_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const AI_OBSCURIFY_URL = "https://obscurify.ai/anon/chat/completions";

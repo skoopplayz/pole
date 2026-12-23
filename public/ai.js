@@ -49,12 +49,10 @@ export function createAiPage({ icon, onRender }) {
   const page = document.createElement("section");
   page.className = "ai-page";
   page.innerHTML = `<header class="ai-toolbar">
-    <div class="ai-brand"><span class="ai-brand-icon"></span><div class="ai-brand-text"><strong>AI</strong><small>Free chat models</small></div></div>
     <div class="ai-model">
       <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
       <div class="ai-model-menu" role="listbox" hidden></div>
     </div>
-    <button class="ai-new" type="button">New chat</button>
   </header>
   <div class="ai-state" role="status">Loading models…</div>
   <div class="ai-thread" aria-live="polite"></div>
@@ -63,8 +61,6 @@ export function createAiPage({ icon, onRender }) {
     <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     <button class="ai-action ai-stop" type="button" aria-label="Stop" hidden><svg viewBox="0 0 24 24" fill="currentColor"><rect x="8" y="8" width="8" height="8"/></svg></button>
   </form>`;
-  const brandIcon = page.querySelector(".ai-brand-icon");
-  brandIcon.append(icon("sparkles"));
   const modelTrigger = page.querySelector(".ai-model-trigger");
   const modelLogo = page.querySelector(".ai-model-logo");
   const modelLabel = page.querySelector(".ai-model-label");
@@ -76,9 +72,8 @@ export function createAiPage({ icon, onRender }) {
   const input = page.querySelector("textarea");
   const sendButton = page.querySelector(".ai-send");
   const stopButton = page.querySelector(".ai-stop");
-  const newButton = page.querySelector(".ai-new");
 
-  const stateData = { messages: [], models: [], model: "", streaming: false, controller: null };
+  const stateData = { messages: [], models: [], model: "", streaming: false, generating: false, controller: null };
   let loaded = false;
   let loading = null;
 
@@ -199,8 +194,8 @@ export function createAiPage({ icon, onRender }) {
   function updateComposer() {
     const hasText = input.value.trim().length > 0;
     sendButton.disabled = stateData.streaming || !hasText;
-    sendButton.hidden = stateData.streaming;
-    stopButton.hidden = !stateData.streaming;
+    sendButton.hidden = stateData.streaming && stateData.generating;
+    stopButton.hidden = !stateData.generating;
     input.disabled = stateData.streaming;
     modelTrigger.disabled = stateData.streaming || !stateData.models.length;
   }
@@ -283,6 +278,7 @@ export function createAiPage({ icon, onRender }) {
 
   function finishStream() {
     stateData.streaming = false;
+    stateData.generating = false;
     stateData.controller = null;
     saveThread();
     updateComposer();
@@ -349,6 +345,7 @@ export function createAiPage({ icon, onRender }) {
     replyTurn.append(meta, reply);
     thread.append(userTurn, replyTurn);
     stateData.streaming = true;
+    stateData.generating = false;
     updateComposer();
     scrollToBottom(true);
     const controller = new AbortController();
@@ -369,13 +366,22 @@ export function createAiPage({ icon, onRender }) {
       frame = requestAnimationFrame(pump);
     };
     frame = requestAnimationFrame(pump);
+    const markGenerating = () => {
+      if (stateData.generating) return;
+      stateData.generating = true;
+      updateComposer();
+    };
     const handleLine = (line) => {
       if (!line) return;
       let event;
       try { event = JSON.parse(line); } catch { return; }
-      if (event.type === "delta" && typeof event.text === "string") replyMessage.content += event.text;
-      else if (event.type === "error") streamError = typeof event.message === "string" ? event.message : "The model returned an error.";
-      else if (event.type === "done") replyMessage.finished = true;
+      if (event.type === "delta" && typeof event.text === "string") {
+        markGenerating();
+        replyMessage.content += event.text;
+      } else if (event.type === "error") {
+        markGenerating();
+        streamError = typeof event.message === "string" ? event.message : "The model returned an error.";
+      } else if (event.type === "done") replyMessage.finished = true;
     };
     try {
       const response = await fetch("/api/ai/chat", {
@@ -483,14 +489,6 @@ export function createAiPage({ icon, onRender }) {
   };
   document.addEventListener("pointerdown", (event) => { if (!page.querySelector(".ai-model").contains(event.target)) closeModelMenu(); });
   page.querySelector(".ai-model").addEventListener("keydown", (event) => { if (event.key === "Escape") { closeModelMenu(); modelTrigger.focus(); } });
-  newButton.onclick = () => {
-    if (stateData.controller) stateData.controller.abort();
-    stateData.messages = [];
-    try { localStorage.removeItem(THREAD_KEY); } catch {}
-    renderThread();
-    updateComposer();
-    input.focus();
-  };
   composer.addEventListener("submit", (event) => { event.preventDefault(); void sendMessage(); });
   input.addEventListener("input", () => { resizeInput(); updateComposer(); });
   input.addEventListener("keydown", (event) => {
