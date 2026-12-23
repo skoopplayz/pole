@@ -5,6 +5,7 @@
   const $ = (id) => document.getElementById(id);
 
   const qInput = $('q');
+  const qClear = $('qClear');
   const metaEl = $('meta');
   const gridEl = $('grid');
   const overlay = $('overlay');
@@ -29,8 +30,6 @@
   const audioBtn = $('audioBtn');
   const focusHint = $('focusHint');
   const endedPanel = $('endedPanel');
-  const endedTitle = $('endedTitle');
-  const endedText = $('endedText');
   const endedBackBtn = $('endedBackBtn');
 
   let games = [];
@@ -58,19 +57,8 @@
   let escHoldTimer = null;
   const activeKeys = new Set();
 
-  const QUALITY_LABELS = {
-    6: 'Speed',
-    7: 'Standard',
-    8: 'High',
-    9: 'Very-High',
-    10: 'Top',
-  };
-
-  let preferredQuality = 7;
-  try {
-    const savedQuality = Number(localStorage.getItem('ottaQuality'));
-    if (QUALITY_LABELS[savedQuality]) preferredQuality = savedQuality;
-  } catch {}
+  const STANDARD_QUALITY = 7;
+  const preferredQuality = STANDARD_QUALITY;
 
   let toastTimer = null;
   let catalogError = false;
@@ -153,6 +141,7 @@
     gridEl.appendChild(frag);
     metaEl.textContent = shown.length + ' of ' + games.length + ' games';
     qInput.placeholder = 'Search ' + games.length + ' games...';
+    if (qClear) qClear.hidden = !qInput.value;
   }
 
   async function loadGames() {
@@ -182,6 +171,14 @@
     query = qInput.value || '';
     render();
   });
+  if (qClear) {
+    qClear.addEventListener('click', () => {
+      qInput.value = '';
+      query = '';
+      render();
+      qInput.focus();
+    });
+  }
 
   function resetPeer() {
     intentionalClose = true;
@@ -318,31 +315,9 @@
   function showEnded(title, text) {
     const sess = current;
     if (!sess || sess.ended) return;
-    sess.ended = true;
     notifyParent('ended', { title, text });
-    if (tickTimer) {
-      clearInterval(tickTimer);
-      tickTimer = null;
-    }
-    if (pingTimer) {
-      clearInterval(pingTimer);
-      pingTimer = null;
-    }
-    const uuid = sess.uuid;
-    sess.uuid = null;
-    try {
-      if (sess.abort) sess.abort.abort();
-    } catch {}
-    resetPeer();
-    if (uuid) quitRemote(uuid);
-    launchPanel.hidden = true;
-    streamWrap.hidden = true;
-    endedPanel.hidden = false;
-    endedTitle.textContent = title || 'Session ended';
-    endedText.textContent = text || 'Pick a game to make a new account and play again.';
-    timerEl.textContent = '00:00';
-    timerEl.classList.remove('warn');
-    qualitySel.disabled = true;
+    closeOverlay();
+    notifyParent('closed');
   }
 
   function timerTick(sess) {
@@ -410,18 +385,9 @@
     sess.maxSeconds = Number(data.max_seconds) || 1200;
     sess.endsAt = Date.now() + sess.maxSeconds * 1000;
 
-    const requestedQuality = Number(data.requested_quality) || sess.quality;
-    if (data.quality && QUALITY_LABELS[data.quality]) sess.quality = Number(data.quality);
-    qualitySel.value = String(sess.quality);
-    qualitySel.disabled = false;
-    if (sess.quality !== requestedQuality) {
-      showToast(
-        (QUALITY_LABELS[requestedQuality] || 'That') +
-          ' quality is not available; using ' +
-          (QUALITY_LABELS[sess.quality] || sess.quality) +
-          '.'
-      );
-    }
+    sess.quality = STANDARD_QUALITY;
+    qualitySel.value = String(STANDARD_QUALITY);
+    qualitySel.disabled = true;
 
     launchPanel.hidden = true;
     endedPanel.hidden = true;
@@ -1008,37 +974,6 @@
     streamEl.muted = false;
     streamEl.play().catch(() => {});
     audioBtn.hidden = true;
-  });
-
-  qualitySel.addEventListener('change', async () => {
-    const sess = current;
-    const grade = Number(qualitySel.value);
-    if (!sess || !sess.uuid || !sess.active || sess.ended) return;
-    if (grade === sess.quality) return;
-    const previous = sess.quality;
-    qualitySel.disabled = true;
-    try {
-      const res = await fetch(API + '/setQuality', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uuid: sess.uuid, quality: grade }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data || !data.ok) {
-        throw new Error((data && data.error) || 'HTTP ' + res.status);
-      }
-      sess.quality = Number(data.quality) || grade;
-      qualitySel.value = String(sess.quality);
-      try {
-        localStorage.setItem('ottaQuality', String(sess.quality));
-      } catch {}
-      showToast('Stream quality: ' + (data.label || QUALITY_LABELS[sess.quality] || sess.quality) + '.');
-    } catch (error) {
-      if (current === sess && !sess.ended) qualitySel.value = String(previous);
-      showToast((error && error.message) || 'Could not change the stream quality.');
-    } finally {
-      if (current === sess && !sess.ended) qualitySel.disabled = false;
-    }
   });
 
   function userClose() {

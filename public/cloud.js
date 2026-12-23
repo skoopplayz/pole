@@ -2,7 +2,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   const page = document.createElement("section");
   page.className = "cloud-page";
   page.innerHTML = `<header class="cloud-toolbar">
-    <label class="cloud-search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search games…" aria-label="Search cloud games" autocomplete="off"></label>
+    <div class="cloud-search" role="search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search games…" aria-label="Search cloud games" autocomplete="off"><button class="cloud-search-clear" type="button" aria-label="Clear search" hidden></button></div>
     <div class="cloud-provider">
       <button class="cloud-provider-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Cloud provider"><img class="cloud-provider-logo" alt="Ottaplay logo" src="/ottaplay-logo.png"><span>Ottaplay</span></button>
       <div class="cloud-provider-menu" role="listbox" hidden></div>
@@ -19,6 +19,8 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   const grid = page.querySelector(".cloud-grid");
   const state = page.querySelector(".cloud-state");
   const search = page.querySelector("input");
+  const clearSearch = page.querySelector(".cloud-search-clear");
+  clearSearch.append(icon("x"));
   const category = page.querySelector(".cloud-category");
   const providerControl = page.querySelector(".cloud-provider");
   const providerTrigger = providerControl.querySelector(".cloud-provider-trigger");
@@ -113,6 +115,11 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   more.className = "cloud-more";
   more.hidden = true;
   page.append(more);
+  function failCover(image) {
+    const card = image.closest(".cloud-card");
+    if (card) card.classList.add("is-fallback");
+    image.remove();
+  }
   function pumpCovers() {
     while (activeCovers < 6 && coverQueue.length) {
       const { image, url } = coverQueue.shift();
@@ -132,7 +139,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
         const objectUrl = URL.createObjectURL(blob);
         imageUrls.set(url, objectUrl);
         if (image.isConnected) image.src = objectUrl;
-      }).catch(() => image.remove()).finally(() => {
+      }).catch(() => failCover(image)).finally(() => {
         pendingCovers.delete(url);
         activeCovers--;
         pumpCovers();
@@ -146,7 +153,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
       observer.unobserve(entry.target);
       const image = entry.target;
       const url = image.dataset.source;
-      if (!url) { image.remove(); continue; }
+      if (!url) { failCover(image); continue; }
       coverQueue.push({ image, url });
     }
     pumpCovers();
@@ -169,8 +176,9 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
       const image = document.createElement("img");
       image.alt = "";
       image.decoding = "async";
+      image.addEventListener("load", () => image.classList.add("is-loaded"));
       if (game.cover) image.dataset.source = game.cover;
-      image.onerror = () => image.remove();
+      image.onerror = () => failCover(image);
       const label = document.createElement("span");
       label.className = "cloud-game-name";
       label.textContent = game.name;
@@ -205,6 +213,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
       return [game.name, ...(game.labels || [])].join(" ").toLowerCase().includes(query) &&
         (category.value === "all" || (category.value === "mobile" ? mobile : !mobile));
     });
+    clearSearch.hidden = !search.value;
     page.querySelector(".cloud-count").textContent = loaded ? `${matches.length} games` : "";
     if (loaded) {
       state.replaceChildren();
@@ -281,6 +290,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
     return loading;
   }
   search.addEventListener("input", render);
+  clearSearch.onclick = () => { search.value = ""; render(); search.focus(); };
   category.addEventListener("change", render);
   providerTrigger.onclick = () => {
     providerMenu.hidden = !providerMenu.hidden;

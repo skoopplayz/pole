@@ -16,6 +16,7 @@
     </div>
     <div class="search">
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search games" aria-label="Search games">
+      <button id="qClear" class="search-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
   </header>
 
@@ -36,11 +37,7 @@
         <label class="quality-wrap" title="Stream quality">
           <span>Quality</span>
           <select id="qualitySel" aria-label="Stream quality" disabled>
-            <option value="6">Speed</option>
             <option value="7" selected>Standard</option>
-            <option value="8">High</option>
-            <option value="9">Very-High</option>
-            <option value="10">Top</option>
           </select>
         </label>
         <div id="timer" class="timer">20:00</div>

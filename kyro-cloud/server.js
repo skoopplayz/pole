@@ -41,12 +41,11 @@ const GAMES_CACHE_FILE = process.env.KYRO_CACHE_FILE || path.join(process.env.KY
 const GAMES_CACHE_MS = 6 * 60 * 60 * 1000;
 
 const QUALITY_GRADES = { 6: 'Speed', 7: 'Standard', 8: 'High', 9: 'Very-High', 10: 'Top' };
-const DEFAULT_QUALITY = Number(process.env.OTTA_QUALITY || 7);
+const STANDARD_QUALITY = 7;
 
-function normalizeQuality(value) {
-  const grade = Number(value);
-  if (Number.isInteger(grade) && QUALITY_GRADES[grade]) return grade;
-  return QUALITY_GRADES[DEFAULT_QUALITY] ? DEFAULT_QUALITY : 7;
+// Sessions always use Standard quality.
+function normalizeQuality() {
+  return STANDARD_QUALITY;
 }
 
 const AES_KEY = Buffer.from('fd39e724f7c1e4b3d34bc7c72b5349c3', 'utf8');
@@ -1509,6 +1508,9 @@ app.post('/otta/v1/setQuality', async (req, res) => {
   const grade = Number(quality);
   if (!QUALITY_GRADES[grade]) {
     return res.status(400).json({ error: 'Pick a stream quality from Speed to Top.' });
+  }
+  if (grade !== STANDARD_QUALITY) {
+    return res.status(409).json({ error: 'Stream quality is fixed at Standard.' });
   }
   const session = sessions.get(uuid);
   if (!session) return res.status(404).json({ error: 'Session not found or expired.' });

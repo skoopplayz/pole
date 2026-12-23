@@ -34,7 +34,7 @@ The server code and launcher come from [algebra2day/Kyro-Cloud](https://github.c
 | `HOST` / `OTTA_HOST` / `KYRO_HOST` | `127.0.0.1` (`0.0.0.0` in the image) | Listen address |
 | `OTTA_MAIL_HOST` | `http://127.0.0.1:4400` | `malq` temporary mail API |
 | `OTTA_CHROME` | Playwright Chromium | Chromium executable path |
-| `OTTA_QUALITY` | `7` | Default quality: `6` Speed, `7` Standard, `8` High, `9` Very-High, `10` Top |
+| `OTTA_QUALITY` | `7` | Ignored. Sessions always use Standard quality. |
 | `OTTA_TOR_SOCKS` | `socks5://127.0.0.1:9050` | Tor SOCKS proxy for signup |
 | `OTTA_TOR_SOCKS_CURL` | `127.0.0.1:9050` | Tor SOCKS proxy for `curl` exit checks |
 | `OTTA_TOR_CONTROL_PORT` | `9051` | Tor control port |

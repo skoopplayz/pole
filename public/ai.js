@@ -320,7 +320,7 @@ export function createAiPage({ icon, onRender }) {
 
   function resizeInput() {
     input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
+    input.style.height = `${Math.max(input.scrollHeight, 40)}px`;
   }
 
   function updateTrigger() {
@@ -591,6 +591,7 @@ export function createAiPage({ icon, onRender }) {
   }
 
   async function load() {
+    resizeInput();
     if (loaded || loading) return loading;
     loading = (async () => {
       state.hidden = false;
