@@ -59,20 +59,13 @@ function setField(win, field, value) {
   field.dispatchEvent(new win.Event("blur", { bubbles: true }));
 }
 
-function findPlayButton(doc) {
-  const pattern = /^(play|play now|start|start game|launch|play game)$/i;
-  const nodes = doc.querySelectorAll('button, a, [role="button"], [class*="play" i]');
-  for (const node of nodes) {
-    if (node.closest(".kyro-loader")) continue;
-    const rect = node.getBoundingClientRect();
-    if (!rect.width || !rect.height) continue;
-    const style = node.ownerDocument.defaultView.getComputedStyle(node);
-    if (style.visibility === "hidden" || style.display === "none" || style.pointerEvents === "none") continue;
-    const label = (node.innerText || node.textContent || "").trim();
-    if (!pattern.test(label)) continue;
-    return node;
-  }
-  return null;
+function launchError(doc) {
+  try {
+    const toast = doc.querySelector(".el-message");
+    const text = toast ? (toast.textContent || "").trim() : "";
+    if (text) return text;
+  } catch {}
+  return pageError(doc);
 }
 
 export function createKyroPage({ request, icon, onRender, createFrame, releaseFrame }) {
@@ -340,6 +333,68 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
     send(doc, "mouseup", startX + target);
   }
 
+  // Find the game key that the site's Play button sends to its launch API.
+  function readGameKey(doc) {
+    try {
+      const app = doc.querySelector("#app");
+      const root = app && app.__vue__;
+      if (!root) return null;
+      const queue = [root];
+      const seen = new Set();
+      while (queue.length) {
+        const vm = queue.shift();
+        if (!vm || seen.has(vm)) continue;
+        seen.add(vm);
+        const game = vm.game;
+        if (game && typeof game === "object") {
+          const key = game.game_key || game.gameKey;
+          if (typeof key === "string" && key) return key;
+        }
+        for (const child of vm.$children || []) queue.push(child);
+      }
+    } catch {}
+    return null;
+  }
+
+  // The site loads its game SDK on each page before it can start a game.
+  function sdkReady(iframe) {
+    try {
+      const win = iframe.contentWindow;
+      const sdk = win && win.sdk;
+      return Boolean(sdk && typeof sdk.isInitialized === "function" && sdk.isInitialized());
+    } catch {
+      return false;
+    }
+  }
+
+  // Wait for the site's own player to start the stream, following its progress text.
+  async function waitForPlayer(iframe, stale) {
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      if (stale()) throw fatal("Cancelled");
+      const current = frameDocument(iframe);
+      if (!current) {
+        await sleep(300);
+        continue;
+      }
+      const video = current.querySelector("#remoteVideo");
+      if (video && video.videoWidth > 0 && !video.paused) return true;
+      const msg = current.querySelector(".cloudplay .loading-msg");
+      const percent = current.querySelector(".cloudplay .loading-percent");
+      if (msg && msg.textContent && msg.textContent.trim()) {
+        textEl.textContent = "Starting the game… " + (percent && percent.textContent ? percent.textContent.trim() + " " : "") + msg.textContent.trim();
+      } else {
+        textEl.textContent = "Starting the game…";
+      }
+      const toast = launchError(current);
+      if (toast) throw new Error(toast);
+      const turn = current.querySelector(".queue_pup .primary-btn");
+      if (turn && turn.getClientRects().length) turn.click();
+      await sleep(400);
+    }
+    return false;
+  }
+
   async function openMailbox() {
     const response = await fetch("/api/kyro/mail/session", { method: "POST", signal: AbortSignal.timeout(25000) });
     const data = await response.json().catch(() => null);
@@ -361,10 +416,18 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
     iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
     currentFrame = iframe;
     loader.insertBefore(iframe, loader.firstChild);
+    textEl.textContent = "Connecting to the Scramjet proxy…";
     try {
-      frame = createFrame(iframe);
+      frame = await createFrame(iframe);
     } catch (error) {
-      fail("The Scramjet proxy is not ready yet. Wait for Polestar to connect, then try again.");
+      if (session === generation) fail((error && error.message) || "The Scramjet proxy is not ready yet. Wait for Polestar to connect, then try again.");
+      return;
+    }
+    if (session !== generation) {
+      if (frame && typeof releaseFrame === "function") {
+        try { releaseFrame(frame); } catch {}
+      }
+      frame = null;
       return;
     }
     try {
@@ -526,32 +589,53 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
       return null;
     }, 45000, "the new account to sign in", stale);
 
-    // 6. Open the game and go live.
+    // 6. Open the game page and start the game in the site's player.
     setStep("launch");
     frame.go(OTTAPLAY + "/#/platform/cloudgame/gamedetail/" + encodeURIComponent(game.id));
-    let launched = null;
-    await waitFor(() => {
+    const detail = await waitFor(() => {
       const current = doc();
       if (!current || current.readyState !== "complete") return null;
       const popup = pageError(current);
       if (popup) throw fatal(popup);
-      if (!current.body || !current.body.childElementCount) return null;
-      launched = current;
-      return current;
+      const play = current.querySelector(".playbtn");
+      return play && play.getClientRects().length ? current : null;
     }, 45000, "the game page to load", stale).catch((error) => {
       if (error && error.kyroFatal) throw error;
+      return null;
     });
-    if (stale()) return;
-    if (launched) {
-      await sleep(2500);
-      const current = doc();
-      if (current) {
-        const play = findPlayButton(current);
-        if (play) {
-          try { play.click(); } catch {}
-        }
+    if (detail) {
+      textEl.textContent = "Starting " + game.name + "…";
+      // Wait until the site's game SDK on the detail page is ready and the game key is known.
+      const gameKey = await waitFor(() => {
+        const current = doc();
+        if (!current) return null;
+        const key = readGameKey(current);
+        return key && sdkReady(iframe) ? key : null;
+      }, 25000, "the game details to load", stale).catch((error) => {
+        if (error && error.kyroFatal) throw error;
+        return null;
+      });
+      if (gameKey) {
+        try {
+          iframe.contentWindow.sessionStorage.setItem("__standalone_play_game__", JSON.stringify({ game_key: gameKey, game_id: game.id, game_name: game.name }));
+        } catch {}
+        textEl.textContent = "Starting the game…";
+        // The extra query parameter forces a fresh page load, so the site's player page opens cleanly.
+        frame.go(OTTAPLAY + "/?kyro=1#/platform/cloudgame/play?standalone_launch=1");
+        const player = await waitFor(() => {
+          const current = doc();
+          if (!current || current.readyState !== "complete") return null;
+          const app = current.querySelector("#app");
+          const vm = app && app.__vue__;
+          return vm && vm.$route && vm.$route.name === "play" && current.querySelector("#remoteVideo") ? current : null;
+        }, 45000, "the game player to open", stale).catch((error) => {
+          if (error && error.kyroFatal) throw error;
+          return null;
+        });
+        if (player) await waitForPlayer(iframe, stale);
       }
     }
+    if (stale()) return;
     loader.classList.add("is-live");
     card.hidden = true;
     liveBar.hidden = false;

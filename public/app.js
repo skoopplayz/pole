@@ -263,7 +263,10 @@ const kyro = createKyroPage({
     element.dataset.lucide = name;
     return element;
   },
-  createFrame: iframe => controller.createFrame(iframe, { plugins: [] }),
+  createFrame: async iframe => {
+    if (!engineReady) await initializeEngine();
+    return controller.createFrame(iframe, { plugins: [] });
+  },
   releaseFrame: frame => {
     const position = controller?.frames.indexOf(frame) ?? -1;
     if (position >= 0) controller.frames.splice(position, 1);
