@@ -87,8 +87,22 @@ PIDS+=("$!")
 ) &
 PIDS+=("$!")
 
-log "starting kyro server on ${HOST}:${PORT} (mail: ${OTTA_MAIL_HOST}, cache: ${KYRO_DATA_DIR})"
-node "$APP_DIR/server.js" &
+# The Kyro server runs in a restart loop so the container keeps running games
+# after a crash. A stop signal ends the loop through finish().
+(
+  child=""
+  trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
+  while true; do
+    log "starting kyro server on ${HOST}:${PORT} (mail: ${OTTA_MAIL_HOST}, cache: ${KYRO_DATA_DIR})"
+    node "$APP_DIR/server.js" &
+    child=$!
+    wait "$child"
+    code=$?
+    child=""
+    log "kyro server exited with code $code; restarting in 3s"
+    sleep 3
+  done
+) &
 NODE_PID=$!
 
 finish() {
@@ -106,5 +120,5 @@ trap 'finish 0' TERM INT
 
 wait "$NODE_PID"
 code=$?
-log "kyro server exited with code $code"
+log "kyro supervisor exited with code $code"
 finish "$code"

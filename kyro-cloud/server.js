@@ -21,6 +21,8 @@ const TOR_SOCKS_CURL = process.env.OTTA_TOR_SOCKS_CURL || '127.0.0.1:9050';
 const TOR_CONTROL_PORT = Number(process.env.OTTA_TOR_CONTROL_PORT || 9051);
 const TOR_COOKIE_FILE = process.env.OTTA_TOR_COOKIE || '/var/lib/tor/otta_control_auth_cookie';
 const TOR_NEWNYM_GAP_MS = 11000;
+const TOR_READY_WAIT_MS = 90000;
+const MAIL_READY_WAIT_MS = 60000;
 
 // becareful on what you change
 
@@ -211,11 +213,28 @@ async function waitForTorCookie(maxWaitMs) {
   }
 }
 
+async function waitForTorReady(maxWaitMs) {
+  const deadline = Date.now() + maxWaitMs;
+  await waitForTorCookie(maxWaitMs);
+  for (;;) {
+    const ip = await torExitIp();
+    if (ip) return ip;
+    if (Date.now() >= deadline) throw new Error('Tor exit is not available. Wait a moment and try again.');
+    await sleep(1500);
+  }
+}
+
 function rotateTorIdentity(reason) {
   const job = torRotateChain.then(async () => {
-    // Tor bootstraps after the container starts; wait for its control cookie.
-    await waitForTorCookie(30000);
+    // Tor starts with the container; wait until it can carry signup traffic.
+    const ready = await waitForTorReady(TOR_READY_WAIT_MS);
     const before = lastTorExitIp;
+    // The first fresh circuit is new, so use it without waiting for NEWNYM.
+    if (!before) {
+      lastTorExitIp = ready;
+      log(`tor exit ${ready}${reason ? ' (' + reason + ')' : ''}`);
+      return ready;
+    }
     let fallback = '';
     for (let round = 1; round <= 4; round++) {
       const gap = TOR_NEWNYM_GAP_MS - (Date.now() - lastTorNewnymAt);
@@ -265,7 +284,7 @@ function noteBadMail(mail, reason) {
 async function mailSession() {
   let fallback = null;
   // malq loads mail providers after the container starts, so keep retrying for a while.
-  const waitingUntil = Date.now() + 30000;
+  const waitingUntil = Date.now() + MAIL_READY_WAIT_MS;
   for (let attempt = 1; attempt <= 16 || Date.now() < waitingUntil; attempt++) {
     let failed = false;
     try {
@@ -426,6 +445,7 @@ async function createOttaAccountOnce(deadline) {
     args: [
       '--no-sandbox',
       '--disable-dev-shm-usage',
+      '--disable-gpu',
       '--ignore-certificate-errors',
       '--disable-background-networking',
     ],
@@ -571,7 +591,7 @@ async function createOttaAccountOnce(deadline) {
       throw new Error((sent.json && sent.json.msg) || 'Ottaplay refused to send the email code');
     }
     const sn = sent.sn || randomSn();
-    const code = await mailCode(mail.token, Math.min(deadline, Date.now() + 35000));
+    const code = await mailCode(mail.token, Math.min(deadline, Date.now() + 45000));
 
     await page.fill('#code', code);
     await page.click('button[onclick="register()"]');
@@ -705,6 +725,9 @@ function friendlyError(error) {
   }
   if (/temporary mail service/i.test(msg)) {
     return 'The temporary mail service is not responding. Try again in a moment.';
+  }
+  if (/executable doesn't exist|browserType\.launch|browser has been closed|playwright/i.test(msg)) {
+    return 'The signup browser could not start. Check the server logs.';
   }
   return msg;
 }
@@ -1518,6 +1541,8 @@ setInterval(() => {
     }
   }
 }, 60000).unref?.();
+
+process.on('unhandledRejection', (error) => log('unhandled rejection: ' + ((error && error.stack) || error)));
 
 function shutdown() {
   for (const uuid of sessions.keys()) killSession(uuid, 'shutdown');

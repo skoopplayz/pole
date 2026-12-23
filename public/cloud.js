@@ -69,10 +69,19 @@ export function createCloudPage({ request, launch, icon, onRender }) {
     launchDialog.close();
     if (selectedGame?.provider === "ottaplay") {
       launch({ name: "Ottaplay", url: "https://www.ottaplay.com/#/platform/cloudgame" });
-      return;
     }
-    if (selectedGame && kyroLauncherUrl) launch({ name: "Kyro launcher", url: kyroLauncherUrl });
   };
+  function openKyroLauncher(game) {
+    if (!kyroLauncherUrl) return false;
+    const url = new URL(kyroLauncherUrl, location.origin);
+    if (game && game.id) url.searchParams.set("game", String(game.id));
+    const link = document.createElement("a");
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.click();
+    return true;
+  }
   async function loadConfig() {
     if (configLoaded) return;
     try {
@@ -184,21 +193,13 @@ export function createCloudPage({ request, launch, icon, onRender }) {
         }
         if (game.provider === "kyro") {
           if (game.launchUrl) { launch({ name: game.name, url: game.launchUrl }); return; }
+          if (openKyroLauncher(game)) return;
           selectedGame = game;
           launchDialog.querySelector("h2").textContent = "Open in Kyro";
-          const native = launchDialog.querySelector(".kyro-native");
-          native.hidden = !kyroLauncherUrl;
-          launchDialog.querySelector(".kyro-open").hidden = !kyroLauncherUrl;
-          if (!kyroLauncherUrl) {
-            launchDialog.querySelector(".kyro-launch-description").textContent =
-              "This private catalog has no authorized launch URL configured. Ask the deployment operator to configure KYRO_LAUNCH_URL_TEMPLATE.";
-            launchDialog.showModal();
-            return;
-          }
-          native.href = kyroLauncherUrl;
-          native.onclick = () => launchDialog.close();
+          launchDialog.querySelector(".kyro-native").hidden = true;
+          launchDialog.querySelector(".kyro-open").hidden = true;
           launchDialog.querySelector(".kyro-launch-description").textContent =
-            `Open Kyro’s launcher and select “${game.name}” to start its session. Kyro creates its own account and manages streaming.`;
+            "This Kyro service has no launcher URL configured. Ask the deployment operator to check the Kyro service.";
           launchDialog.showModal();
         } else launch(game);
       };

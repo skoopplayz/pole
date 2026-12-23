@@ -1049,5 +1049,21 @@
     } catch {}
   });
 
+  async function autoLaunchFromUrl() {
+    let wanted = '';
+    try {
+      wanted = new URLSearchParams(window.location.search).get('game') || '';
+    } catch {}
+    if (!wanted) return;
+    for (let i = 0; i < 150 && !games.length; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const lower = wanted.toLowerCase();
+    const game = games.find((g) => String(g.id) === wanted) ||
+      games.find((g) => (g.name || '').toLowerCase() === lower);
+    if (game) startLaunch(game);
+  }
+
   loadGames();
+  autoLaunchFromUrl();
 })();

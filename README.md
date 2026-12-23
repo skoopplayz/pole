@@ -16,7 +16,7 @@ To use a public Kyro Cloud service, deploy `kyro-cloud/` (see [Northflank](#nort
 KYRO_CLOUD_URL=https://your-kyro.example.com npm start
 ```
 
-The instance must serve `/otta/v1/games` and `/kyro/launcher.html`. Cloud then offers Kyro, Ottaplay and Astra as providers. Selecting a Kyro title opens a handoff to the Kyro launcher; pick the title in the launcher to create an account and start the stream. You can open the launcher in the proxy or directly in your browser. Direct opening may be necessary for WebRTC streaming.
+The instance must serve `/otta/v1/games` and `/kyro/launcher.html`. Cloud then offers Kyro, Ottaplay and Astra as providers. Selecting a Kyro title opens the Kyro launcher in a new browser tab with the game id in the link (`?game=<id>`). The launcher loads the Ottaplay catalog, creates a new Ottaplay account and starts that game automatically. The launcher must run in a normal browser tab, not in the Polestar proxy, because WebRTC streaming needs direct browser networking.
 
 For a private Kyro service in the same project, keep its port project-internal and set the internal address on Polestar:
 
@@ -24,7 +24,7 @@ For a private Kyro service in the same project, keep its port project-internal a
 KYRO_INTERNAL_URL=http://kyro:3012 npm start
 ```
 
-Polestar then serves the Kyro launcher at `/kyro/launcher.html` and proxies `/otta/v1/*`, the signaling WebSocket and cover images to the private service. Only Polestar's public URL is exposed. On Northflank, use the service name and port (`http://kyro:3012`). In Docker Compose, `kyro` is the service name. For a process on the same host, use `http://127.0.0.1:3012`. The service must listen on its container interface.
+Polestar then serves the Kyro launcher at `/kyro/launcher.html` and proxies `/otta/v1/*`, the signaling WebSocket and cover images to the private service. Selecting a Kyro title opens that launcher in a new browser tab with `?game=<id>`. Only Polestar's public URL is exposed. On Northflank, use the service name and port (`http://kyro:3012`). In Docker Compose, `kyro` is the service name. For a process on the same host, use `http://127.0.0.1:3012`. The service must listen on its container interface.
 
 Optionally configure a real authorized session page for each game:
 
@@ -141,7 +141,7 @@ Deploy Polestar and Kyro Cloud as two services in one Northflank project.
 3. Ports: expose port `3012` as HTTP. For a public Kyro service, make the port public, link a domain and set `KYRO_CLOUD_URL` on Polestar to that HTTPS origin. For a private Kyro service, keep the port project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar instead.
 4. Health check: add an HTTP readiness probe at `/otta/v1/health` on port `3012`.
 5. Runtime variables (optional): `OTTA_QUALITY` (`6` Speed to `10` Top, default `7` Standard), `KYRO_DATA_DIR=/data`, `PROXY` (outbound proxy for `malq` mail-provider requests). The image sets `PORT=3012` and `HOST=0.0.0.0`.
-6. Resources: Chromium, Tor, Bun and Node run in this container. Use at least 1 GB RAM and 1 vCPU. Kyro allows 20 sessions and 2 account creations at once, and each launch creates a new account.
+6. Resources: Chromium, Tor, Bun and Node run in this container. Use at least 1 GB RAM, 1 vCPU and 2 GB RAM if two signups can run at once (each signup starts Chromium). Kyro allows 20 sessions and 2 account creations at once, and each launch creates a new account.
 7. Persistent volume (optional): attach a volume at `/data` to keep `games-cache.json` between deployments. Without a writable volume, Kyro caches games in memory and falls back to `/tmp`.
 
 HTTP ports on Northflank support WebSockets, which Polestar needs for `/wisp/` and Kyro needs for `/otta/v1/signal/*`. Northflank ends HTTPS at its edge, and Kyro builds the signaling URL from `X-Forwarded-Proto` and the forwarded host. Kyro has no built-in sign-in, so a public Kyro port lets anyone who finds it start sessions; choose the private service if you do not want that. These steps prepare the services but do not create or publish them. Review Northflank's current compute plans, bandwidth limits and acceptable-use policy before deploying.

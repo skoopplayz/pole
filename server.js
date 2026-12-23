@@ -31,9 +31,14 @@ if (defaultWispUrl && !/^wss?:\/\//.test(defaultWispUrl)) throw new Error("Poles
 const dirOf = (specifier) => path.dirname(require.resolve(specifier));
 
 app.disable("x-powered-by");
-app.use((_request, response, next) => {
-  response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-  response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+app.use((request, response, next) => {
+  // The Kyro launcher runs in its own browser tab and uses WebRTC, so it must
+  // not carry the proxy isolation headers (they would block remote game images).
+  const requestPath = request.path;
+  if (!requestPath.startsWith("/kyro") && !requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/")) {
+    response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  }
   response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   next();
 });

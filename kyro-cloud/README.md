@@ -10,7 +10,7 @@ The server code and launcher come from [algebra2day/Kyro-Cloud](https://github.c
 - `malq` — temporary mail API on `127.0.0.1:4400` (`VillainsRule/malq` at the pinned commit, with `malq.patch`). Supplies the email address and verification code for signup. It is cloned at image build time, not stored in this repository.
 - `server.js` — Kyro Node server on `0.0.0.0:3012` (or `PORT`). Serves the API, the launcher under `/kyro/` and the WebRTC signaling WebSocket at `/otta/v1/signal/:id`.
 - Playwright Chromium — used headlessly through the Tor SOCKS proxy to complete the Ottaplay signup flow.
-- `entrypoint.sh` — starts Tor, `malq` and the Kyro server, restarts Tor and `malq` if they exit, and forwards `SIGTERM`.
+- `entrypoint.sh` — starts Tor, `malq` and the Kyro server, restarts each of them if it exits, and forwards `SIGTERM`.
 
 ## API endpoints
 
@@ -62,12 +62,14 @@ See [Northflank](../README.md#northflank) in the main README. Short version:
 - Build type: Dockerfile, Dockerfile path `/kyro-cloud/Dockerfile`, build context `/kyro-cloud`.
 - Port: `3012`, HTTP. Make it public for direct access (set `KYRO_CLOUD_URL` on Polestar to its HTTPS origin) or keep it project-internal (set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar).
 - Health check: HTTP `GET /otta/v1/health` on port `3012`.
-- Use at least 1 GB RAM and 1 vCPU.
+- Use at least 1 GB RAM and 1 vCPU. Use 2 GB RAM when two signups can run at once, because each signup starts Chromium.
 - Optional volume at `/data` to keep the game cache between deployments.
 
 Notes:
 
-- The first start can take 20–60 seconds for Tor to bootstrap and `malq` to load mail providers. The health endpoint answers as soon as the Node server starts. Account signup waits up to 30 seconds each for Tor and `malq` while they become ready.
+- The first start can take 20–90 seconds for Tor to bootstrap and `malq` to load mail providers. The health endpoint answers as soon as the Node server starts. Account signup waits up to 90 seconds for a working Tor exit and up to 60 seconds for `malq` while they become ready.
 - The server has no built-in sign-in. A public port lets anyone who finds it start sessions.
 - Tor is used for signup only. Game streams use WebRTC directly between the browser and Ottaplay's game servers, so the browser must be able to reach WebRTC media endpoints.
-- Upstream files are mirrored from Kyro-Cloud with small container fixes: `PORT`/`HOST` support, `KYRO_DATA_DIR` cache path, proxy header handling for the signaling URL, a `/health` alias, graceful shutdown timeout, and startup retries for Tor and `malq`.
+- The launcher accepts `?game=<id>` (or an exact game name) and starts that game after the catalog loads. Polestar's Cloud page uses this link.
+- Most files are mirrored from Kyro-Cloud without changes: `launcher.html`, `launcher.css`, `malq.patch`, `install.sh`, `setup-tor.sh`, `setup-mail.sh` and `Caddyfile`. The setup scripts are for Ubuntu/Debian VPS installs and are not used by the container.
+- Container changes on top of upstream: `PORT`/`HOST` support, `KYRO_DATA_DIR` cache path, proxy header handling for the signaling URL, a `/health` alias, graceful shutdown timeout, startup waits for Tor and `malq`, Chromium `--disable-gpu`, a longer mail code wait, a server restart loop in `entrypoint.sh`, and the launcher `?game=` auto-start.
