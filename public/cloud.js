@@ -71,17 +71,97 @@ export function createCloudPage({ request, launch, icon, onRender }) {
       launch({ name: "Ottaplay", url: "https://www.ottaplay.com/#/platform/cloudgame" });
     }
   };
-  function openKyroLauncher(game) {
+  const sessionOverlay = document.createElement("div");
+  sessionOverlay.className = "kyro-session";
+  sessionOverlay.hidden = true;
+  sessionOverlay.setAttribute("role", "dialog");
+  sessionOverlay.setAttribute("aria-modal", "true");
+  sessionOverlay.setAttribute("aria-label", "Kyro game session");
+  sessionOverlay.innerHTML = `<iframe class="kyro-session-frame" title="Kyro game" allow="autoplay; fullscreen; gamepad; microphone; camera"></iframe>
+    <div class="kyro-session-screen">
+      <div class="kyro-session-spinner" aria-hidden="true"></div>
+      <h2 class="kyro-session-title"></h2>
+      <p class="kyro-session-text"></p>
+      <div class="kyro-session-actions">
+        <button type="button" class="kyro-session-retry" hidden>Try again</button>
+        <button type="button" class="kyro-session-close">Cancel</button>
+      </div>
+    </div>`;
+  document.body.append(sessionOverlay);
+  const sessionFrame = sessionOverlay.querySelector(".kyro-session-frame");
+  const sessionScreen = sessionOverlay.querySelector(".kyro-session-screen");
+  const sessionTitle = sessionOverlay.querySelector(".kyro-session-title");
+  const sessionText = sessionOverlay.querySelector(".kyro-session-text");
+  const sessionSpinner = sessionOverlay.querySelector(".kyro-session-spinner");
+  const sessionRetry = sessionOverlay.querySelector(".kyro-session-retry");
+  const sessionClose = sessionOverlay.querySelector(".kyro-session-close");
+  let kyroSession = null;
+  let lastKyroGame = null;
+  function kyroScreen(title, text, { error = false, retry = false } = {}) {
+    sessionScreen.hidden = false;
+    sessionTitle.textContent = title || "";
+    sessionText.textContent = text || "";
+    sessionSpinner.hidden = error;
+    sessionRetry.hidden = !retry;
+    sessionClose.textContent = error ? "Close" : "Cancel";
+  }
+  function stopKyroFrame() {
+    try { sessionFrame.contentWindow?.postMessage({ source: "polestar", type: "quit" }, "*"); } catch {}
+    try { sessionFrame.src = "about:blank"; } catch {}
+  }
+  function closeKyroSession() {
+    if (kyroSession) clearTimeout(kyroSession.timeout);
+    kyroSession = null;
+    sessionOverlay.hidden = true;
+    sessionOverlay.classList.remove("live");
+    stopKyroFrame();
+  }
+  function startKyroSession(game) {
     if (!kyroLauncherUrl) return false;
+    if (kyroSession) stopKyroFrame();
+    lastKyroGame = game;
     const url = new URL(kyroLauncherUrl, location.origin);
-    if (game && game.id) url.searchParams.set("game", String(game.id));
-    const link = document.createElement("a");
-    link.href = url.href;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.click();
+    url.searchParams.set("game", String(game.id));
+    kyroSession = { game, live: false, timeout: null };
+    const session = kyroSession;
+    session.timeout = setTimeout(() => {
+      if (kyroSession !== session || session.live) return;
+      kyroScreen("Could not start the game.", "The Kyro launcher did not respond. Check the Kyro service and try again.", { error: true, retry: true });
+    }, 45000);
+    sessionOverlay.hidden = false;
+    sessionOverlay.classList.remove("live");
+    kyroScreen("Starting " + game.name, "Creating a new Ottaplay account... This can take up to a minute.");
+    sessionFrame.src = url.href;
     return true;
   }
+  sessionClose.onclick = () => closeKyroSession();
+  sessionRetry.onclick = () => { if (lastKyroGame) startKyroSession(lastKyroGame); };
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.source !== "kyro-launcher" || !kyroSession) return;
+    if (event.source !== sessionFrame.contentWindow) return;
+    clearTimeout(kyroSession.timeout);
+    if (data.type === "status") {
+      if (kyroSession.live) return;
+      const name = kyroSession.game.name;
+      if (data.status === "creating_account") kyroScreen("Starting " + name, "Creating a new Ottaplay account... This can take up to a minute.");
+      else if (data.status === "account_ready") kyroScreen("Starting " + name, "Account ready. Requesting the game slot...");
+      else if (data.status === "requesting_game") kyroScreen("Starting " + name, "Requesting the game...");
+      else if (data.status === "queue") kyroScreen("Waiting for a game slot", "Queue position " + (data.queue_pos != null ? data.queue_pos : "...") + ". The 20 minute timer starts when the stream opens.");
+      else if (data.status === "finished_queue") kyroScreen("Starting " + name, "Slot ready. Opening the stream...");
+    } else if (data.type === "live") {
+      kyroSession.live = true;
+      sessionOverlay.classList.add("live");
+      sessionScreen.hidden = true;
+    } else if (data.type === "error") {
+      if (kyroSession.live) return;
+      kyroScreen(data.title || "Could not start the game.", data.text || data.message || "Try again.", { error: true, retry: true });
+    } else if (data.type === "ended") {
+      if (!kyroSession.live) kyroScreen(data.title || "Session ended.", data.text || "The game session ended.", { error: true, retry: true });
+    } else if (data.type === "closed") {
+      closeKyroSession();
+    }
+  });
   async function loadConfig() {
     if (configLoaded) return;
     try {
@@ -193,7 +273,7 @@ export function createCloudPage({ request, launch, icon, onRender }) {
         }
         if (game.provider === "kyro") {
           if (game.launchUrl) { launch({ name: game.name, url: game.launchUrl }); return; }
-          if (openKyroLauncher(game)) return;
+          if (startKyroSession(game)) return;
           selectedGame = game;
           launchDialog.querySelector("h2").textContent = "Open in Kyro";
           launchDialog.querySelector(".kyro-native").hidden = true;

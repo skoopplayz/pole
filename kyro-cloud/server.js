@@ -1176,6 +1176,14 @@ function connectUpstream(session) {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', true);
+app.use((req, res, next) => {
+  // The launcher can be embedded in a frame under a COEP parent (for example Polestar).
+  if (req.path === '/kyro/launcher.html') {
+    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+  next();
+});
 app.use(express.json({ limit: '32kb' }));
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');

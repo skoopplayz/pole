@@ -73,6 +73,15 @@
   } catch {}
 
   let toastTimer = null;
+  let catalogError = false;
+
+  function notifyParent(type, extra) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(Object.assign({ source: 'kyro-launcher', type }, extra || {}), '*');
+      }
+    } catch {}
+  }
 
   function showToast(text) {
     if (!toastEl) return;
@@ -148,6 +157,7 @@
 
   async function loadGames() {
     metaEl.textContent = 'Loading games...';
+    catalogError = false;
     try {
       const res = await fetch(API + '/games', { cache: 'no-store' });
       const data = await res.json().catch(() => null);
@@ -157,6 +167,7 @@
       games = data.games;
       render();
     } catch (error) {
+      catalogError = true;
       metaEl.textContent = 'Could not load games: ' + ((error && error.message) || error);
       const retry = document.createElement('button');
       retry.type = 'button';
@@ -267,6 +278,7 @@
 
   function showLaunchError(title, text) {
     if (!current) return;
+    notifyParent('error', { title, text });
     launchPanel.hidden = false;
     streamWrap.hidden = true;
     endedPanel.hidden = true;
@@ -307,6 +319,7 @@
     const sess = current;
     if (!sess || sess.ended) return;
     sess.ended = true;
+    notifyParent('ended', { title, text });
     if (tickTimer) {
       clearInterval(tickTimer);
       tickTimer = null;
@@ -494,6 +507,7 @@
             continue;
           }
           if (msg.uuid) sess.uuid = msg.uuid;
+          if (msg.status) notifyParent('status', { status: msg.status, queue_pos: msg.queue_pos, error: msg.error });
 
           if (msg.status === 'creating_account') {
             launchTitle.textContent = 'Creating a new account...';
@@ -548,6 +562,7 @@
     connecting.hidden = true;
     streamEl.classList.add('visible');
     streamEl.play().catch(() => {});
+    notifyParent('live');
     audioBtn.hidden = false;
     focusHint.hidden = false;
     if (hintTimer) clearTimeout(hintTimer);
@@ -594,6 +609,10 @@
       }
 
       if (msg.type === 'session_error') {
+        notifyParent('error', {
+          title: 'Could not connect to the game.',
+          text: msg.message || 'The game did not start. Try again or pick another game.',
+        });
         sess.ended = true;
         sess.uuid = null;
         if (tickTimer) {
@@ -1022,9 +1041,18 @@
     }
   });
 
-  exitBtn.addEventListener('click', closeOverlay);
-  backBtn.addEventListener('click', closeOverlay);
-  endedBackBtn.addEventListener('click', closeOverlay);
+  function userClose() {
+    closeOverlay();
+    notifyParent('closed');
+  }
+
+  exitBtn.addEventListener('click', userClose);
+  backBtn.addEventListener('click', userClose);
+  endedBackBtn.addEventListener('click', userClose);
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (data && data.source === 'polestar' && data.type === 'quit') closeOverlay();
+  });
   retryBtn.addEventListener('click', () => {
     const game = current && current.game;
     closeOverlay();
@@ -1061,7 +1089,17 @@
     const lower = wanted.toLowerCase();
     const game = games.find((g) => String(g.id) === wanted) ||
       games.find((g) => (g.name || '').toLowerCase() === lower);
-    if (game) startLaunch(game);
+    if (game) {
+      notifyParent('launching', { game: game.id, name: game.name });
+      startLaunch(game);
+      return;
+    }
+    notifyParent('error', {
+      title: 'Could not start the game.',
+      text: catalogError
+        ? 'The Kyro game list could not be loaded. Close this window and try again.'
+        : 'This game is not in the Kyro game list. Close this window and try another game.',
+    });
   }
 
   loadGames();

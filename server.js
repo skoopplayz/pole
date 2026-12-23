@@ -35,7 +35,11 @@ app.use((request, response, next) => {
   // The Kyro launcher runs in its own browser tab and uses WebRTC, so it must
   // not carry the proxy isolation headers (they would block remote game images).
   const requestPath = request.path;
-  if (!requestPath.startsWith("/kyro") && !requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/")) {
+  if (requestPath.startsWith("/kyro")) {
+    // The Kyro launcher runs in a frame inside the isolated Polestar page. Credentialless
+    // COEP lets the frame load under that policy and still show remote game images.
+    response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
+  } else if (!requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/")) {
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
   }
@@ -55,8 +59,15 @@ app.use("/tabler/", express.static(path.join(__dirname, "node_modules/@tabler/ic
 app.use("/fonts/geist/", express.static(path.join(__dirname, "node_modules/geist/dist/fonts/geist-sans")));
 app.get("/api/config", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
-  const kyroPrivate = Boolean(kyroCatalog && !kyroCloudUrl);
-  response.json({ wispUrl: defaultWispUrl, kyroCloudUrl: kyroCloudUrl?.origin || null, kyroEnabled: Boolean(kyroCatalog || kyroCloudUrl), kyroPrivate, kyroLauncherUrl: kyroPrivate ? "/kyro/launcher.html" : null });
+  // KYRO_INTERNAL_URL wins so the launcher always runs through the Polestar proxy when set.
+  const kyroPrivate = Boolean(kyroCatalog);
+  response.json({
+    wispUrl: defaultWispUrl,
+    kyroCloudUrl: kyroPrivate ? null : (kyroCloudUrl?.origin || null),
+    kyroEnabled: Boolean(kyroCatalog || kyroCloudUrl),
+    kyroPrivate,
+    kyroLauncherUrl: kyroPrivate ? "/kyro/launcher.html" : null
+  });
 });
 app.get("/api/ottaplay/games", async (_request, response) => {
   try {

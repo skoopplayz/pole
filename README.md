@@ -16,7 +16,7 @@ To use a public Kyro Cloud service, deploy `kyro-cloud/` (see [Northflank](#nort
 KYRO_CLOUD_URL=https://your-kyro.example.com npm start
 ```
 
-The instance must serve `/otta/v1/games` and `/kyro/launcher.html`. Cloud then offers Kyro, Ottaplay and Astra as providers. Selecting a Kyro title opens the Kyro launcher in a new browser tab with the game id in the link (`?game=<id>`). The launcher loads the Ottaplay catalog, creates a new Ottaplay account and starts that game automatically. The launcher must run in a normal browser tab, not in the Polestar proxy, because WebRTC streaming needs direct browser networking.
+The instance must serve `/otta/v1/games` and `/kyro/launcher.html`. Cloud then offers Kyro, Ottaplay and Astra as providers. Selecting a Kyro title opens a full-screen loading screen in Polestar while the Kyro launcher runs in an embedded frame with the game id (`?game=<id>`). Kyro loads the Ottaplay catalog, creates a new Ottaplay account and starts that game automatically. The loading screen shows each step and hides when the stream is ready.
 
 For a private Kyro service in the same project, keep its port project-internal and set the internal address on Polestar:
 
@@ -24,7 +24,7 @@ For a private Kyro service in the same project, keep its port project-internal a
 KYRO_INTERNAL_URL=http://kyro:3012 npm start
 ```
 
-Polestar then serves the Kyro launcher at `/kyro/launcher.html` and proxies `/otta/v1/*`, the signaling WebSocket and cover images to the private service. Selecting a Kyro title opens that launcher in a new browser tab with `?game=<id>`. Only Polestar's public URL is exposed. On Northflank, use the service name and port (`http://kyro:3012`). In Docker Compose, `kyro` is the service name. For a process on the same host, use `http://127.0.0.1:3012`. The service must listen on its container interface.
+Polestar then serves the Kyro launcher at `/kyro/launcher.html` and proxies `/otta/v1/*`, the signaling WebSocket and cover images to the private service. Selecting a Kyro title starts the game inside Polestar through this proxy, behind a loading screen. When both variables are set, `KYRO_INTERNAL_URL` wins so the launcher runs through the proxy. Only Polestar's public URL is exposed. On Northflank, use the service name and port (`http://kyro:3012`). In Docker Compose, `kyro` is the service name. For a process on the same host, use `http://127.0.0.1:3012`. The service must listen on its container interface.
 
 Optionally configure a real authorized session page for each game:
 
@@ -132,13 +132,13 @@ Deploy Polestar and Kyro Cloud as two services in one Northflank project.
 2. Build: choose **Dockerfile**, Dockerfile path `/Dockerfile`, build context `/`.
 3. Ports: expose port `8080` as HTTP and public. Northflank detects `EXPOSE 8080`; generate a public domain and open its HTTPS URL.
 4. Health check: add an HTTP readiness probe at `/health` on port `8080`.
-5. Runtime variables: set `KYRO_CLOUD_URL` to the public Kyro HTTPS origin, or set `KYRO_INTERNAL_URL=http://kyro:3012` to use a private Kyro service in the same project. The image already sets `HOST=0.0.0.0` and `PORT=8080`.
+5. Runtime variables: set `KYRO_INTERNAL_URL=http://kyro:3012` to use the private Kyro service in the same project through Polestar's proxy (recommended), or set `KYRO_CLOUD_URL` to a public Kyro HTTPS origin. If both are set, `KYRO_INTERNAL_URL` wins. The image already sets `HOST=0.0.0.0` and `PORT=8080`.
 
 **Kyro Cloud service**
 
 1. In the same project, create a second combined service from this repository and name it `kyro` (the internal hostname uses the service name).
 2. Build: choose **Dockerfile**, Dockerfile path `/kyro-cloud/Dockerfile`, build context `/kyro-cloud`.
-3. Ports: expose port `3012` as HTTP. For a public Kyro service, make the port public, link a domain and set `KYRO_CLOUD_URL` on Polestar to that HTTPS origin. For a private Kyro service, keep the port project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar instead.
+3. Ports: expose port `3012` as HTTP. For the proxied setup, keep the port project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar. For a public Kyro service, make the port public, link a domain and set `KYRO_CLOUD_URL` on Polestar instead.
 4. Health check: add an HTTP readiness probe at `/otta/v1/health` on port `3012`.
 5. Runtime variables (optional): `OTTA_QUALITY` (`6` Speed to `10` Top, default `7` Standard), `KYRO_DATA_DIR=/data`, `PROXY` (outbound proxy for `malq` mail-provider requests). The image sets `PORT=3012` and `HOST=0.0.0.0`.
 6. Resources: Chromium, Tor, Bun and Node run in this container. Use at least 1 GB RAM, 1 vCPU and 2 GB RAM if two signups can run at once (each signup starts Chromium). Kyro allows 20 sessions and 2 account creations at once, and each launch creates a new account.
