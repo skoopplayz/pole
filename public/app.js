@@ -2,6 +2,7 @@ import { createTransport, normalizeWispUrl, probeWisp } from "./transport.js";
 import { initBackground } from "./background.js";
 import { connectFallback, createFallbackFrame } from "./fallback.js";
 import { createCloudPage } from "./cloud.js";
+import { createAiPage } from "./ai.js";
 import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
@@ -33,7 +34,7 @@ const tabs = [];
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
-function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
+function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
 function faviconForUrl(url) {
   try {
@@ -222,7 +223,8 @@ function showConnectionError(error) {
 }
 
 function createTab(url = null) { const tab = { id: `tab-${++tabCount}`, url, title: url ? labelForUrl(url) : "New Tab", frame: null, isNewTab: !url }; tabs.push(tab); switchTab(tab.id); if (url) navigateTab(tab, url); return tab; }
-document.querySelector("#ai-button").onclick = () => createTab("https://peekon.top/");
+const aiButton = document.querySelector("#ai-button");
+aiButton.onclick = () => openInternal("ai");
 const gamesButton = document.createElement("button");
 gamesButton.className = "ai-trigger";
 gamesButton.innerHTML = '<i data-lucide="cloud"></i><span>Cloud</span>';
@@ -257,6 +259,14 @@ const cloud = createCloudPage({
     navigateTab(tab, game.url);
   },
   startKyro: game => { void kyro.start(game); }
+});
+const ai = createAiPage({
+  icon: name => {
+    const element = document.createElement("i");
+    element.dataset.lucide = name;
+    return element;
+  },
+  onRender: renderIcons
 });
 gamesButton.onclick = () => openInternal("cloud");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (engineReady && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? "polestar://newtab" : tab.url; renderTabs(); updateBookmarkButton(); }
@@ -330,7 +340,7 @@ function renderTabs() {
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : "settings-2"}"></i>`;
+      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "ai" ? "sparkles" : "settings-2"}"></i>`;
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -396,7 +406,7 @@ function ensureFrame(tab) {
 }
 function navigateTab(tab, url) {
   if (!url) return;
-  if (/^polestar:\/\/(cloud|settings|kyro)\/?$/i.test(url)) {
+  if (/^polestar:\/\/(cloud|settings|kyro|ai)\/?$/i.test(url)) {
     if (tab.frame) {
       tab.frame.element.remove();
       const index = controller?.frames.indexOf(tab.frame) ?? -1;
@@ -405,7 +415,7 @@ function navigateTab(tab, url) {
     }
     tab.url = url.replace(/\/$/, "").replace(/^polestar:\/\/kyro$/i, "polestar://cloud");
     tab.internal = tab.url.split("/").pop();
-    tab.title = tab.internal === "cloud" ? "Cloud" : "Settings";
+    tab.title = tab.internal === "cloud" ? "Cloud" : tab.internal === "ai" ? "AI" : "Settings";
     tab.isNewTab = false;
     switchTab(tab.id);
     return;
@@ -601,7 +611,7 @@ initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
-    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games"].includes(saved.url))) continue;
+    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
     tabs.push({ id: `tab-${++tabCount}`, url: ["polestar://games", "polestar://kyro"].includes(saved.url) ? "polestar://cloud" : saved.url, title: saved.title || "New Tab", gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), frame: null });
   }
 }
@@ -1253,8 +1263,9 @@ switchTab = function(id) {
   const current = activeTab();
   internalPanel.hidden = !current?.internal;
   if (current?.internal) {
-    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : elements.settingsForm);
-    if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
+    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : elements.settingsForm);
+    if (current.internal === "cloud") { renderIcons(); void cloud.load(); void kyro.warm(); }
+    else if (current.internal === "ai") { renderIcons(); void ai.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
   if (activeTab()?.isNewTab) renderRecents();

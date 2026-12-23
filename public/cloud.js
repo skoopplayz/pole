@@ -3,7 +3,10 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   page.className = "cloud-page";
   page.innerHTML = `<header class="cloud-toolbar">
     <label class="cloud-search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search games…" aria-label="Search cloud games" autocomplete="off"></label>
-    <div class="cloud-provider"><label>Provider <select aria-label="Cloud provider"><option value="ottaplay">Ottaplay</option><option value="astra">Astra</option></select></label></div>
+    <div class="cloud-provider">
+      <button class="cloud-provider-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Cloud provider"><img class="cloud-provider-logo" alt="Ottaplay logo" src="/ottaplay-logo.png"><span>Ottaplay</span></button>
+      <div class="cloud-provider-menu" role="listbox" hidden></div>
+    </div>
     <div class="cloud-filter"><button class="cloud-filter-trigger" type="button" aria-expanded="false"><span>All games</span></button>
       <div class="cloud-filter-menu" hidden></div>
       <select class="cloud-category" aria-label="Game category" hidden><option value="all">All games</option><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select>
@@ -18,7 +21,35 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   const search = page.querySelector("input");
   const category = page.querySelector(".cloud-category");
   const providerControl = page.querySelector(".cloud-provider");
-  const providerSelect = providerControl.querySelector("select");
+  const providerTrigger = providerControl.querySelector(".cloud-provider-trigger");
+  const providerLogo = providerTrigger.querySelector("img");
+  const providerLabel = providerTrigger.querySelector("span");
+  providerTrigger.append(icon("chevron-down"));
+  const providerMenu = providerControl.querySelector(".cloud-provider-menu");
+  const PROVIDERS = [
+    { value: "ottaplay", name: "Ottaplay", logo: "/ottaplay-logo.png" },
+    { value: "astra", name: "Astra", logo: "/astra-logo.png" }
+  ];
+  for (const entry of PROVIDERS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.value = entry.value;
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(entry.value === "ottaplay"));
+    const image = document.createElement("img");
+    image.className = "cloud-provider-logo";
+    image.src = entry.logo;
+    image.alt = "";
+    const label = document.createElement("span");
+    label.textContent = entry.name;
+    button.append(image, label, icon("check"));
+    button.onclick = () => { setProvider(entry.value); closeProvider(); };
+    providerMenu.append(button);
+  }
+  function closeProvider() {
+    providerMenu.hidden = true;
+    providerTrigger.setAttribute("aria-expanded", "false");
+  }
   const categorySelect = page.querySelector(".cloud-category");
   const filter = page.querySelector(".cloud-filter");
   const filterTrigger = filter.querySelector("button");
@@ -54,6 +85,24 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   let loading;
   let loaded = false;
   let provider = "ottaplay";
+  function setProvider(value, reload = true) {
+    const entry = PROVIDERS.find((item) => item.value === value) || PROVIDERS[0];
+    const changed = provider !== entry.value;
+    provider = entry.value;
+    providerLabel.textContent = entry.name;
+    providerLogo.src = entry.logo;
+    providerLogo.alt = entry.name + " logo";
+    for (const item of providerMenu.children) item.setAttribute("aria-selected", String(item.dataset.value === provider));
+    if (!reload || !changed) return;
+    loaded = false;
+    games = [];
+    search.value = "";
+    category.value = "all";
+    filterTrigger.querySelector("span").textContent = "All games";
+    [...filterMenu.children].forEach((item, index) => item.setAttribute("aria-pressed", String(index === 0)));
+    closeFilter();
+    void load();
+  }
   const imageUrls = new Map();
   const pendingCovers = new Map();
   const coverQueue = [];
@@ -180,7 +229,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
     page.setAttribute("aria-busy", "true");
     loading = (async () => {
       try {
-        providerSelect.disabled = true;
+        providerTrigger.disabled = true;
         const response = provider === "ottaplay"
           ? await fetch("/api/ottaplay/games", { signal: AbortSignal.timeout(90000) })
           : await request("https://astra-education.top/api/cg/games");
@@ -223,7 +272,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
         state.append(message, retry);
       } finally {
         loading = null;
-        providerSelect.disabled = false;
+        providerTrigger.disabled = false;
         search.disabled = false;
         filterTrigger.disabled = false;
         page.setAttribute("aria-busy", "false");
@@ -233,16 +282,12 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   }
   search.addEventListener("input", render);
   category.addEventListener("change", render);
-  providerSelect.addEventListener("change", () => {
-    provider = providerSelect.value;
-    loaded = false;
-    games = [];
-    search.value = "";
-    category.value = "all";
-    filterTrigger.querySelector("span").textContent = "All games";
-    [...filterMenu.children].forEach((item, index) => item.setAttribute("aria-pressed", String(index === 0)));
-    closeFilter();
-    void load();
-  });
+  providerTrigger.onclick = () => {
+    providerMenu.hidden = !providerMenu.hidden;
+    providerTrigger.setAttribute("aria-expanded", String(!providerMenu.hidden));
+  };
+  document.addEventListener("pointerdown", event => { if (!providerControl.contains(event.target)) closeProvider(); });
+  providerControl.addEventListener("keydown", event => { if (event.key === "Escape") { closeProvider(); providerTrigger.focus(); } });
+  setProvider("ottaplay", false);
   return { page, load };
 }

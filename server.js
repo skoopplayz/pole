@@ -209,6 +209,368 @@ app.get("/api/kyro/mail/code", async (request, response) => {
     response.status(502).json({ error: error.message || "Temporary mail is unavailable." });
   }
 });
+// Queue of ready Ottaplay accounts. Kyro creates accounts in the browser and stores them here for later launches.
+const KYRO_ACCOUNT_LIMIT = 2;
+const KYRO_ACCOUNT_TTL = 7 * 24 * 60 * 60 * 1000;
+const kyroAccounts = [];
+function trimKyroAccounts() {
+  const cutoff = Date.now() - KYRO_ACCOUNT_TTL;
+  for (let index = kyroAccounts.length - 1; index >= 0; index -= 1) {
+    if (kyroAccounts[index].createdAt < cutoff) kyroAccounts.splice(index, 1);
+  }
+}
+function cleanKyroAccount(input) {
+  const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+  const password = typeof input?.password === "string" ? input.password : "";
+  const nickname = typeof input?.nickname === "string" ? input.nickname.trim().slice(0, 40) : "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) return null;
+  if (password.length < 6 || password.length > 64) return null;
+  return { id: randomUUID(), email, password, nickname: nickname || "Player", createdAt: Date.now() };
+}
+function readRequestBody(request, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        const error = new Error("Request too large");
+        error.status = 413;
+        reject(error);
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    request.on("error", reject);
+  });
+}
+async function readJsonBody(request, limit) {
+  try {
+    const raw = await readRequestBody(request, limit);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    if (error && error.status === 413) throw error;
+    return null;
+  }
+}
+app.get("/api/kyro/accounts", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  trimKyroAccounts();
+  response.json({ count: kyroAccounts.length, limit: KYRO_ACCOUNT_LIMIT });
+});
+app.post("/api/kyro/accounts", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const body = await readJsonBody(request);
+  const account = cleanKyroAccount(body && body.account ? body.account : body);
+  if (!account) return response.status(400).json({ error: "A valid account is required." });
+  trimKyroAccounts();
+  if (!kyroAccounts.some((entry) => entry.email === account.email) && kyroAccounts.length < KYRO_ACCOUNT_LIMIT) kyroAccounts.push(account);
+  response.json({ ok: true, count: kyroAccounts.length, limit: KYRO_ACCOUNT_LIMIT });
+});
+app.post("/api/kyro/accounts/claim", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  trimKyroAccounts();
+  const account = kyroAccounts.shift();
+  if (!account) return response.status(404).json({ error: "No ready account." });
+  response.json({ account: { id: account.id, email: account.email, password: account.password, nickname: account.nickname } });
+});
+app.post("/api/kyro/accounts/release", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const body = await readJsonBody(request);
+  const account = cleanKyroAccount(body && body.account ? body.account : body);
+  if (!account) return response.status(400).json({ error: "A valid account is required." });
+  trimKyroAccounts();
+  if (!kyroAccounts.some((entry) => entry.email === account.email) && kyroAccounts.length < KYRO_ACCOUNT_LIMIT) kyroAccounts.unshift(account);
+  response.json({ ok: true, count: kyroAccounts.length, limit: KYRO_ACCOUNT_LIMIT });
+});
+// AI chat, adapted from algebra2day/al-trashal-ai: free guest models from Obscurify.ai and TII Falcon Chat.
+const AI_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const AI_OBSCURIFY_URL = "https://obscurify.ai/anon/chat/completions";
+const AI_OBSCURIFY_REFERER = "https://obscurify.ai/";
+const AI_FALCON_BASE = "https://chat.falconllm.tii.ae";
+const AI_FALCON_PAGE = `${AI_FALCON_BASE}/anonymous-chat`;
+const AI_FALCON_SIGNUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=AIzaSyAtl1fmlZD2zZ7tl__gnGn1tuVDSIv4wm0";
+const AI_FALCON_SIGNIN_URL = `${AI_FALCON_BASE}/api/v1/auths/firebase-signin`;
+const AI_FALCON_CHAT_URL = `${AI_FALCON_BASE}/api/chat/completions`;
+const AI_FALCON_TOKEN_AGE = 5 * 60 * 60 * 1000;
+const AI_MODELS = [
+  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", provider: "obscurify", providerName: "Obscurify.ai", logo: "/obscurify-logo.png", upstream: "deepseek/deepseek-v4-flash", description: "Free guest model · 30 messages per hour" },
+  { id: "falcon-7b", name: "Falcon 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-7b-instruct", description: "Falcon-H1 7B Instruct on Falcon Chat (TII)" },
+  { id: "falcon-reasoning-7b", name: "Falcon Reasoning 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1r-7b", description: "Falcon-H1R 7B reasoning model on Falcon Chat (TII)" },
+  { id: "falcon-intelligent-qa", name: "Falcon Intelligent QA", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-intelligent-qa", description: "Falcon Intelligent QA on Falcon Chat (TII)" },
+  { id: "falcon-emirati-7b", name: "Falcon Emirati 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-7b-emirati", description: "Falcon-Emirati 7B on Falcon Chat (TII)" },
+  { id: "falcon-vision-7b", name: "Falcon 3 Vision 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon3-vision-7b-instruct", description: "Falcon 3 Vision 7B on Falcon Chat (TII)" },
+  { id: "falcon-arabic-3b", name: "Falcon Arabic 3B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-3b-instruct", description: "Falcon-H1 Arabic 3B on Falcon Chat (TII)" },
+  { id: "falcon-arabic-7b", name: "Falcon Arabic 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-7b-instruct", description: "Falcon-H1 Arabic 7B on Falcon Chat (TII)" },
+  { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" }
+];
+const AI_DEFAULT_MODEL = "deepseek-v4-flash";
+const aiFalcon = { token: "", tokenTime: 0, pending: null };
+function aiSendNdjson(response, payload) {
+  if (response.destroyed || response.writableEnded) return;
+  try { response.write(`${JSON.stringify(payload)}\n`); } catch {}
+}
+function aiStartStream(response) {
+  response.writeHead(200, {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-cache, no-store, no-transform",
+    "X-Accel-Buffering": "no",
+    "X-Content-Type-Options": "nosniff"
+  });
+  if (typeof response.flushHeaders === "function") response.flushHeaders();
+}
+function aiNormalizeMessages(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  let messages = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const role = item.role === "assistant" || item.role === "system" ? item.role : "user";
+    let content = typeof item.content === "string" ? item.content.replace(/\u0000/g, "").trim() : "";
+    if (!content) continue;
+    if (content.length > 24000) content = content.slice(-24000);
+    messages.push({ role, content });
+  }
+  while (messages.length > 0 && messages[0].role !== "user") messages.shift();
+  messages = messages.slice(-40);
+  let total = messages.reduce((sum, message) => sum + message.content.length, 0);
+  while (total > 48000 && messages.length > 1) {
+    total -= messages[0].content.length;
+    messages.shift();
+    while (messages.length > 0 && messages[0].role !== "user") {
+      total -= messages[0].content.length;
+      messages.shift();
+    }
+  }
+  if (messages.length === 0 || messages[messages.length - 1].role !== "user") return null;
+  return messages;
+}
+function aiUpstreamError(status, text, headers) {
+  const raw = String(text || "").trim();
+  let detail = "";
+  try {
+    const data = JSON.parse(raw);
+    if (typeof data.error === "string") detail = data.error;
+    else if (data.error && typeof data.error === "object") detail = data.error.message || JSON.stringify(data.error);
+    else if (typeof data.message === "string") detail = data.message;
+    else if (typeof data.detail === "string") detail = data.detail;
+  } catch {}
+  if (status === 429) {
+    let hint = " Wait a few minutes and try again.";
+    const retryAfter = headers && typeof headers.get === "function" ? headers.get("retry-after") : null;
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      const minutes = Math.max(1, Math.ceil(seconds / 60));
+      hint = ` Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+    }
+    return `Obscurify guest limit reached (30 messages per hour).${hint}`;
+  }
+  if (status === 401 || status === 403) return `Obscurify refused this request.${detail ? ` ${detail.slice(0, 160)}` : ""}`;
+  if (detail) return `Obscurify error: ${detail.slice(0, 240)}`;
+  return `Obscurify request failed (HTTP ${status}).`;
+}
+function aiFalconError(status, text) {
+  let detail = "";
+  try {
+    const data = JSON.parse(String(text || "").trim());
+    const raw = data.error !== undefined ? data.error : data.detail !== undefined ? data.detail : data.message;
+    if (typeof raw === "string") detail = raw;
+    else if (Array.isArray(raw)) detail = raw.map((item) => (item && item.msg ? item.msg : "")).filter(Boolean).join(", ");
+    else if (raw && typeof raw === "object") detail = raw.message || JSON.stringify(raw);
+  } catch {}
+  if (status === 429) return "Falcon Chat free limit reached. Wait a few minutes and try again.";
+  if (status === 401 || status === 403) return "Falcon Chat refused this request.";
+  if (detail) return `Falcon Chat error: ${String(detail).slice(0, 240)}`;
+  return `Falcon Chat request failed (HTTP ${status}).`;
+}
+async function aiRelayStream(upstream, onEvent) {
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const handleLine = (line) => {
+    if (!line.startsWith("data:")) return;
+    const payload = line.slice(5).trim();
+    if (!payload) return;
+    if (payload === "[DONE]") { onEvent({ type: "done" }); return; }
+    let parsed;
+    try { parsed = JSON.parse(payload); } catch { return; }
+    if (!parsed || typeof parsed !== "object") return;
+    if (parsed.error) {
+      const message = typeof parsed.error === "string" ? parsed.error : (parsed.error && parsed.error.message) || "The model returned an error.";
+      onEvent({ type: "error", message });
+      return;
+    }
+    if (typeof parsed.model === "string" && parsed.model) onEvent({ type: "model", name: parsed.model });
+    const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : null;
+    const delta = choice && choice.delta;
+    if (delta && typeof delta.content === "string" && delta.content) onEvent({ type: "delta", text: delta.content });
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      handleLine(buffer.slice(0, newline).replace(/\r$/, ""));
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf("\n");
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) handleLine(buffer.trim());
+}
+function aiFalconHeaders() {
+  return { "Content-Type": "application/json", Origin: AI_FALCON_BASE, Referer: AI_FALCON_PAGE, "User-Agent": AI_USER_AGENT };
+}
+async function aiCreateFalconToken() {
+  const signUp = await fetch(AI_FALCON_SIGNUP_URL, { method: "POST", headers: aiFalconHeaders(), body: JSON.stringify({ returnSecureToken: true }) });
+  const anonymous = await signUp.json().catch(() => null);
+  if (!signUp.ok || !anonymous || !anonymous.idToken) throw new Error("Falcon guest sign-up failed.");
+  const signIn = await fetch(AI_FALCON_SIGNIN_URL, { method: "POST", headers: aiFalconHeaders(), body: JSON.stringify({ id_token: anonymous.idToken }) });
+  const account = await signIn.json().catch(() => null);
+  if (!signIn.ok || !account || !account.token) throw new Error("Falcon guest sign-in failed.");
+  aiFalcon.token = account.token;
+  aiFalcon.tokenTime = Date.now();
+  return aiFalcon.token;
+}
+async function aiGetFalconToken(fresh = false) {
+  if (!fresh && aiFalcon.token && Date.now() - aiFalcon.tokenTime < AI_FALCON_TOKEN_AGE) return aiFalcon.token;
+  if (!aiFalcon.pending) aiFalcon.pending = aiCreateFalconToken().finally(() => { aiFalcon.pending = null; });
+  return aiFalcon.pending;
+}
+function aiRequestFalcon(upstreamModel, messages, token, signal) {
+  return fetch(AI_FALCON_CHAT_URL, {
+    method: "POST",
+    headers: { ...aiFalconHeaders(), Accept: "text/event-stream", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ model: upstreamModel, messages, stream: true }),
+    signal
+  });
+}
+async function aiHandleObscurify(response, model, messages) {
+  const controller = new AbortController();
+  let clientClosed = false;
+  const timer = setTimeout(() => { try { controller.abort(); } catch {} }, 180000);
+  if (timer.unref) timer.unref();
+  response.on("close", () => { if (!response.writableEnded) { clientClosed = true; try { controller.abort(); } catch {} } });
+  let upstream;
+  try {
+    upstream = await fetch(AI_OBSCURIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream", Origin: "https://obscurify.ai", Referer: AI_OBSCURIFY_REFERER, "User-Agent": AI_USER_AGENT },
+      body: JSON.stringify({ messages, model: model.upstream, stream: true }),
+      signal: controller.signal
+    });
+  } catch (error) {
+    clearTimeout(timer);
+    if (clientClosed) return;
+    console.error("[ai] request failed:", error && error.message);
+    response.status(502).json({ error: "Could not reach Obscurify.ai. Try again." });
+    return;
+  }
+  if (!upstream.ok) {
+    let text = "";
+    try { text = await upstream.text(); } catch {}
+    clearTimeout(timer);
+    if (clientClosed) return;
+    const message = aiUpstreamError(upstream.status, text, upstream.headers);
+    response.status(upstream.status === 429 ? 429 : 502).json({ error: message });
+    return;
+  }
+  aiStartStream(response);
+  let upstreamModel = "";
+  let streamError = null;
+  try {
+    await aiRelayStream(upstream, (event) => {
+      if (event.type === "delta") aiSendNdjson(response, { type: "delta", text: event.text });
+      else if (event.type === "error") streamError = event.message;
+      else if (event.type === "model") upstreamModel = event.name;
+    });
+  } catch (error) {
+    if (!clientClosed) {
+      console.error("[ai] stream error:", error && error.message);
+      if (!streamError) streamError = "The connection to Obscurify stopped.";
+    }
+  }
+  clearTimeout(timer);
+  if (clientClosed) return;
+  if (streamError) aiSendNdjson(response, { type: "error", message: String(streamError).slice(0, 240) });
+  const doneName = upstreamModel && upstreamModel !== model.upstream ? upstreamModel : model.name;
+  aiSendNdjson(response, { type: "done", model: doneName });
+  if (!response.writableEnded) response.end();
+}
+async function aiHandleFalcon(response, model, messages) {
+  const controller = new AbortController();
+  let clientClosed = false;
+  const timer = setTimeout(() => { try { controller.abort(); } catch {} }, 180000);
+  if (timer.unref) timer.unref();
+  response.on("close", () => { if (!response.writableEnded) { clientClosed = true; try { controller.abort(); } catch {} } });
+  let upstream;
+  try {
+    let token = await aiGetFalconToken();
+    upstream = await aiRequestFalcon(model.upstream, messages, token, controller.signal);
+    if (upstream.status === 401 || upstream.status === 403) {
+      token = await aiGetFalconToken(true);
+      upstream = await aiRequestFalcon(model.upstream, messages, token, controller.signal);
+    }
+  } catch (error) {
+    clearTimeout(timer);
+    if (clientClosed) return;
+    console.error("[ai] falcon request failed:", error && error.message);
+    response.status(502).json({ error: "Could not reach Falcon Chat. Try again." });
+    return;
+  }
+  if (!upstream.ok) {
+    let text = "";
+    try { text = await upstream.text(); } catch {}
+    clearTimeout(timer);
+    if (clientClosed) return;
+    response.status(upstream.status === 429 ? 429 : 502).json({ error: aiFalconError(upstream.status, text) });
+    return;
+  }
+  aiStartStream(response);
+  let streamError = null;
+  try {
+    await aiRelayStream(upstream, (event) => {
+      if (event.type === "delta") aiSendNdjson(response, { type: "delta", text: event.text });
+      else if (event.type === "error") streamError = event.message;
+    });
+  } catch (error) {
+    if (!clientClosed) {
+      console.error("[ai] falcon stream error:", error && error.message);
+      if (!streamError) streamError = "The connection to Falcon Chat stopped.";
+    }
+  }
+  clearTimeout(timer);
+  if (clientClosed) return;
+  if (streamError) aiSendNdjson(response, { type: "error", message: String(streamError).slice(0, 240) });
+  aiSendNdjson(response, { type: "done", model: model.name });
+  if (!response.writableEnded) response.end();
+}
+app.get("/api/ai/models", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.json({
+    models: AI_MODELS.map(({ id, name, provider, providerName, logo, description }) => ({ id, name, provider, providerName, logo, description })),
+    default: AI_DEFAULT_MODEL
+  });
+});
+app.post("/api/ai/chat", async (request, response) => {
+  let body;
+  try {
+    body = await readJsonBody(request);
+  } catch (error) {
+    response.status(error.status || 400).json({ error: "Bad request." });
+    return;
+  }
+  if (!body || typeof body !== "object") return response.status(400).json({ error: "Bad request." });
+  const messages = aiNormalizeMessages(body.messages);
+  if (!messages) return response.status(400).json({ error: "Send a message first." });
+  const requested = typeof body.model === "string" && body.model.trim() ? body.model.trim() : AI_DEFAULT_MODEL;
+  const model = AI_MODELS.find((item) => item.id === requested);
+  if (!model) return response.status(400).json({ error: "Unknown model." });
+  if (model.provider === "falcon") await aiHandleFalcon(response, model, messages);
+  else await aiHandleObscurify(response, model, messages);
+});
 const kyroProxy = kyroCatalog ? createKyroProxy(kyroCatalog.internal) : null;
 if (kyroCatalog) {
   app.get("/kyro", (_request, response) => response.redirect(302, "/kyro/launcher.html"));
