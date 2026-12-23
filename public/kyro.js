@@ -68,28 +68,12 @@ function launchError(doc) {
   return pageError(doc);
 }
 
-export function createKyroPage({ request, icon, onRender, createFrame, releaseFrame }) {
-  const page = document.createElement("section");
-  page.className = "cloud-page kyro-page";
-  page.innerHTML = `<header class="cloud-toolbar">
-      <div class="cloud-brand kyro-brand"><span class="kyro-mark"></span><span>Kyro</span></div>
-      <label class="cloud-search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search Ottaplay games…" aria-label="Search Ottaplay games" autocomplete="off"></label>
-      <span class="cloud-count" aria-live="polite"></span>
-    </header>
-    <p class="kyro-lead">Pick a game. Kyro makes a new Ottaplay account, signs in, and opens the game in this browser through Scramjet.</p>
-    <div class="cloud-state" role="status" hidden></div>
-    <div class="cloud-grid kyro-grid"></div>`;
-  page.querySelector(".cloud-search-icon").append(icon("search"));
-  const grid = page.querySelector(".kyro-grid");
-  const state = page.querySelector(".cloud-state");
-  const search = page.querySelector("input");
-  const count = page.querySelector(".cloud-count");
-
+export function createKyroLauncher({ createFrame, releaseFrame }) {
   const loader = document.createElement("div");
   loader.className = "kyro-loader";
   loader.hidden = true;
   loader.innerHTML = `<div class="kyro-loader-card">
-      <div class="kyro-loader-brand"><span class="kyro-mark"></span><span>Kyro</span></div>
+      <div class="kyro-loader-brand"><img src="/polestar-logo.svg" alt="Polestar" /></div>
       <div class="kyro-loader-spin" aria-hidden="true"></div>
       <h2 class="kyro-loader-title"></h2>
       <p class="kyro-loader-text"></p>
@@ -122,18 +106,12 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
     stepsEl.append(item);
   }
 
-  let games = [];
-  let loaded = false;
   let loading = null;
   let frame = null;
   let currentFrame = null;
   let busy = false;
   let generation = 0;
   let currentGame = null;
-  const coverUrls = new Map();
-  const pendingCovers = new Map();
-  let coverQueue = [];
-  let activeCovers = 0;
 
   // ---------- loader ----------
   function setStep(id) {
@@ -162,6 +140,7 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
   }
 
   function detachFrame() {
+    liveFrame = null;
     if (currentFrame) {
       try { currentFrame.src = "about:blank"; } catch {}
       if (frame && typeof releaseFrame === "function") {
@@ -185,7 +164,7 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
       item.classList.remove("is-active");
       item.classList.add("is-failed");
     });
-    titleEl.textContent = "Kyro could not finish";
+    titleEl.textContent = "Could not start the game";
     textEl.textContent = message || "Something went wrong. Try again.";
   }
 
@@ -206,6 +185,57 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
     stop();
     if (game) void start(game);
   };
+
+  // ---------- keyboard ----------
+  let liveFrame = null;
+
+  function focusGame(iframe) {
+    try { iframe.focus({ preventScroll: true }); } catch {}
+    try { iframe.contentWindow.focus(); } catch {}
+  }
+
+  function typingInField() {
+    const active = document.activeElement;
+    if (!active) return false;
+    return Boolean(active.isContentEditable) || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+  }
+
+  // Send keys pressed on the Polestar page into the game when the game frame does not hold focus.
+  function forwardKey(event) {
+    if (!liveFrame || loader.hidden || !loader.classList.contains("is-live")) return;
+    if (typingInField()) return;
+    if (event.target && event.target.closest && event.target.closest(".kyro-live-exit")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    let win;
+    try { win = liveFrame.contentWindow; } catch { return; }
+    if (!win) return;
+    try {
+      win.dispatchEvent(new win.KeyboardEvent(event.type, {
+        key: event.key,
+        code: event.code,
+        keyCode: event.keyCode,
+        which: event.which,
+        charCode: event.charCode,
+        location: event.location,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        repeat: event.repeat,
+        bubbles: true,
+        cancelable: true,
+        composed: true
+      }));
+      win.focus();
+    } catch {}
+  }
+  window.addEventListener("keydown", forwardKey, true);
+  window.addEventListener("keyup", forwardKey, true);
+  liveBar.addEventListener("click", (event) => {
+    if (event.target.closest("button")) return;
+    if (liveFrame && loader.classList.contains("is-live")) focusGame(liveFrame);
+  });
 
   // ---------- page probes ----------
   function waitFor(probe, timeout, label, stale) {
@@ -458,6 +488,7 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
     // 2. Switch to the register form and fill it.
     setStep("account");
     loginDoc.querySelector(".register-link-btn").click();
+
     await waitFor(() => {
       const current = doc();
       if (!current) return null;
@@ -639,140 +670,9 @@ export function createKyroPage({ request, icon, onRender, createFrame, releaseFr
     loader.classList.add("is-live");
     card.hidden = true;
     liveBar.hidden = false;
-    if (onRender) onRender();
+    liveFrame = iframe;
+    focusGame(iframe);
   }
 
-  // ---------- catalog ----------
-  function pumpCovers() {
-    while (activeCovers < 6 && coverQueue.length) {
-      const { image, url } = coverQueue.shift();
-      if (!image.isConnected) continue;
-      if (coverUrls.has(url)) {
-        image.src = coverUrls.get(url);
-        continue;
-      }
-      if (pendingCovers.has(url)) {
-        void pendingCovers.get(url).then(() => {
-          if (image.isConnected && coverUrls.has(url)) image.src = coverUrls.get(url);
-        });
-        continue;
-      }
-      activeCovers += 1;
-      const task = (url.startsWith("/api/kyro/cover/") ? fetch(url, { signal: AbortSignal.timeout(15000) }) : request(url))
-        .then((response) => {
-          if (!response.ok) throw new Error("Cover unavailable");
-          return response.blob();
-        })
-        .then((blob) => {
-          const objectUrl = URL.createObjectURL(blob);
-          coverUrls.set(url, objectUrl);
-          if (image.isConnected) image.src = objectUrl;
-        })
-        .catch(() => image.remove())
-        .finally(() => {
-          pendingCovers.delete(url);
-          activeCovers -= 1;
-          pumpCovers();
-        });
-      pendingCovers.set(url, task);
-    }
-  }
-  const coverObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      coverObserver.unobserve(entry.target);
-      const image = entry.target;
-      const url = image.dataset.source;
-      if (!url) {
-        image.remove();
-        continue;
-      }
-      coverQueue.push({ image, url });
-    }
-    pumpCovers();
-  }, { rootMargin: "180px" });
-
-  function render() {
-    const term = search.value.trim().toLowerCase();
-    const matches = term ? games.filter((game) => game.name.toLowerCase().includes(term)) : games;
-    count.textContent = matches.length ? matches.length + " games" : "";
-    grid.replaceChildren();
-    coverQueue = [];
-    const fragment = document.createDocumentFragment();
-    for (const game of matches) {
-      const cardEl = document.createElement("article");
-      cardEl.className = "cloud-card";
-      const button = document.createElement("button");
-      button.className = "cloud-play";
-      button.type = "button";
-      button.setAttribute("aria-label", "Launch " + game.name + " with Kyro");
-      button.title = game.name;
-      const placeholder = document.createElement("span");
-      placeholder.className = "cloud-cover-placeholder";
-      placeholder.append(icon("gamepad"));
-      const image = document.createElement("img");
-      image.alt = "";
-      image.decoding = "async";
-      if (game.cover) {
-        image.dataset.source = game.cover;
-        coverObserver.observe(image);
-      }
-      image.onerror = () => image.remove();
-      const label = document.createElement("span");
-      label.className = "cloud-game-name";
-      label.textContent = game.name;
-      const launchIcon = document.createElement("span");
-      launchIcon.className = "cloud-launch-icon";
-      launchIcon.append(icon("zap"));
-      button.append(placeholder, image, label, launchIcon);
-      button.onclick = () => void start(game);
-      cardEl.append(button);
-      fragment.append(cardEl);
-    }
-    grid.append(fragment);
-  }
-
-  function setState(message, retry) {
-    state.replaceChildren();
-    state.hidden = !message;
-    if (!message) return;
-    const text = document.createElement("span");
-    text.textContent = message;
-    state.append(text);
-    if (retry) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "cloud-retry";
-      button.textContent = "Try again";
-      button.onclick = () => void load(true);
-      state.append(button);
-    }
-  }
-
-  async function load(force) {
-    if (loading) return loading;
-    if (loaded && !force) return;
-    setState("Loading Ottaplay games…");
-    loading = (async () => {
-      try {
-        const response = await fetch("/api/ottaplay/games", { signal: AbortSignal.timeout(90000) });
-        if (!response.ok) throw new Error("Game list is unavailable.");
-        const data = await response.json();
-        games = Array.isArray(data) ? data : Array.isArray(data && data.games) ? data.games : [];
-        games = games.filter((game) => game && game.id && game.name).map((game) => ({ id: String(game.id), name: String(game.name), cover: game.cover || null }));
-        loaded = true;
-        setState(games.length ? "" : "No Ottaplay games were found.");
-        render();
-        if (onRender) onRender();
-      } catch (error) {
-        setState("Could not load Ottaplay games. " + (error && error.message ? error.message : ""), true);
-      } finally {
-        loading = null;
-      }
-    })();
-    return loading;
-  }
-
-  search.addEventListener("input", render);
-  return { page, load };
+  return { start, stop };
 }

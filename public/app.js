@@ -2,7 +2,7 @@ import { createTransport, normalizeWispUrl, probeWisp } from "./transport.js";
 import { initBackground } from "./background.js";
 import { connectFallback, createFallbackFrame } from "./fallback.js";
 import { createCloudPage } from "./cloud.js";
-import { createKyroPage } from "./kyro.js";
+import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
 import { engineLogo } from "./engine-logos.js";
@@ -33,7 +33,7 @@ const tabs = [];
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
-function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (["polestar://cloud", "polestar://settings", "polestar://kyro"].includes(trimmed.toLowerCase())) return trimmed.toLowerCase(); if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
+function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
 function faviconForUrl(url) {
   try {
@@ -227,6 +227,16 @@ const gamesButton = document.createElement("button");
 gamesButton.className = "ai-trigger";
 gamesButton.innerHTML = '<i data-lucide="cloud"></i><span>Cloud</span>';
 elements.settingsButton.before(gamesButton);
+const kyro = createKyroLauncher({
+  createFrame: async iframe => {
+    if (!engineReady) await initializeEngine();
+    return controller.createFrame(iframe, { plugins: [] });
+  },
+  releaseFrame: frame => {
+    const position = controller?.frames.indexOf(frame) ?? -1;
+    if (position >= 0) controller.frames.splice(position, 1);
+  }
+});
 const cloud = createCloudPage({
   onRender: renderIcons,
   request: async url => {
@@ -245,40 +255,10 @@ const cloud = createCloudPage({
     const tab = createTab();
     tab.gameName = game.name;
     navigateTab(tab, game.url);
-  }
+  },
+  startKyro: game => { void kyro.start(game); }
 });
 gamesButton.onclick = () => openInternal("cloud");
-const kyroRequest = async url => {
-  if (!engineReady) await initializeEngine();
-  if (!proxyTransport) throw new Error("Proxy unavailable. Check the connection and retry.");
-  const signal = AbortSignal.timeout(15000);
-  const response = await proxyTransport.request(new URL(url), "GET", null, [], signal);
-  return new Response(response.body, { status: response.status, headers: response.headers });
-};
-const kyro = createKyroPage({
-  onRender: renderIcons,
-  request: kyroRequest,
-  icon: name => {
-    const element = document.createElement("i");
-    element.dataset.lucide = name;
-    return element;
-  },
-  createFrame: async iframe => {
-    if (!engineReady) await initializeEngine();
-    return controller.createFrame(iframe, { plugins: [] });
-  },
-  releaseFrame: frame => {
-    const position = controller?.frames.indexOf(frame) ?? -1;
-    if (position >= 0) controller.frames.splice(position, 1);
-  }
-});
-const kyroButton = document.createElement("button");
-kyroButton.className = "ai-trigger";
-kyroButton.id = "kyro-button";
-kyroButton.title = "Kyro";
-kyroButton.innerHTML = '<i data-lucide="zap"></i><span>Kyro</span>';
-gamesButton.before(kyroButton);
-kyroButton.onclick = () => openInternal("kyro");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (engineReady && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? "polestar://newtab" : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1); if (tab.frame) {
     tab.frame.element.remove();
@@ -350,7 +330,7 @@ function renderTabs() {
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "kyro" ? "zap" : "settings-2"}"></i>`;
+      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : "settings-2"}"></i>`;
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -423,9 +403,9 @@ function navigateTab(tab, url) {
       if (index >= 0) controller.frames.splice(index, 1);
       tab.frame = null;
     }
-    tab.url = url.replace(/\/$/, "");
+    tab.url = url.replace(/\/$/, "").replace(/^polestar:\/\/kyro$/i, "polestar://cloud");
     tab.internal = tab.url.split("/").pop();
-    tab.title = tab.internal === "cloud" ? "Cloud" : tab.internal === "kyro" ? "Kyro" : "Settings";
+    tab.title = tab.internal === "cloud" ? "Cloud" : "Settings";
     tab.isNewTab = false;
     switchTab(tab.id);
     return;
@@ -622,7 +602,7 @@ const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
     if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games"].includes(saved.url))) continue;
-    tabs.push({ id: `tab-${++tabCount}`, url: saved.url === "polestar://games" ? "polestar://cloud" : saved.url, title: saved.title || "New Tab", gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), frame: null });
+    tabs.push({ id: `tab-${++tabCount}`, url: ["polestar://games", "polestar://kyro"].includes(saved.url) ? "polestar://cloud" : saved.url, title: saved.title || "New Tab", gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), frame: null });
   }
 }
 if (tabs.length) switchTab((tabs[savedTabs.active] || tabs[0]).id);
@@ -1273,9 +1253,8 @@ switchTab = function(id) {
   const current = activeTab();
   internalPanel.hidden = !current?.internal;
   if (current?.internal) {
-    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "kyro" ? kyro.page : elements.settingsForm);
+    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : elements.settingsForm);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
-    else if (current.internal === "kyro") { renderIcons(); void kyro.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
   if (activeTab()?.isNewTab) renderRecents();

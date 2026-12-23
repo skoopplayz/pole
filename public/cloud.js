@@ -1,9 +1,9 @@
-export function createCloudPage({ request, launch, icon, onRender }) {
+export function createCloudPage({ request, launch, icon, onRender, startKyro }) {
   const page = document.createElement("section");
   page.className = "cloud-page";
   page.innerHTML = `<header class="cloud-toolbar">
     <label class="cloud-search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search games…" aria-label="Search cloud games" autocomplete="off"></label>
-    <div class="cloud-provider"><label>Provider <select aria-label="Cloud provider"><option value="ottaplay">Ottaplay</option><option value="astra">Astra</option><option value="kyro" hidden disabled>Kyro</option></select></label></div>
+    <div class="cloud-provider"><label>Provider <select aria-label="Cloud provider"><option value="ottaplay">Ottaplay</option><option value="astra">Astra</option></select></label></div>
     <div class="cloud-filter"><button class="cloud-filter-trigger" type="button" aria-expanded="false"><span>All games</span></button>
       <div class="cloud-filter-menu" hidden></div>
       <select class="cloud-category" aria-label="Game category" hidden><option value="all">All games</option><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select>
@@ -54,134 +54,6 @@ export function createCloudPage({ request, launch, icon, onRender }) {
   let loading;
   let loaded = false;
   let provider = "ottaplay";
-  let kyroOrigin;
-  let kyroPrivate = false;
-  let kyroLauncherUrl = null;
-  let configLoaded = false;
-  const launchDialog = document.createElement("dialog");
-  launchDialog.className = "kyro-launch-dialog";
-  launchDialog.innerHTML = `<h2>Open in Kyro</h2><p class="kyro-launch-description"></p>
-    <div><button type="button" class="kyro-cancel">Cancel</button><a class="kyro-native" target="_blank" rel="noopener noreferrer">Open in browser</a><button type="button" class="kyro-open">Open in proxy</button></div>`;
-  page.append(launchDialog);
-  launchDialog.querySelector(".kyro-cancel").onclick = () => launchDialog.close();
-  let selectedGame;
-  launchDialog.querySelector(".kyro-open").onclick = () => {
-    launchDialog.close();
-    if (selectedGame?.provider === "ottaplay") {
-      launch({ name: "Ottaplay", url: "https://www.ottaplay.com/#/platform/cloudgame" });
-    }
-  };
-  const sessionOverlay = document.createElement("div");
-  sessionOverlay.className = "kyro-session";
-  sessionOverlay.hidden = true;
-  sessionOverlay.setAttribute("role", "dialog");
-  sessionOverlay.setAttribute("aria-modal", "true");
-  sessionOverlay.setAttribute("aria-label", "Kyro game session");
-  sessionOverlay.innerHTML = `<iframe class="kyro-session-frame" title="Kyro game" allow="autoplay; fullscreen; gamepad; microphone; camera"></iframe>
-    <div class="kyro-session-screen">
-      <div class="kyro-session-spinner" aria-hidden="true"></div>
-      <h2 class="kyro-session-title"></h2>
-      <p class="kyro-session-text"></p>
-      <div class="kyro-session-actions">
-        <button type="button" class="kyro-session-retry" hidden>Try again</button>
-        <button type="button" class="kyro-session-close">Cancel</button>
-      </div>
-    </div>`;
-  document.body.append(sessionOverlay);
-  const sessionFrame = sessionOverlay.querySelector(".kyro-session-frame");
-  const sessionScreen = sessionOverlay.querySelector(".kyro-session-screen");
-  const sessionTitle = sessionOverlay.querySelector(".kyro-session-title");
-  const sessionText = sessionOverlay.querySelector(".kyro-session-text");
-  const sessionSpinner = sessionOverlay.querySelector(".kyro-session-spinner");
-  const sessionRetry = sessionOverlay.querySelector(".kyro-session-retry");
-  const sessionClose = sessionOverlay.querySelector(".kyro-session-close");
-  let kyroSession = null;
-  let lastKyroGame = null;
-  function kyroScreen(title, text, { error = false, retry = false } = {}) {
-    sessionScreen.hidden = false;
-    sessionTitle.textContent = title || "";
-    sessionText.textContent = text || "";
-    sessionSpinner.hidden = error;
-    sessionRetry.hidden = !retry;
-    sessionClose.textContent = error ? "Close" : "Cancel";
-  }
-  function stopKyroFrame() {
-    try { sessionFrame.contentWindow?.postMessage({ source: "polestar", type: "quit" }, "*"); } catch {}
-    try { sessionFrame.src = "about:blank"; } catch {}
-  }
-  function closeKyroSession() {
-    if (kyroSession) clearTimeout(kyroSession.timeout);
-    kyroSession = null;
-    sessionOverlay.hidden = true;
-    sessionOverlay.classList.remove("live");
-    stopKyroFrame();
-  }
-  function startKyroSession(game) {
-    if (!kyroLauncherUrl) return false;
-    if (kyroSession) stopKyroFrame();
-    lastKyroGame = game;
-    const url = new URL(kyroLauncherUrl, location.origin);
-    url.searchParams.set("game", String(game.id));
-    kyroSession = { game, live: false, timeout: null };
-    const session = kyroSession;
-    session.timeout = setTimeout(() => {
-      if (kyroSession !== session || session.live) return;
-      kyroScreen("Could not start the game.", "The Kyro launcher did not respond. Check the Kyro service and try again.", { error: true, retry: true });
-    }, 45000);
-    sessionOverlay.hidden = false;
-    sessionOverlay.classList.remove("live");
-    kyroScreen("Starting " + game.name, "Creating a new Ottaplay account... This can take up to a minute.");
-    sessionFrame.src = url.href;
-    return true;
-  }
-  sessionClose.onclick = () => closeKyroSession();
-  sessionRetry.onclick = () => { if (lastKyroGame) startKyroSession(lastKyroGame); };
-  window.addEventListener("message", (event) => {
-    const data = event.data;
-    if (!data || data.source !== "kyro-launcher" || !kyroSession) return;
-    if (event.source !== sessionFrame.contentWindow) return;
-    clearTimeout(kyroSession.timeout);
-    if (data.type === "status") {
-      if (kyroSession.live) return;
-      const name = kyroSession.game.name;
-      if (data.status === "creating_account") kyroScreen("Starting " + name, "Creating a new Ottaplay account... This can take up to a minute.");
-      else if (data.status === "account_ready") kyroScreen("Starting " + name, "Account ready. Requesting the game slot...");
-      else if (data.status === "requesting_game") kyroScreen("Starting " + name, "Requesting the game...");
-      else if (data.status === "queue") kyroScreen("Waiting for a game slot", "Queue position " + (data.queue_pos != null ? data.queue_pos : "...") + ". The 20 minute timer starts when the stream opens.");
-      else if (data.status === "finished_queue") kyroScreen("Starting " + name, "Slot ready. Opening the stream...");
-    } else if (data.type === "live") {
-      kyroSession.live = true;
-      sessionOverlay.classList.add("live");
-      sessionScreen.hidden = true;
-    } else if (data.type === "error") {
-      if (kyroSession.live) return;
-      kyroScreen(data.title || "Could not start the game.", data.text || data.message || "Try again.", { error: true, retry: true });
-    } else if (data.type === "ended") {
-      if (!kyroSession.live) kyroScreen(data.title || "Session ended.", data.text || "The game session ended.", { error: true, retry: true });
-    } else if (data.type === "closed") {
-      closeKyroSession();
-    }
-  });
-  async function loadConfig() {
-    if (configLoaded) return;
-    try {
-      const response = await fetch("/api/config", { signal: AbortSignal.timeout(6000) });
-      if (response.ok) {
-        const config = await response.json();
-        if (config.kyroEnabled || config.kyroCloudUrl) {
-          kyroOrigin = config.kyroCloudUrl ? new URL(config.kyroCloudUrl).origin : null;
-          kyroPrivate = Boolean(config.kyroPrivate) && !kyroOrigin;
-          kyroLauncherUrl = kyroOrigin
-            ? kyroOrigin + "/kyro/launcher.html"
-            : config.kyroLauncherUrl ? new URL(config.kyroLauncherUrl, location.origin).href : null;
-          const option = providerSelect.querySelector('[value="kyro"]');
-          option.hidden = false;
-          option.disabled = false;
-        }
-      }
-      configLoaded = true;
-    } catch {}
-  }
   const imageUrls = new Map();
   const pendingCovers = new Map();
   const coverQueue = [];
@@ -258,30 +130,8 @@ export function createCloudPage({ request, launch, icon, onRender }) {
       launchIcon.append(icon("play"));
       play.append(placeholder, image, label, launchIcon);
       play.onclick = () => {
-        if (game.provider === "ottaplay") {
-          selectedGame = game;
-          const native = launchDialog.querySelector(".kyro-native");
-          launchDialog.querySelector("h2").textContent = "Open in Ottaplay";
-          native.hidden = false;
-          native.href = "https://www.ottaplay.com/#/platform/cloudgame";
-          native.onclick = () => launchDialog.close();
-          launchDialog.querySelector(".kyro-open").hidden = false;
-          launchDialog.querySelector(".kyro-launch-description").textContent =
-            `Find “${game.name}” on Ottaplay. Sign in there to check availability and start your session.`;
-          launchDialog.showModal();
-          return;
-        }
-        if (game.provider === "kyro") {
-          if (game.launchUrl) { launch({ name: game.name, url: game.launchUrl }); return; }
-          if (startKyroSession(game)) return;
-          selectedGame = game;
-          launchDialog.querySelector("h2").textContent = "Open in Kyro";
-          launchDialog.querySelector(".kyro-native").hidden = true;
-          launchDialog.querySelector(".kyro-open").hidden = true;
-          launchDialog.querySelector(".kyro-launch-description").textContent =
-            "This Kyro service has no launcher URL configured. Ask the deployment operator to check the Kyro service.";
-          launchDialog.showModal();
-        } else launch(game);
+        if (game.provider === "ottaplay" && typeof startKyro === "function") { startKyro(game); return; }
+        launch(game);
       };
       card.append(play);
       fragment.append(card);
@@ -330,13 +180,10 @@ export function createCloudPage({ request, launch, icon, onRender }) {
     page.setAttribute("aria-busy", "true");
     loading = (async () => {
       try {
-        await loadConfig();
         providerSelect.disabled = true;
         const response = provider === "ottaplay"
           ? await fetch("/api/ottaplay/games", { signal: AbortSignal.timeout(90000) })
-          : provider === "kyro" && kyroPrivate
-          ? await fetch("/api/kyro/games", { signal: AbortSignal.timeout(20000) })
-          : await request(provider === "kyro" ? kyroOrigin + "/otta/v1/games" : "https://astra-education.top/api/cg/games");
+          : await request("https://astra-education.top/api/cg/games");
         if (!response.ok) throw new Error("The game provider is unavailable.");
         const data = await response.json();
         if (!Array.isArray(data.games) || (provider === "astra" && !data.ok)) throw new Error("The game provider returned an invalid catalog.");
@@ -344,27 +191,6 @@ export function createCloudPage({ request, launch, icon, onRender }) {
         if (provider === "ottaplay") {
           games = data.games.filter(game => game.id && typeof game.name === "string")
             .map(game => ({ ...game, provider: "ottaplay" }));
-          loaded = true;
-          render();
-          return;
-        }
-        if (provider === "kyro") {
-          games = data.games.flatMap(game => {
-            if (!game.id || typeof game.name !== "string" || seen.has(game.id)) return [];
-            if (kyroPrivate) {
-              seen.add(game.id);
-              return [{ id: game.id, name: game.name, provider: "kyro", cover: game.cover, launchUrl: game.launchUrl }];
-            }
-            let cover;
-            try {
-              if (game.img || game.icon) {
-                cover = new URL(game.img || game.icon, kyroOrigin);
-                if (cover.protocol !== "https:" || cover.username || cover.password) cover = null;
-              }
-            } catch { cover = null; }
-            seen.add(game.id);
-            return [{ id: game.id, name: game.name, provider: "kyro", cover: cover?.href }];
-          });
           loaded = true;
           render();
           return;
