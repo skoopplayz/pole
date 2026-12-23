@@ -5,21 +5,72 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
 }
 
+function stripThinking(source) {
+  let text = String(source || "").replace(/\r\n?/g, "\n");
+  const blocks = [
+    /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi,
+    /<reasoning>[\s\S]*?<\/reasoning>/gi,
+    /<analysis>[\s\S]*?<\/analysis>/gi,
+    /<thought>[\s\S]*?<\/thought>/gi,
+    /<\|begin_of_thought\|>[\s\S]*?<\|end_of_thought\|>/gi,
+    /<\|channel>thought[\s\S]*?<channel\|>/gi
+  ];
+  let previous;
+  do {
+    previous = text;
+    for (const pattern of blocks) text = text.replace(pattern, "");
+  } while (text !== previous);
+  text = text
+    .replace(/<think(?:ing)?>[\s\S]*$/i, "")
+    .replace(/<reasoning>[\s\S]*$/i, "")
+    .replace(/<analysis>[\s\S]*$/i, "")
+    .replace(/<thought>[\s\S]*$/i, "")
+    .replace(/<\|begin_of_thought\|>[\s\S]*$/i, "")
+    .replace(/<\|channel>thought[\s\S]*$/i, "");
+  return text.replace(/^\s+/, "").replace(/\s+$/, "");
+}
+
+function escapeAttr(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function safeUrl(raw) {
+  const value = String(raw || "").trim();
+  if (/^(?:https?:\/\/|mailto:)/i.test(value)) return value;
+  if (/^www\./i.test(value)) return `https://${value}`;
+  return "";
+}
+
 function formatInline(text) {
-  return text
-    .split(/(`[^`\n]+`)/g)
-    .map((part) => {
-      if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return `<code>${part.slice(1, -1)}</code>`;
-      return part
-        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/__([^_]+)__/g, "<strong>$1</strong>")
-        .replace(/~~([^~]+)~~/g, "<del>$1</del>")
-        .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-        .replace(/(^|[^\w_])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>")
-        .replace(/\n/g, "<br>");
-    })
-    .join("");
+  const tokens = [];
+  const stash = (html) => `\u0000${tokens.push(html) - 1}\u0000`;
+  let value = String(text);
+  value = value.replace(/(`+)([\s\S]*?)\1/g, (_match, _ticks, code) => stash(`<code>${escapeHtml(code.replace(/^ | $/g, ""))}</code>`));
+  value = value.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_match, label, url) => {
+    const href = safeUrl(url);
+    if (!href) return label;
+    return stash(`<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${formatInline(label)}</a>`);
+  });
+  value = value.replace(/https?:\/\/[^\s<>"']+/g, (url) => {
+    let clean = url;
+    let trailing = "";
+    while (/[.,;:!?)]$/.test(clean)) {
+      trailing = clean.slice(-1) + trailing;
+      clean = clean.slice(0, -1);
+    }
+    if (!clean) return url;
+    return `${stash(`<a href="${escapeAttr(clean)}" target="_blank" rel="noopener noreferrer">${escapeHtml(clean)}</a>`)}${trailing}`;
+  });
+  value = escapeHtml(value);
+  value = value
+    .replace(/\*\*\*([^*\n]+)\*\*\*/g, "<strong><em>$1</em></strong>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+    .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
+    .replace(/(^|[^\w_])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>")
+    .replace(/\n/g, "<br>");
+  return value.replace(/\u0000(\d+)\u0000/g, (_match, index) => tokens[Number(index)]);
 }
 
 const RUNNABLE_LANGUAGES = new Set(["html", "htm", "svg", "css", "js", "javascript", "mjs"]);
@@ -47,13 +98,11 @@ function buildPreview(code, language) {
   return `<!doctype html><html><body><script>${safeCode}<\/script></body></html>`;
 }
 
-function renderCodeBlock(code, language, streaming) {
+function renderCodeBlock(code, language) {
   const runnable = isRunnableCode(language, code);
   const label = escapeHtml(language || "code");
   const languageAttr = language ? ` data-language="${escapeHtml(language)}"` : "";
-  const runButton = runnable
-    ? `<button class="ai-code-run" type="button" aria-expanded="false"${streaming ? " disabled" : ""}>Run</button>`
-    : "";
+  const runButton = runnable ? `<button class="ai-code-run" type="button" aria-expanded="false">Run</button>` : "";
   return `<div class="ai-code"${languageAttr}>
     <div class="ai-code-bar"><span class="ai-code-lang">${label}</span>${runButton}</div>
     <pre><code${language ? ` data-language="${escapeHtml(language)}"` : ""}>${escapeHtml(code)}</code></pre>
@@ -61,18 +110,115 @@ function renderCodeBlock(code, language, streaming) {
   </div>`;
 }
 
+function indentOf(line) {
+  return line.match(/^\s*/)[0].replace(/\t/g, "    ").length;
+}
+
+function listMarker(line) {
+  const unordered = /^(\s*)[-*+•]\s+(.*)$/.exec(line);
+  if (unordered) return { indent: unordered[1].replace(/\t/g, "    ").length, ordered: false, start: 1, text: unordered[2] };
+  const ordered = /^(\s*)(\d{1,9})[.)]\s+(.*)$/.exec(line);
+  if (ordered) return { indent: ordered[1].replace(/\t/g, "    ").length, ordered: true, start: Number(ordered[2]), text: ordered[3] };
+  return null;
+}
+
+function isTableDelimiter(line) {
+  return line.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+}
+
+function splitTableRow(line) {
+  let row = line.trim();
+  if (row.startsWith("|")) row = row.slice(1);
+  if (row.endsWith("|")) row = row.slice(0, -1);
+  const cells = [];
+  let cell = "";
+  for (let index = 0; index < row.length; index += 1) {
+    const character = row[index];
+    if (character === "\\" && row[index + 1] === "|") { cell += "|"; index += 1; continue; }
+    if (character === "|") { cells.push(cell.trim()); cell = ""; continue; }
+    cell += character;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
 function renderBlocks(text) {
-  const lines = text.split("\n");
-  const isUl = (line) => /^\s*[-*+]\s+/.test(line);
-  const isOl = (line) => /^\s*\d+[.)]\s+/.test(line);
-  const isBlockStart = (line) => !line.trim() || /^\s*(?:#{1,4}\s|>|[-*+]\s|\d+[.)]\s|---+|\*\*\*+|___+)/.test(line);
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   let html = "";
   let paragraph = [];
   let index = 0;
   const flushParagraph = () => {
     if (!paragraph.length) return;
-    html += `<p>${formatInline(escapeHtml(paragraph.join("\n")))}</p>`;
+    html += `<p>${formatInline(paragraph.join("\n"))}</p>`;
     paragraph = [];
+  };
+  const consumeListItem = (start) => {
+    const marker = listMarker(lines[start]);
+    const baseIndent = marker.indent;
+    const itemLines = [marker.text];
+    const nested = [];
+    let cursor = start + 1;
+    while (cursor < lines.length) {
+      const line = lines[cursor];
+      if (!line.trim()) {
+        let next = cursor + 1;
+        while (next < lines.length && !lines[next].trim()) next += 1;
+        if (next >= lines.length) { cursor = next; break; }
+        const afterMarker = listMarker(lines[next]);
+        const afterIndent = indentOf(lines[next]);
+        if (afterMarker && afterMarker.indent > baseIndent) { cursor = next; continue; }
+        if (afterMarker && afterMarker.indent <= baseIndent) { cursor = next; break; }
+        if (afterIndent > baseIndent) { itemLines.push(""); cursor = next; continue; }
+        cursor = next;
+        break;
+      }
+      const nextMarker = listMarker(line);
+      const nextIndent = indentOf(line);
+      if (nextMarker) {
+        if (nextMarker.indent > baseIndent) {
+          const nestedList = renderListBlock(cursor, nextMarker.indent);
+          nested.push(nestedList.html);
+          cursor = nestedList.next;
+          continue;
+        }
+        break;
+      }
+      if (nextIndent > baseIndent) {
+        itemLines.push(line.trim());
+        cursor += 1;
+        continue;
+      }
+      if (/^\s{0,3}(?:#{1,6}\s|>|`{3,}|~{3,})/.test(line) || /^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)) break;
+      itemLines.push(line.trim());
+      cursor += 1;
+    }
+    return { marker, textLines: itemLines, nestedHtml: nested.join(""), next: cursor };
+  };
+  const renderListBlock = (start, baseIndent) => {
+    const first = listMarker(lines[start]);
+    const ordered = first.ordered;
+    const tag = ordered ? "ol" : "ul";
+    let htmlList = `<${tag}${ordered && first.start !== 1 ? ` start="${first.start}"` : ""}>`;
+    let cursor = start;
+    while (cursor < lines.length) {
+      const marker = listMarker(lines[cursor]);
+      if (!marker || marker.indent !== baseIndent || marker.ordered !== ordered) break;
+      const item = consumeListItem(cursor);
+      let content = item.textLines.join("\n");
+      let prefix = "";
+      let className = "";
+      const task = /^\[([ xX])\]\s+/.exec(content);
+      if (task) {
+        const checked = task[1].toLowerCase() === "x";
+        prefix = `<input type="checkbox" disabled${checked ? " checked" : ""} aria-label="${checked ? "Done" : "Not done"}"> `;
+        content = content.slice(task[0].length);
+        className = ' class="ai-task-item"';
+      }
+      htmlList += `<li${className}>${prefix}${formatInline(content)}${item.nestedHtml}</li>`;
+      cursor = item.next;
+    }
+    htmlList += `</${tag}>`;
+    return { html: htmlList, next: cursor };
   };
   while (index < lines.length) {
     const line = lines[index];
@@ -81,46 +227,80 @@ function renderBlocks(text) {
       index += 1;
       continue;
     }
-    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+    const fence = /^\s{0,3}(`{3,}|~{3,})\s*([^\s`~]*).*$/.exec(line);
+    if (fence) {
+      flushParagraph();
+      const marker = fence[1];
+      const language = (fence[2] || "").toLowerCase();
+      const code = [];
+      index += 1;
+      while (index < lines.length) {
+        const closing = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(lines[index]);
+        if (closing && closing[1][0] === marker[0] && closing[1].length >= marker.length) { index += 1; break; }
+        code.push(lines[index]);
+        index += 1;
+      }
+      html += renderCodeBlock(code.join("\n"), language);
+      continue;
+    }
+    const heading = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
     if (heading) {
       flushParagraph();
       const level = heading[1].length;
-      html += `<h${level}>${formatInline(escapeHtml(heading[2]))}</h${level}>`;
+      html += `<h${level}>${formatInline(heading[2])}</h${level}>`;
       index += 1;
       continue;
     }
-    if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+    if (/^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)) {
       flushParagraph();
       html += "<hr>";
       index += 1;
       continue;
     }
-    if (/^\s*>/.test(line)) {
+    if (/^\s{0,3}>/.test(line)) {
       flushParagraph();
       const quote = [];
-      while (index < lines.length && /^\s*>/.test(lines[index])) {
-        quote.push(lines[index].replace(/^\s*>\s?/, ""));
+      while (index < lines.length && /^\s{0,3}>/.test(lines[index])) {
+        quote.push(lines[index].replace(/^\s{0,3}>\s?/, ""));
         index += 1;
       }
       html += `<blockquote>${renderBlocks(quote.join("\n"))}</blockquote>`;
       continue;
     }
-    if (isUl(line) || isOl(line)) {
+    if (line.includes("|") && index + 1 < lines.length && isTableDelimiter(lines[index + 1])) {
       flushParagraph();
-      const ordered = isOl(line);
-      const matches = ordered ? isOl : isUl;
-      const items = [];
-      while (index < lines.length && matches(lines[index])) {
-        let item = lines[index].replace(ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/, "");
+      const headers = splitTableRow(line);
+      const aligns = splitTableRow(lines[index + 1]).map((cell) => {
+        const left = cell.startsWith(":");
+        const right = cell.endsWith(":");
+        return left && right ? "center" : right ? "right" : left ? "left" : "";
+      });
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].trim() && lines[index].includes("|")) {
+        rows.push(splitTableRow(lines[index]));
         index += 1;
-        while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index])) {
-          item += `\n${lines[index].trim()}`;
-          index += 1;
-        }
-        items.push(item);
       }
-      const tag = ordered ? "ol" : "ul";
-      html += `<${tag}>${items.map((item) => `<li>${formatInline(escapeHtml(item))}</li>`).join("")}</${tag}>`;
+      let table = '<div class="ai-table-wrap"><table><thead><tr>';
+      headers.forEach((cell, cellIndex) => {
+        table += `<th${aligns[cellIndex] ? ` style="text-align:${aligns[cellIndex]}"` : ""}>${formatInline(cell)}</th>`;
+      });
+      table += "</tr></thead><tbody>";
+      for (const row of rows) {
+        table += "<tr>";
+        headers.forEach((_, cellIndex) => {
+          table += `<td${aligns[cellIndex] ? ` style="text-align:${aligns[cellIndex]}"` : ""}>${formatInline(row[cellIndex] || "")}</td>`;
+        });
+        table += "</tr>";
+      }
+      html += `${table}</tbody></table></div>`;
+      continue;
+    }
+    if (listMarker(line)) {
+      flushParagraph();
+      const result = renderListBlock(index, listMarker(line).indent);
+      html += result.html;
+      index = result.next;
       continue;
     }
     paragraph.push(line);
@@ -130,35 +310,19 @@ function renderBlocks(text) {
   return html;
 }
 
-function renderMarkdown(source, streaming = false) {
-  const parts = String(source || "").replace(/\r\n?/g, "\n").split(/```/);
-  let output = "";
-  parts.forEach((part, index) => {
-    if (index % 2 === 1) {
-      let body = part;
-      let language = "";
-      const firstBreak = body.indexOf("\n");
-      if (firstBreak >= 0) {
-        const firstLine = body.slice(0, firstBreak).trim();
-        if (/^[a-zA-Z0-9_+-]{1,20}$/.test(firstLine)) {
-          language = firstLine;
-          body = body.slice(firstBreak + 1);
-        }
-      }
-      output += renderCodeBlock(body.replace(/\n$/, ""), language, streaming && index === parts.length - 1);
-      return;
-    }
-    output += renderBlocks(part);
-  });
-  return output;
+function renderMarkdown(source) {
+  let text = stripThinking(source).replace(/\r\n?/g, "\n");
+  const wrapped = /^\s*(`{3,}|~{3,})\s*(?:markdown|md)\s*\n([\s\S]*?)\n?\1\s*$/i.exec(text);
+  if (wrapped) text = wrapped[2];
+  return renderBlocks(text);
 }
 
-function makeThinking() {
-  const thinking = document.createElement("span");
-  thinking.className = "ai-thinking";
-  thinking.setAttribute("aria-hidden", "true");
-  thinking.innerHTML = "<span></span><span></span><span></span>";
-  return thinking;
+function makeSkeleton() {
+  const skeleton = document.createElement("div");
+  skeleton.className = "ai-skeleton";
+  skeleton.setAttribute("aria-hidden", "true");
+  skeleton.innerHTML = "<span></span><span></span><span></span><span></span>";
+  return skeleton;
 }
 
 export function createAiPage({ icon, onRender }) {
@@ -190,7 +354,7 @@ export function createAiPage({ icon, onRender }) {
   const sendButton = page.querySelector(".ai-send");
   const clearButton = page.querySelector(".ai-clear");
 
-  const stateData = { messages: [], models: [], model: "", streaming: false, generating: false, controller: null, runId: 0 };
+  const stateData = { messages: [], models: [], model: "", streaming: false, controller: null, runId: 0 };
   let loaded = false;
   let loading = null;
 
@@ -201,7 +365,14 @@ export function createAiPage({ icon, onRender }) {
   function saveThread() {
     const messages = stateData.messages
       .filter((message) => !message.pending && !message.error && message.content)
-      .map((message) => ({ role: message.role, content: message.content, model: message.model, providerName: message.providerName, logo: message.logo }))
+      .map((message) => ({
+        role: message.role,
+        content: message.role === "assistant" ? stripThinking(message.content) : message.content,
+        model: message.model,
+        providerName: message.providerName,
+        logo: message.logo
+      }))
+      .filter((message) => message.content)
       .slice(-80);
     try { localStorage.setItem(THREAD_KEY, JSON.stringify(messages)); } catch {}
   }
@@ -214,11 +385,12 @@ export function createAiPage({ icon, onRender }) {
           .filter((message) => message && typeof message.content === "string" && message.content && (message.role === "user" || message.role === "assistant"))
           .map((message) => ({
             role: message.role === "assistant" ? "assistant" : "user",
-            content: message.content,
+            content: message.role === "assistant" ? stripThinking(message.content) : message.content,
             model: message.model,
             providerName: message.providerName,
             logo: message.logo
-          }));
+          }))
+          .filter((message) => message.content);
       }
     } catch { stateData.messages = []; }
   }
@@ -239,7 +411,7 @@ export function createAiPage({ icon, onRender }) {
       return turn;
     }
     turn.className = "ai-turn ai-assistant";
-    if (message.pending) turn.classList.add("typing");
+    if (message.pending) turn.classList.add("is-loading");
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
     const logo = currentModel();
@@ -253,14 +425,14 @@ export function createAiPage({ icon, onRender }) {
     }
     const name = document.createElement("span");
     name.textContent = message.providerName || (logo && logo.providerName) || "AI";
-    meta.append(name, makeThinking());
+    meta.append(name);
     const reply = document.createElement("div");
     reply.className = "ai-reply";
     if (message.error) {
       reply.classList.add("error");
       reply.textContent = message.error;
     } else if (message.pending) {
-      reply.textContent = message.content || "";
+      reply.append(makeSkeleton());
     } else {
       reply.innerHTML = renderMarkdown(message.content);
     }
@@ -396,7 +568,6 @@ export function createAiPage({ icon, onRender }) {
 
   function finishStream() {
     stateData.streaming = false;
-    stateData.generating = false;
     stateData.controller = null;
     saveThread();
     updateComposer();
@@ -405,11 +576,14 @@ export function createAiPage({ icon, onRender }) {
 
   function finalizeReply(message, turn, reply) {
     message.pending = false;
-    turn.classList.remove("typing", "generating");
+    message.finished = true;
+    if (message.role === "assistant") message.content = stripThinking(message.content);
+    turn.classList.remove("is-loading", "typing", "generating");
     if (message.error && !message.content) {
       reply.classList.add("error");
       reply.textContent = message.error;
     } else {
+      reply.classList.remove("error");
       reply.innerHTML = renderMarkdown(message.content);
     }
     finishStream();
@@ -423,7 +597,6 @@ export function createAiPage({ icon, onRender }) {
     }
     stateData.controller = null;
     stateData.streaming = false;
-    stateData.generating = false;
     stateData.messages = [];
     try { localStorage.removeItem(THREAD_KEY); } catch {}
     renderThread();
@@ -442,7 +615,6 @@ export function createAiPage({ icon, onRender }) {
     const replyMessage = {
       role: "assistant",
       content: "",
-      shown: 0,
       pending: true,
       finished: false,
       model: model.id,
@@ -453,7 +625,8 @@ export function createAiPage({ icon, onRender }) {
     const history = stateData.messages
       .slice(0, -1)
       .filter((message) => !message.error && !message.pending && message.content)
-      .map((message) => ({ role: message.role, content: message.content }))
+      .map((message) => ({ role: message.role, content: message.role === "assistant" ? stripThinking(message.content) : message.content }))
+      .filter((message) => message.content)
       .slice(-40);
     input.value = "";
     resizeInput();
@@ -461,7 +634,7 @@ export function createAiPage({ icon, onRender }) {
     if (empty) empty.remove();
     const userTurn = createTurn(userMessage);
     const replyTurn = document.createElement("div");
-    replyTurn.className = "ai-turn ai-assistant typing";
+    replyTurn.className = "ai-turn ai-assistant is-loading";
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
     if (model.logo) {
@@ -473,54 +646,25 @@ export function createAiPage({ icon, onRender }) {
     }
     const metaName = document.createElement("span");
     metaName.textContent = model.providerName || "AI";
-    meta.append(metaName, makeThinking());
+    meta.append(metaName);
     const reply = document.createElement("div");
     reply.className = "ai-reply";
+    reply.append(makeSkeleton());
     replyTurn.append(meta, reply);
     thread.append(userTurn, replyTurn);
     stateData.streaming = true;
-    stateData.generating = false;
     updateComposer();
     scrollToBottom(true);
     const controller = new AbortController();
     stateData.controller = controller;
     let streamError = null;
-    let frame = 0;
-    let lastPaint = 0;
-    const pump = () => {
-      if (runId !== stateData.runId) return;
-      const total = replyMessage.content.length;
-      if (replyMessage.shown < total) {
-        replyMessage.shown = Math.min(total, replyMessage.shown + Math.max(1, Math.ceil((total - replyMessage.shown) / 40)));
-        const now = Date.now();
-        if (now - lastPaint > 90 || replyMessage.shown >= total) {
-          lastPaint = now;
-          reply.innerHTML = renderMarkdown(replyMessage.content.slice(0, replyMessage.shown), true);
-        }
-        scrollToBottom(false);
-      }
-      if (replyMessage.finished && replyMessage.shown >= replyMessage.content.length) {
-        finalizeReply(replyMessage, replyTurn, reply);
-        return;
-      }
-      frame = requestAnimationFrame(pump);
-    };
-    frame = requestAnimationFrame(pump);
-    const markGenerating = () => {
-      if (stateData.generating || runId !== stateData.runId) return;
-      stateData.generating = true;
-      replyTurn.classList.add("generating");
-      updateComposer();
-    };
     const handleLine = (line) => {
       if (!line || runId !== stateData.runId) return;
       let event;
       try { event = JSON.parse(line); } catch { return; }
       if (event.type === "delta" && typeof event.text === "string") {
-        markGenerating();
         replyMessage.content += event.text;
       } else if (event.type === "error") {
-        markGenerating();
         streamError = typeof event.message === "string" ? event.message : "The model returned an error.";
       } else if (event.type === "done") replyMessage.finished = true;
     };
@@ -562,7 +706,6 @@ export function createAiPage({ icon, onRender }) {
     } catch (error) {
       if (runId !== stateData.runId) return;
       if (error && error.name === "AbortError") {
-        cancelAnimationFrame(frame);
         if (!replyMessage.content) {
           const index = stateData.messages.indexOf(replyMessage);
           if (index >= 0) stateData.messages.splice(index, 1);
@@ -585,9 +728,10 @@ export function createAiPage({ icon, onRender }) {
       if (!replyMessage.content) replyMessage.error = streamError;
       else replyMessage.content += `\n\nError: ${streamError}`;
     }
-    if (!replyMessage.error && !replyMessage.content) replyMessage.error = "No reply was received.";
+    if (!replyMessage.error && !stripThinking(replyMessage.content)) replyMessage.error = "No reply was received.";
     replyMessage.pending = false;
     replyMessage.finished = true;
+    finalizeReply(replyMessage, replyTurn, reply);
   }
 
   async function load() {

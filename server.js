@@ -273,6 +273,23 @@ function aiStartStream(response) {
   });
   if (typeof response.flushHeaders === "function") response.flushHeaders();
 }
+function aiStripThinking(text) {
+  let value = String(text || "");
+  const blocks = [
+    /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi,
+    /<reasoning>[\s\S]*?<\/reasoning>/gi,
+    /<analysis>[\s\S]*?<\/analysis>/gi,
+    /<thought>[\s\S]*?<\/thought>/gi,
+    /<\|begin_of_thought\|>[\s\S]*?<\|end_of_thought\|>/gi,
+    /<\|channel>thought[\s\S]*?<channel\|>/gi
+  ];
+  let previous;
+  do {
+    previous = value;
+    for (const pattern of blocks) value = value.replace(pattern, "");
+  } while (value !== previous);
+  return value.replace(/<think(?:ing)?>[\s\S]*$/i, "").replace(/<reasoning>[\s\S]*$/i, "").replace(/<thought>[\s\S]*$/i, "").trim();
+}
 function aiNormalizeMessages(raw) {
   const list = Array.isArray(raw) ? raw : [];
   let messages = [];
@@ -280,6 +297,7 @@ function aiNormalizeMessages(raw) {
     if (!item || typeof item !== "object") continue;
     const role = item.role === "assistant" || item.role === "system" ? item.role : "user";
     let content = typeof item.content === "string" ? item.content.replace(/\u0000/g, "").trim() : "";
+    if (role === "assistant") content = aiStripThinking(content);
     if (!content) continue;
     if (content.length > 24000) content = content.slice(-24000);
     messages.push({ role, content });
