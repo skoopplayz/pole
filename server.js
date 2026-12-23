@@ -1,6 +1,7 @@
 import express from "express";
 import http from "node:http";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
@@ -74,6 +75,138 @@ app.get("/api/ottaplay/games", async (_request, response) => {
     response.set("Cache-Control", "public, max-age=60").json({ games: await ottaplayCatalog() });
   } catch {
     response.status(502).json({ error: "Ottaplay catalog is unavailable. Try again later." });
+  }
+});
+// Temporary mail for the built-in Kyro account creator (tempmail.ocilotx.com, with temp-mail.io and Guerrilla Mail as fallbacks).
+const KYRO_OCILOTX_API = "https://tempmail.ocilotx.com/api";
+const KYRO_TEMPMAIL_API = "https://api.internal.temp-mail.io/api/v3";
+const KYRO_GUERRILLA_API = "https://api.guerrillamail.com/ajax.php";
+const KYRO_MAIL_AGENT = "Mozilla/5.0 (compatible; Polestar Kyro)";
+const kyroMailSessions = new Map();
+function trimKyroMailSessions() {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [key, value] of kyroMailSessions) {
+    if (value.createdAt < cutoff) kyroMailSessions.delete(key);
+  }
+}
+const kyroMailCode = (text) => {
+  const match = String(text || "").match(/\b(\d{6})\b/);
+  return match ? match[1] : null;
+};
+async function createOcilotxMail() {
+  const response = await fetch(`${KYRO_OCILOTX_API}/domains`, {
+    headers: { accept: "application/json", "user-agent": KYRO_MAIL_AGENT },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Temporary mail is unavailable.");
+  const data = await response.json();
+  const domains = Array.isArray(data && data.domains) ? data.domains.filter((name) => typeof name === "string" && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) : [];
+  if (!domains.length) throw new Error("Temporary mail did not return an address.");
+  const domain = domains[Math.floor(Math.random() * domains.length)];
+  const local = "kyro" + Math.random().toString(36).slice(2, 10);
+  return { address: `${local}@${domain}`, provider: "ocilotx" };
+}
+async function ocilotxCode(address) {
+  const response = await fetch(`${KYRO_OCILOTX_API}/inbox?email=${encodeURIComponent(address)}`, {
+    headers: { accept: "application/json", "user-agent": KYRO_MAIL_AGENT },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Temporary mail is unavailable.");
+  const data = await response.json();
+  const messages = Array.isArray(data && data.emails) ? data.emails : [];
+  for (const message of messages.slice(0, 8)) {
+    const text = `${message.subject || ""} ${message.text || ""} ${String(message.html || "").replace(/<[^>]+>/g, " ")}`;
+    const code = kyroMailCode(text);
+    if (code) return { code, count: messages.length };
+  }
+  return { code: null, count: messages.length };
+}
+async function createTempMailIo() {
+  const response = await fetch(`${KYRO_TEMPMAIL_API}/email/new`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", "user-agent": KYRO_MAIL_AGENT },
+    body: JSON.stringify({ min_name_length: 10, max_name_length: 10 }),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Temporary mail is unavailable.");
+  const data = await response.json();
+  if (!data || !data.email) throw new Error("Temporary mail did not return an address.");
+  return { address: data.email, provider: "tempmailio" };
+}
+async function kyroGuerrillaFetch(params) {
+  const url = new URL(KYRO_GUERRILLA_API);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  const response = await fetch(url, { headers: { "user-agent": KYRO_MAIL_AGENT }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("Temporary mail is unavailable.");
+  return response.json();
+}
+async function createGuerrillaMail() {
+  const data = await kyroGuerrillaFetch({ f: "get_email_address", lang: "en" });
+  if (!data || !data.email_addr || !data.sid_token) throw new Error("Temporary mail did not return an address.");
+  return { address: data.email_addr, sid: data.sid_token, provider: "guerrilla" };
+}
+async function tempMailIoCode(address) {
+  const response = await fetch(`${KYRO_TEMPMAIL_API}/email/${address}/messages`, {
+    headers: { accept: "application/json", "user-agent": KYRO_MAIL_AGENT },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Temporary mail is unavailable.");
+  const messages = await response.json();
+  if (!Array.isArray(messages)) return { code: null, count: 0 };
+  for (const message of messages.slice(0, 8)) {
+    const text = `${message.subject || ""} ${message.body_text || ""} ${String(message.body_html || "").replace(/<[^>]+>/g, " ")}`;
+    const code = kyroMailCode(text);
+    if (code) return { code, count: messages.length };
+  }
+  return { code: null, count: messages.length };
+}
+async function guerrillaCode(sid) {
+  const list = await kyroGuerrillaFetch({ f: "check_email", seq: "0", sid_token: sid });
+  const messages = Array.isArray(list && list.list) ? list.list : [];
+  for (const message of messages.slice(0, 6)) {
+    if (String(message.mail_from || "").includes("guerrillamail")) continue;
+    let code = kyroMailCode(`${message.mail_subject || ""} ${message.mail_excerpt || ""}`);
+    if (!code && message.mail_id) {
+      const full = await kyroGuerrillaFetch({ f: "fetch_email", email_id: String(message.mail_id), sid_token: sid });
+      code = kyroMailCode(`${full.mail_subject || ""} ${String(full.mail_body || "").replace(/<[^>]+>/g, " ")}`);
+    }
+    if (code) return { code, count: messages.length };
+  }
+  return { code: null, count: messages.length };
+}
+app.post("/api/kyro/mail/session", async (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  try {
+    trimKyroMailSessions();
+    let mailbox;
+    try {
+      mailbox = await createOcilotxMail();
+    } catch {
+      try {
+        mailbox = await createTempMailIo();
+      } catch {
+        mailbox = await createGuerrillaMail();
+      }
+    }
+    const token = randomUUID();
+    kyroMailSessions.set(token, { ...mailbox, createdAt: Date.now() });
+    response.json({ address: mailbox.address, token });
+  } catch (error) {
+    response.status(502).json({ error: error.message || "Temporary mail is unavailable." });
+  }
+});
+app.get("/api/kyro/mail/code", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const token = String(request.query.token || "");
+  if (!token || token.length > 200) return response.status(400).json({ error: "A mail token is required." });
+  const session = kyroMailSessions.get(token);
+  if (!session) return response.status(404).json({ error: "Mail session expired." });
+  try {
+    trimKyroMailSessions();
+    const result = session.provider === "ocilotx" ? await ocilotxCode(session.address) : session.provider === "guerrilla" ? await guerrillaCode(session.sid) : await tempMailIoCode(session.address);
+    response.json(result);
+  } catch (error) {
+    response.status(502).json({ error: error.message || "Temporary mail is unavailable." });
   }
 });
 const kyroProxy = kyroCatalog ? createKyroProxy(kyroCatalog.internal) : null;
