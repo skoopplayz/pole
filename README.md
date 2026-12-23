@@ -1,5 +1,13 @@
 # Polestar
 
+## Cloud library
+
+Open **Cloud** in the sidebar or enter `polestar://cloud`. The library fetches Astra's live public catalog and cover images through the selected Wisp transport. Search, categories, and saved favorites work locally. Each game opens Astra's native `/embed/astra/<embedId>` launch page inside the proxy, keeping the game name in the top bar and saved tab state.
+
+Astra still handles region selection, queues, authentication, session limits, and streaming. The integration does not bypass its checks or guarantee provider availability. HTTP/WebSocket requests use the proxy; native WebRTC media connectivity depends on the browser and network. Sapphire extensions are not available after switching a tab to Ultraviolet.
+
+Both address bars use debounced, cancellable search suggestions through Wisp. Known search-result URLs display their query while navigation and bookmarks retain the actual URL.
+
 Open Settings → General → Extension catalog to install official Chromium ZIP releases from [uBlock Origin](https://github.com/gorhill/uBlock/releases) or [AdGuard](https://github.com/AdguardTeam/AdguardBrowserExtension/releases). Extensions run through Sapphire, not native Chrome; compatibility varies. Reload open sites after installation. Restart the server after updating dependencies or routes.
 
 Drag the sidebar's right edge to resize; click the edge to collapse or expand. Drag a tab near the collapsed edge to expand it. Tabler icons are served locally from the installed package.

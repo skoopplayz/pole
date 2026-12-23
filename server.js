@@ -4,6 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
+import { uvPath } from "@titaniumnetwork-dev/ultraviolet";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createBareServer } from "@tomphttp/bare-server-node";
 
@@ -26,6 +27,8 @@ app.use((_request, response, next) => {
 });
 
 app.use("/scram/", express.static(scramjetPath));
+app.use("/uv/", express.static(uvPath));
+app.use("/baremux/", express.static(dirOf("@mercuryworkshop/bare-mux")));
 app.use("/utils/", express.static(dirOf("@mercuryworkshop/scramjet-utils")));
 app.use("/controller/", express.static(dirOf("@mercuryworkshop/scramjet-controller")));
 app.use("/libcurl/", express.static(dirOf("@mercuryworkshop/libcurl-transport")));
@@ -37,34 +40,7 @@ app.get("/api/config", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.json({ wispUrl: defaultWispUrl });
 });
-app.get("/api/peek-config", async (_request, response) => {
-  response.set("Cache-Control", "no-store");
-  try {
-    const upstream = await fetch("https://peekon.top/api/config", {
-      redirect: "error",
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!upstream.ok) return response.sendStatus(502);
-    const config = await upstream.json();
-    if (!Array.isArray(config?.supportedModels)) return response.sendStatus(502);
-    response.json(config);
-  } catch {
-    response.sendStatus(502);
-  }
-});
-app.get("/api/suggest", async (request, response) => {
-  const query = String(request.query.q || "").trim().slice(0, 100);
-  if (!query) return response.json([]);
-  try {
-    const upstream = await fetch(`https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&type=list`, { signal: AbortSignal.timeout(4000) });
-    if (!upstream.ok) throw new Error("Suggestions unavailable");
-    const data = await upstream.json();
-    const entries = Array.isArray(data?.[1]) ? data[1] : Array.isArray(data) ? data : [];
-    response.json(entries.slice(0, 5).map((item) => typeof item === "string" ? item : item?.phrase).filter((item) => typeof item === "string"));
-  } catch { response.json([]); }
-});
 const catalogSources = {
-  ublock: { repo: "gorhill/uBlock", asset: /^uBlock0_[\d.]+\.chromium\.zip$/ },
   adguard: { repo: "AdguardTeam/AdguardBrowserExtension", asset: /^chrome-mv3\.zip$/ }
 };
 app.get("/api/catalog/:id", async (request, response) => {

@@ -1,4 +1,6 @@
 importScripts("/controller/controller.sw.js");
+importScripts("/uv/uv.bundle.js", "/uv.config.js", "/uv/uv.sw.js");
+const ultraviolet = new UVServiceWorker();
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -60,25 +62,17 @@ async function routeWhenReady(event) {
   }
 }
 
-async function routePeekConfig(event) {
-  const response = await routeWhenReady(event);
-  if (response.ok) {
-    const config = await response.clone().json().catch(() => null);
-    if (Array.isArray(config?.supportedModels)) return response;
-  }
-  const retry = await fetch("/api/peek-config", { credentials: "omit", cache: "no-store" }).catch(() => null);
-  return retry?.ok ? retry : response;
-}
-
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith("/service/")) {
+    event.respondWith(ultraviolet.fetch(event));
+    return;
+  }
   if (url.origin === self.location.origin && url.pathname.startsWith("/~/sj/")) {
     if (repeatedArticleLoad(event.request, url)) {
       event.respondWith(new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } }));
       return;
     }
-    const peekConfig = event.request.method === "GET" &&
-      /^\/~\/sj\/[^/]+\/[^/]+\/https%3A%2F%2Fpeekon\.top%2Fapi%2Fconfig$/i.test(url.pathname);
-    event.respondWith(peekConfig ? routePeekConfig(event) : routeWhenReady(event));
+    event.respondWith(routeWhenReady(event));
   }
 });
