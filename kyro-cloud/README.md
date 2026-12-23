@@ -60,7 +60,7 @@ Open `http://127.0.0.1:3012/kyro/launcher.html` and check `http://127.0.0.1:3012
 See [Northflank](../README.md#northflank) in the main README. Short version:
 
 - Build type: Dockerfile, Dockerfile path `/kyro-cloud/Dockerfile`, build context `/kyro-cloud`.
-- Port: `3012`, HTTP. Make it public for direct access (set `KYRO_CLOUD_URL` on Polestar to its HTTPS origin) or keep it project-internal (set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar).
+- Port: `3012`, HTTP. Keep it project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar so all launcher traffic runs through the Polestar proxy. A public port with `KYRO_CLOUD_URL` is optional.
 - Health check: HTTP `GET /otta/v1/health` on port `3012`.
 - Use at least 1 GB RAM and 1 vCPU. Use 2 GB RAM when two signups can run at once, because each signup starts Chromium.
 - Optional volume at `/data` to keep the game cache between deployments.
@@ -72,4 +72,4 @@ Notes:
 - Tor is used for signup only. Game streams use WebRTC directly between the browser and Ottaplay's game servers, so the browser must be able to reach WebRTC media endpoints.
 - The launcher accepts `?game=<id>` (or an exact game name) and starts that game after the catalog loads. Polestar's Cloud page embeds the launcher in a full-screen frame and uses this link. In a frame, the launcher posts progress messages (`status`, `live`, `error`, `ended`, `closed`) to the parent window and accepts a `quit` message.
 - Most files are mirrored from Kyro-Cloud without changes: `launcher.html`, `launcher.css`, `malq.patch`, `install.sh`, `setup-tor.sh`, `setup-mail.sh` and `Caddyfile`. The setup scripts are for Ubuntu/Debian VPS installs and are not used by the container.
-- Container changes on top of upstream: `PORT`/`HOST` support, `KYRO_DATA_DIR` cache path, proxy header handling for the signaling URL, a `/health` alias, graceful shutdown timeout, startup waits for Tor and `malq`, Chromium `--disable-gpu`, a longer mail code wait, a server restart loop in `entrypoint.sh`, the launcher `?game=` auto-start, and frame-embedding headers (`Cross-Origin-Embedder-Policy: credentialless` and `Cross-Origin-Resource-Policy: cross-origin`) on `/kyro/launcher.html` so Polestar can show it in a loading-screen frame.
+- Container changes on top of upstream: `PORT`/`HOST` support, `KYRO_DATA_DIR` cache path, proxy header handling for the signaling URL, a `/health` alias, graceful shutdown timeout, startup waits for Tor and `malq`, Chromium `--disable-gpu`, a longer mail code wait, a server restart loop in `entrypoint.sh`, the launcher `?game=` auto-start, frame-embedding headers (`Cross-Origin-Embedder-Policy: credentialless` and `Cross-Origin-Resource-Policy: cross-origin`) on `/kyro/launcher.html`, signup fallback login through Tor, blocking of signup bot-check widgets, popup text in mail-wait errors, status 100 handling for `playGame`, and a 7-day fallback to the cached game list.

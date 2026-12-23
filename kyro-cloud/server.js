@@ -236,6 +236,7 @@ function rotateTorIdentity(reason) {
       return ready;
     }
     let fallback = '';
+    let seenNew = false;
     for (let round = 1; round <= 4; round++) {
       const gap = TOR_NEWNYM_GAP_MS - (Date.now() - lastTorNewnymAt);
       if (gap > 0) await sleep(gap);
@@ -256,10 +257,10 @@ function rotateTorIdentity(reason) {
           log(`tor exit ${candidate}${reason ? ' (' + reason + ')' : ''}`);
           return candidate;
         }
-        if (candidate !== before) break;
+        if (candidate !== before) { seenNew = true; break; }
       }
     }
-    if (fallback) {
+    if (fallback && seenNew) {
       lastTorExitIp = fallback;
       log(`tor exit ${fallback} (reused)`);
       return fallback;
@@ -306,9 +307,10 @@ async function mailSession() {
   throw new Error('Temporary mail service is unavailable. Try again in a moment.');
 }
 
-async function mailCode(token, deadline) {
+async function mailCode(token, deadline, page) {
   let wait = 600;
   let lastError = '';
+  let pageNote = '';
   for (;;) {
     let rateLimited = false;
     try {
@@ -328,14 +330,22 @@ async function mailCode(token, deadline) {
     } catch (e) {
       lastError = e.message;
     }
+    if (page && !pageNote) {
+      pageNote = await pageErrorText(page);
+      if (pageNote) {
+        log(`signup popup while waiting for the code: ${pageNote.slice(0, 120)}`);
+        pageNote = '; page: ' + pageNote;
+      }
+    }
     if (Date.now() >= deadline) break;
     await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
     if (!rateLimited) wait = Math.min(Math.round(wait * 1.4), 2000);
   }
-  throw new Error(`Verification email did not arrive${lastError ? ' (' + lastError + ')' : ''}`);
+  throw new Error(`Verification email did not arrive${lastError ? ' (' + lastError + ')' : ''}${pageNote}`);
 }
 
-const TRACKER_RE = /^https?:\/\/([^/]+\.)?(googletagmanager\.com|google-analytics\.com|doubleclick\.net|googleadservices\.com|google\.com|gstatic\.com|facebook\.net|hotjar\.com|clarity\.ms)\//i;
+const TRACKER_RE = /^https?:\/\/([^/]+\.)?(googletagmanager\.com|google-analytics\.com|doubleclick\.net|googleadservices\.com|hotjar\.com|clarity\.ms)\//i;
+const BLOCKED_SIGNUP_RE = /^https?:\/\/([^/]+\.)?(google\.com|gstatic\.com|recaptcha\.net|facebook\.net|hcaptcha\.com|cloudflare\.com)\//i;
 
 function solvePuzzleInPage(payload) {
   const { bg, piece, pieceY, pieceSize } = payload;
@@ -459,7 +469,12 @@ async function createOttaAccountOnce(deadline) {
     locale: 'en-US',
   });
   await context.route('**/*', (route) => {
-    if (TRACKER_RE.test(route.request().url())) return route.abort();
+    const type = route.request().resourceType();
+    if (type !== 'document' && TRACKER_RE.test(route.request().url())) return route.abort();
+    if (['xhr', 'fetch'].includes(type) && BLOCKED_SIGNUP_RE.test(route.request().url())) {
+      blockedRequests.push(route.request().url());
+      return route.abort();
+    }
     return route.continue();
   });
 
@@ -467,6 +482,7 @@ async function createOttaAccountOnce(deadline) {
   const puzzles = [];
   const sentEmails = [];
   const registrations = [];
+  const blockedRequests = [];
 
   page.on('response', async (res) => {
     try {
@@ -490,6 +506,7 @@ async function createOttaAccountOnce(deadline) {
     await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 70000 });
     await page.waitForSelector('.register-link-btn', { timeout: 30000 });
     await page.click('.register-link-btn');
+    await page.waitForSelector('#email_register', { state: 'visible', timeout: 15000 });
     await page.fill('#nickname', nickname);
     await page.fill('#email_register', email);
     await page.fill('#password_register', password);
@@ -498,6 +515,9 @@ async function createOttaAccountOnce(deadline) {
     await page.click('#dropdownContent p[data-value="Malaysia"]');
     if (!(await page.isChecked('#statecheck_register'))) await page.check('#statecheck_register');
     await page.click('#verify');
+    if (blockedRequests.length) {
+      log(`signup: blocked ${blockedRequests.length} bot-check request(s) (${blockedRequests.slice(0, 2).map((s) => { try { return new URL(s).hostname; } catch { return '?'; } }).join(', ')})`);
+    }
 
     let solved = false;
     const usedIds = new Set();
@@ -579,9 +599,13 @@ async function createOttaAccountOnce(deadline) {
     if (!solved) throw new Error('Puzzle captcha was not solved');
 
     let sent = null;
-    for (let i = 0; i < 120 && !sent; i++) {
+    for (let i = 0; i < 160 && !sent; i++) {
       sent = sentEmails[0] || null;
-      if (!sent) await sleep(150);
+      if (!sent) {
+        const popup = await pageErrorText(page);
+        if (popup) throw new Error(popup);
+        await sleep(150);
+      }
     }
     if (!sent) {
       const popup = await pageErrorText(page);
@@ -591,7 +615,7 @@ async function createOttaAccountOnce(deadline) {
       throw new Error((sent.json && sent.json.msg) || 'Ottaplay refused to send the email code');
     }
     const sn = sent.sn || randomSn();
-    const code = await mailCode(mail.token, Math.min(deadline, Date.now() + 45000));
+    const code = await mailCode(mail.token, Math.min(deadline, Date.now() + 45000), page);
 
     await page.fill('#code', code);
     await page.click('button[onclick="register()"]');
@@ -620,10 +644,10 @@ async function createOttaAccountOnce(deadline) {
     const cookies = await context.cookies();
     let tok = tokenCookie || cookies.find((c) => c.name === 'as_user_token' && /ottaplay\.com$/i.test(c.domain));
     if (!tok || !tok.value) {
-      const login = await accountLogin(email, password);
+      const login = await accountLogin(email, password, Boolean(exitIp));
       if (login) tok = { value: login };
     }
-    if (!tok || !tok.value) throw new Error('Registration did not return a login token');
+    if (!tok || !tok.value) throw new Error('Ottaplay rejected the new account login (status 100)');
 
     return {
       email,
@@ -647,10 +671,42 @@ async function createOttaAccountOnce(deadline) {
   }
 }
 
-async function accountLogin(email, password) {
+function torFetch(url, options = {}, ms = 25000) {
+  // Runs one request through the Tor SOCKS proxy with Node's http/https client.
+  const { SocksProxyAgent } = require('socks-proxy-agent');
+  const target = new URL(url);
+  const lib = target.protocol === 'https:' ? require('node:https') : require('node:http');
+  const agent = new SocksProxyAgent(TOR_SOCKS);
+  const headers = { ...(options.headers || {}) };
+  if (options.body != null && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-length')) {
+    headers['content-length'] = Buffer.byteLength(String(options.body));
+  }
+  return new Promise((resolve, reject) => {
+    const req = lib.request(target, { method: options.method || 'GET', headers, agent, timeout: ms }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('end', () => {
+        const status = res.statusCode || 0;
+        let json = null;
+        try { json = JSON.parse(text); } catch {}
+        const flat = {};
+        for (const [k, v] of Object.entries(res.headers)) flat[k] = Array.isArray(v) ? v.join(', ') : v;
+        resolve({ res: { ok: status >= 200 && status < 300, status, headers: { get: (name) => flat[String(name).toLowerCase()] ?? null } }, text, json });
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('request timed out')));
+    req.on('error', reject);
+    if (options.body != null) req.write(String(options.body));
+    req.end();
+  });
+}
+
+async function accountLogin(email, password, viaTor = false) {
   try {
     const body = new URLSearchParams(deviceParams(randomSn(), { email, password, remember: 'false' }));
-    const { res, json } = await fetchJsonWithTimeout(`${OTTAPLAY}/users/emailLogin`, {
+    const options = {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -660,7 +716,10 @@ async function accountLogin(email, password) {
         'x-requested-with': 'XMLHttpRequest',
       },
       body,
-    });
+    };
+    const { res, json } = viaTor
+      ? await torFetch(`${OTTAPLAY}/users/emailLogin`, options)
+      : await fetchJsonWithTimeout(`${OTTAPLAY}/users/emailLogin`, options);
     if (!res.ok || !json || json.status !== 200) return '';
     let token = (json.data && json.data.user_token) || '';
     const setCookie = res.headers.get('set-cookie') || '';
@@ -800,7 +859,8 @@ async function getCatalog(force = false) {
     return await fetchCatalog();
   } catch (e) {
     log('catalog refresh failed: ' + e.message);
-    if (catalog) return catalog;
+    // Keep games working from a cached list for up to 7 days after the last good fetch.
+    if (catalog && Date.now() - catalogAt < GAMES_CACHE_MS * 28) return catalog;
     throw e;
   }
 }
@@ -931,6 +991,7 @@ async function initGame(session) {
   if (play && play.status === 200 && play.data && play.data.result) {
     return { queued: false, server_data: decryptPlayData(play.data.result) };
   }
+  if (play && play.status === 100) throw new Error('Ottaplay rejected the new account login (status 100)');
   if (play && play.status === 412) throw new Error('No free game slot is available right now. Try again in a moment.');
   if (play && play.status === 416) throw new Error('This game is not available on Ottaplay right now. Pick another game.');
   if (play && play.status === 418) throw new Error('Ottaplay could not load save data for this game. Try again.');

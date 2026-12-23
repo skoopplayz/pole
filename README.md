@@ -138,7 +138,7 @@ Deploy Polestar and Kyro Cloud as two services in one Northflank project.
 
 1. In the same project, create a second combined service from this repository and name it `kyro` (the internal hostname uses the service name).
 2. Build: choose **Dockerfile**, Dockerfile path `/kyro-cloud/Dockerfile`, build context `/kyro-cloud`.
-3. Ports: expose port `3012` as HTTP. For the proxied setup, keep the port project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar. For a public Kyro service, make the port public, link a domain and set `KYRO_CLOUD_URL` on Polestar instead.
+3. Ports: expose port `3012` as HTTP. Keep the port project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar, so the launcher and every Kyro request run through the Polestar proxy. A public Kyro port with `KYRO_CLOUD_URL` is optional.
 4. Health check: add an HTTP readiness probe at `/otta/v1/health` on port `3012`.
 5. Runtime variables (optional): `OTTA_QUALITY` (`6` Speed to `10` Top, default `7` Standard), `KYRO_DATA_DIR=/data`, `PROXY` (outbound proxy for `malq` mail-provider requests). The image sets `PORT=3012` and `HOST=0.0.0.0`.
 6. Resources: Chromium, Tor, Bun and Node run in this container. Use at least 1 GB RAM, 1 vCPU and 2 GB RAM if two signups can run at once (each signup starts Chromium). Kyro allows 20 sessions and 2 account creations at once, and each launch creates a new account.
