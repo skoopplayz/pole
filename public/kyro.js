@@ -73,7 +73,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   loader.className = "kyro-loader";
   loader.hidden = true;
   loader.innerHTML = `<div class="kyro-loader-card">
-      <div class="kyro-loader-brand"><img src="/polestar-logo.svg" alt="Polestar" /></div>
+      <div class="kyro-loader-brand"><img src="/polestar-logo.png" alt="Polestar" /></div>
       <div class="kyro-loader-spin" aria-hidden="true"></div>
       <h2 class="kyro-loader-title"></h2>
       <p class="kyro-loader-text"></p>
