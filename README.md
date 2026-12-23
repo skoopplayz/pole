@@ -2,7 +2,40 @@
 
 ## Cloud library
 
+Cloud defaults to the read-only Ottaplay catalog. Search game names or labels, then open Ottaplay to sign in and select the game there. The Ottaplay provider does not create accounts or start paid sessions. Catalog availability and streaming are controlled by Ottaplay. The optional Kyro Cloud backend below can create Ottaplay accounts and start sessions.
+
 Open **Cloud** in the sidebar or enter `polestar://cloud`. The library fetches Astra's live public catalog and cover images through the selected Wisp transport. Search, categories, and saved favorites work locally. Each game opens Astra's native `/embed/astra/<embedId>` launch page inside the proxy, keeping the game name in the top bar and saved tab state.
+
+### Kyro Cloud
+
+This repository includes the full [Kyro Cloud](https://github.com/algebra2day/Kyro-Cloud/tree/main/kyro-cloud) backend in [`kyro-cloud/`](kyro-cloud/README.md). Its container image runs Tor, the `malq` temporary mail API and the Kyro Node server together. Kyro serves the Ottaplay catalog, creates a new Ottaplay account for each launch, manages 20-minute game sessions, relays WebRTC signaling at `/otta/v1/signal/:id` and serves the launcher at `/kyro/launcher.html`.
+
+To use a public Kyro Cloud service, deploy `kyro-cloud/` (see [Northflank](#northflank) below) and set its HTTPS origin on Polestar before starting it:
+
+```sh
+KYRO_CLOUD_URL=https://your-kyro.example.com npm start
+```
+
+The instance must serve `/otta/v1/games` and `/kyro/launcher.html`. Cloud then offers Kyro, Ottaplay and Astra as providers. Selecting a Kyro title opens a handoff to the Kyro launcher; pick the title in the launcher to create an account and start the stream. You can open the launcher in the proxy or directly in your browser. Direct opening may be necessary for WebRTC streaming.
+
+For a private Kyro service in the same project, keep its port project-internal and set the internal address on Polestar:
+
+```sh
+KYRO_INTERNAL_URL=http://kyro:3012 npm start
+```
+
+Polestar then serves the Kyro launcher at `/kyro/launcher.html` and proxies `/otta/v1/*`, the signaling WebSocket and cover images to the private service. Only Polestar's public URL is exposed. On Northflank, use the service name and port (`http://kyro:3012`). In Docker Compose, `kyro` is the service name. For a process on the same host, use `http://127.0.0.1:3012`. The service must listen on its container interface.
+
+Optionally configure a real authorized session page for each game:
+
+```sh
+KYRO_INTERNAL_URL=http://kyro:3012 \
+KYRO_LAUNCH_URL_TEMPLATE='https://sessions.example.com/games/{id}' npm start
+```
+
+Replace the example with the supported HTTPS session URL. Without a launch template or the private launcher, selecting a game shows a setup notice.
+
+Kyro creates Ottaplay accounts and starts sessions on Ottaplay's servers; account creation, paid memberships, region limits and streaming are controlled by Ottaplay. Kyro uses Tor and an unauthenticated temporary mail service for signup, so deploy it only where that use is permitted. The linked project has no detected repository license, so review its terms before deploying it.
 
 Astra still handles region selection, queues, authentication, session limits, and streaming. The integration does not bypass its checks or guarantee provider availability. HTTP/WebSocket requests use the proxy; native WebRTC media connectivity depends on the browser and network. Sapphire extensions are not available after switching a tab to Ultraviolet.
 
@@ -89,6 +122,30 @@ The provided `fly.toml` uses the Dockerfile, internal port 8080, HTTPS, `/health
 
 Official reference: [Fly app configuration](https://fly.io/docs/reference/configuration/).
 
+### Northflank
+
+Deploy Polestar and Kyro Cloud as two services in one Northflank project.
+
+**Polestar service**
+
+1. Create a combined service from this repository.
+2. Build: choose **Dockerfile**, Dockerfile path `/Dockerfile`, build context `/`.
+3. Ports: expose port `8080` as HTTP and public. Northflank detects `EXPOSE 8080`; generate a public domain and open its HTTPS URL.
+4. Health check: add an HTTP readiness probe at `/health` on port `8080`.
+5. Runtime variables: set `KYRO_CLOUD_URL` to the public Kyro HTTPS origin, or set `KYRO_INTERNAL_URL=http://kyro:3012` to use a private Kyro service in the same project. The image already sets `HOST=0.0.0.0` and `PORT=8080`.
+
+**Kyro Cloud service**
+
+1. In the same project, create a second combined service from this repository and name it `kyro` (the internal hostname uses the service name).
+2. Build: choose **Dockerfile**, Dockerfile path `/kyro-cloud/Dockerfile`, build context `/kyro-cloud`.
+3. Ports: expose port `3012` as HTTP. For a public Kyro service, make the port public, link a domain and set `KYRO_CLOUD_URL` on Polestar to that HTTPS origin. For a private Kyro service, keep the port project-internal and set `KYRO_INTERNAL_URL=http://kyro:3012` on Polestar instead.
+4. Health check: add an HTTP readiness probe at `/otta/v1/health` on port `3012`.
+5. Runtime variables (optional): `OTTA_QUALITY` (`6` Speed to `10` Top, default `7` Standard), `KYRO_DATA_DIR=/data`, `PROXY` (outbound proxy for `malq` mail-provider requests). The image sets `PORT=3012` and `HOST=0.0.0.0`.
+6. Resources: Chromium, Tor, Bun and Node run in this container. Use at least 1 GB RAM and 1 vCPU. Kyro allows 20 sessions and 2 account creations at once, and each launch creates a new account.
+7. Persistent volume (optional): attach a volume at `/data` to keep `games-cache.json` between deployments. Without a writable volume, Kyro caches games in memory and falls back to `/tmp`.
+
+HTTP ports on Northflank support WebSockets, which Polestar needs for `/wisp/` and Kyro needs for `/otta/v1/signal/*`. Northflank ends HTTPS at its edge, and Kyro builds the signaling URL from `X-Forwarded-Proto` and the forwarded host. Kyro has no built-in sign-in, so a public Kyro port lets anyone who finds it start sessions; choose the private service if you do not want that. These steps prepare the services but do not create or publish them. Review Northflank's current compute plans, bandwidth limits and acceptable-use policy before deploying.
+
 ### Glitch
 
 Glitch cannot host this app: [its project hosting ended July 8, 2025](https://blog.glitch.com/post/changes-are-coming-to-glitch/). Use one of the four options above instead; the old Glitch free-hosting table is no longer accurate.
@@ -121,7 +178,13 @@ Appearance includes Aurora (unchanged default), Midnight, Ember, Frost, **Dark Â
 Dockerfile / .dockerignore    Portable container build
 render.yaml                  Render Blueprint
 fly.toml                     Fly deployment template
-server.js                    Express assets, health/config, Wisp upgrade
+server.js                    Express assets, health/config, Kyro proxy, Wisp upgrade
+kyro-catalog.js              Ottaplay and private Kyro catalog helpers
+kyro-proxy.js                Private Kyro HTTP and WebSocket proxy
+kyro-cloud/                  Full Kyro Cloud backend (server, launcher, Tor, malq)
+kyro-cloud/Dockerfile        Kyro container image for Northflank/Docker
+kyro-cloud/entrypoint.sh     Starts Tor, malq and the Kyro server
+kyro-cloud/server.js         Kyro API, account signup, sessions, signaling
 public/index.html            Browser shell and settings
 public/app.js                Tabs and application state
 public/transport.js          Engine factory, URL validation, Wisp probe

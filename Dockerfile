@@ -3,7 +3,7 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY --chown=node:node server.js ./
+COPY --chown=node:node server.js kyro-catalog.js kyro-proxy.js ./
 COPY --chown=node:node public ./public
 USER node
 EXPOSE 8080

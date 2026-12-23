@@ -1,0 +1,110 @@
+diff --git a/src/main.ts b/src/main.ts
+index 0dbb8d2..f9f50a5 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -47,7 +47,10 @@ let progressInterval = setInterval(() => {
+ await Promise.all(Array.from(providers).map(async ([name, Provider]) => {
+     try {
+         const p = new Provider();
+-        const d = await p.getDomains();
++        const d = await Promise.race([
++            p.getDomains(),
++            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('getDomains timeout after 20s')), 20_000)),
++        ]);
+         if (!d.length) throw new Error('no domains returned');
+         Domains.set(name, d);
+     } catch (e) {
+@@ -79,7 +82,7 @@ console.log('[malq] name dictionary init');
+ 
+ const app = new Elysia();
+ 
+-const sessions = new Map<string, ProviderImpl>();
++const sessions = new Map<string, { provider: ProviderImpl; address: string }>();
+ 
+ const indexPath = path.join(import.meta.dirname, 'app', 'index.html');
+ const indexContent = fs.readFileSync(indexPath, 'utf-8');
+@@ -149,9 +152,9 @@ app.get('/api/v1/session', async ({ query, server, request }) => {
+ 
+         await provider.createInbox(address);
+ 
+-        sessions.set(token, provider);
++        sessions.set(token, { provider, address });
+ 
+-        setTimeout(() => sessions.delete(token), 2 * 60 * 1000);
++        setTimeout(() => sessions.delete(token), 30 * 60 * 1000);
+ 
+         return { address, token, provider: providerName };
+     } catch (e) {
+@@ -162,17 +165,17 @@ app.get('/api/v1/session', async ({ query, server, request }) => {
+ 
+ app.get('/api/v1/inbox/:address', async ({ params }) => {
+     const token = params.address;
+-    const provider = sessions.get(token);
+-    if (!provider) return new Response(JSON.stringify({ error: 'invalid or expired session token' }), { status: 401 });
++    const entry = sessions.get(token);
++    if (!entry) return new Response(JSON.stringify({ error: 'invalid or expired session token' }), { status: 401 });
+ 
+-    const mail = await provider.getMail(params.address);
++    const mail = await entry.provider.getMail(entry.address);
+ 
+-    return { address: params.address, mail };
++    return { address: entry.address, mail };
+ });
+ 
+ if (process.env.DEMO_ENABLED) app.use(demoApp);
+ 
+-app.listen(4400, () => {
++app.listen({ port: 4400, hostname: '127.0.0.1' }, () => {
+     console.log('[malq] on http://localhost:4400');
+     console.log(`[malq] proxy ${process.env.PROXY ? 'enabled ' : 'disabled [CAUTION]'}`);
+ });
+\ No newline at end of file
+diff --git a/src/util/waf/fetch.ts b/src/util/waf/fetch.ts
+index 010b096..ef7dca9 100644
+--- a/src/util/waf/fetch.ts
++++ b/src/util/waf/fetch.ts
+@@ -38,23 +38,29 @@ const decode = (buf: Buffer, encoding: string) => {
+     return buf;
+ };
+ 
+-const req = await fetch('https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/stable/versions/all/releases');
+-const res = await req.json() as {
+-    releases: {
+-        version: string;
+-        pinnable: boolean;
+-        fraction: number;
+-        serving: {
+-            startTime: string;
+-            endTime?: string;
++async function loadChromeVersion(): Promise<string> {
++    const env = (process.env.CHROME_VERSION || '').trim();
++    if (/^\d+/.test(env)) return env.split('.')[0];
++    try {
++        const req = await fetch('https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/stable/versions/all/releases');
++        const res = await req.json() as { releases: { version: string; pinnable: boolean; fraction: number; serving: { startTime: string; endTime?: string } }[] };
++        const applicable = res.releases.filter((e) => !e.pinnable && new Date(e.serving.startTime) <= new Date() && (!e.serving.endTime || new Date(e.serving.endTime) >= new Date()));
++        const highest = Math.max(...applicable.map((e) => e.fraction));
++        const latest = applicable.find((e) => e.fraction === highest)?.version;
++        if (latest && /^\d+/.test(latest)) return latest.split('.')[0];
++    } catch {}
++    try {
++        const req = await fetch('https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json');
++        if (req.ok) {
++            const j: any = await req.json();
++            const v = j?.channels?.Stable?.version;
++            if (v && /^\d+/.test(String(v))) return String(v).split('.')[0];
+         }
+-    }[]
+-};
++    } catch {}
++    return '147';
++}
+ 
+-const applicableReleases = res.releases.filter(e => !e.pinnable && new Date(e.serving.startTime) <= new Date() && (!e.serving.endTime || new Date(e.serving.endTime) >= new Date()));
+-const highestFraction = Math.max(...applicableReleases.map(e => e.fraction));
+-const latestFullVersion = applicableReleases.find(e => e.fraction === highestFraction)?.version ?? '157';
+-export const chromeVersion = latestFullVersion.split('.')[0];
++export const chromeVersion = await loadChromeVersion();
+ 
+ const wafFetch = (inputUrl: string, options: WafFetchOptions = {}): Promise<WafFetchResponse> =>
+     new Promise(async (resolve, reject) => {

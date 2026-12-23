@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Kyro</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="launcher.css">
+  <script src="launcher.js" defer></script>
+</head>
+<body>
+  <header id="top">
+    <div class="brand">
+      <h1>Kyro</h1>
+    </div>
+    <div class="search">
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search games" aria-label="Search games">
+    </div>
+  </header>
+
+  <main>
+    <div id="meta" class="meta">Loading games...</div>
+    <div id="grid" class="grid" aria-live="polite"></div>
+  </main>
+
+  <div id="overlay" hidden>
+    <div class="session-bar">
+      <div class="s-left">
+        <img id="sessionCover" alt="">
+        <div class="s-text">
+          <div id="sessionTitle" class="s-title"></div>
+        </div>
+      </div>
+      <div class="s-right">
+        <label class="quality-wrap" title="Stream quality">
+          <span>Quality</span>
+          <select id="qualitySel" aria-label="Stream quality" disabled>
+            <option value="6">Speed</option>
+            <option value="7" selected>Standard</option>
+            <option value="8">High</option>
+            <option value="9">Very-High</option>
+            <option value="10">Top</option>
+          </select>
+        </label>
+        <div id="timer" class="timer">20:00</div>
+        <button id="exitBtn" class="btn btn-ghost" type="button">Exit</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div id="launchPanel" class="panel">
+        <div id="launchSpinner" class="spinner"></div>
+        <h2 id="launchTitle">Creating account...</h2>
+        <p id="launchText"></p>
+        <p id="launchSub" class="muted"></p>
+        <div id="launchActions" class="actions" hidden>
+          <button id="retryBtn" class="btn btn-primary" type="button">Try again</button>
+          <button id="backBtn" class="btn btn-ghost" type="button">Back to games</button>
+        </div>
+      </div>
+
+      <div id="streamWrap" class="stream-wrap" hidden>
+        <video id="stream" autoplay playsinline muted disablepictureinpicture disableremoteplayback></video>
+        <div id="connecting" class="connecting">
+          <div class="spinner"></div>
+          <p id="connectingText">Connecting to the game...</p>
+        </div>
+        <button id="audioBtn" class="audio-btn" type="button" hidden>Click to allow audio</button>
+        <div id="focusHint" class="focus-hint" hidden>Click the game screen to capture mouse and keyboard. Hold Esc for 1.2s to release.</div>
+      </div>
+
+      <div id="endedPanel" class="panel" hidden>
+        <h2 id="endedTitle">Session ended</h2>
+        <p id="endedText"></p>
+        <div class="actions">
+          <button id="endedBackBtn" class="btn btn-primary" type="button">Back to games</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+  </div>
+</body>
+</html>

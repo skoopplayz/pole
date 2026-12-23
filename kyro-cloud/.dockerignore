@@ -1,0 +1,9 @@
+node_modules
+malq
+data
+games-cache.json
+.git
+.env
+.env.*
+*.log
+.DS_Store

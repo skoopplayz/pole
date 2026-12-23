@@ -244,6 +244,27 @@ body.reduce-motion .trace-active > .search-outline rect { animation:none; stroke
 body[data-cloud-density=compact] .cloud-grid { grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); }
 body[data-cloud-density=large] .cloud-grid { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
 .cloud-more { height:2px; }
+.cloud-provider:not([hidden]) label {
+  display:flex; align-items:center; gap:7px; color:var(--muted); font-size:12px;
+}
+.cloud-provider select {
+  height:40px; padding:0 10px; border:1px solid var(--chrome-edge);
+  border-radius:10px; background:var(--chrome-panel); color:var(--ink);
+}
+.kyro-launch-dialog {
+  width:min(420px,calc(100vw - 32px)); padding:22px; border:1px solid var(--chrome-edge);
+  border-radius:16px; background:var(--chrome-panel); color:var(--ink);
+  box-shadow:0 20px 60px #0005;
+}
+.kyro-launch-dialog::backdrop { background:#0007; backdrop-filter:blur(3px); }
+.kyro-launch-dialog h2 { margin:0 0 8px; font-size:20px; }
+.kyro-launch-dialog p { color:var(--muted); font-size:14px; line-height:1.5; }
+.kyro-launch-dialog > div { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; }
+.kyro-launch-dialog :is(button,a) {
+  padding:9px 12px; border-radius:8px; font-size:12px;
+  background:var(--chrome-tile); color:var(--ink); text-decoration:none;
+}
+.kyro-launch-dialog .kyro-open { background:var(--ink); color:var(--chrome-panel); }
 .cloud-skeleton {
   aspect-ratio:1; border-radius:13px; border:1px solid var(--chrome-edge);
   background:linear-gradient(110deg,var(--chrome-tile) 25%,var(--chrome-panel) 42%,var(--chrome-tile) 60%);

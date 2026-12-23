@@ -7,6 +7,8 @@ import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { uvPath } from "@titaniumnetwork-dev/ultraviolet";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createBareServer } from "@tomphttp/bare-server-node";
+import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
+import { createKyroProxy } from "./kyro-proxy.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -14,6 +16,16 @@ const app = express();
 const port = Number(process.env.PORT || 8080);
 const host = process.env.HOST || "0.0.0.0";
 const defaultWispUrl = process.env.WISP_URL || "";
+const kyroCloudUrl = process.env.KYRO_CLOUD_URL ? new URL(process.env.KYRO_CLOUD_URL) : null;
+const kyroCatalog = createKyroCatalog({
+  internalUrl: process.env.KYRO_INTERNAL_URL,
+  launchTemplate: process.env.KYRO_LAUNCH_URL_TEMPLATE
+});
+const ottaplayCatalog = createOttaplayCatalog();
+if (kyroCloudUrl && (kyroCloudUrl.protocol !== "https:" || kyroCloudUrl.username || kyroCloudUrl.password ||
+    kyroCloudUrl.pathname !== "/" || kyroCloudUrl.search || kyroCloudUrl.hash)) {
+  throw new Error("Polestar: KYRO_CLOUD_URL must be an HTTPS origin without credentials or a path");
+}
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Polestar: PORT must be between 1 and 65535");
 if (defaultWispUrl && !/^wss?:\/\//.test(defaultWispUrl)) throw new Error("Polestar: WISP_URL must use ws:// or wss://");
 const dirOf = (specifier) => path.dirname(require.resolve(specifier));
@@ -38,8 +50,39 @@ app.use("/tabler/", express.static(path.join(__dirname, "node_modules/@tabler/ic
 app.use("/fonts/geist/", express.static(path.join(__dirname, "node_modules/geist/dist/fonts/geist-sans")));
 app.get("/api/config", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
-  response.json({ wispUrl: defaultWispUrl });
+  const kyroPrivate = Boolean(kyroCatalog && !kyroCloudUrl);
+  response.json({ wispUrl: defaultWispUrl, kyroCloudUrl: kyroCloudUrl?.origin || null, kyroEnabled: Boolean(kyroCatalog || kyroCloudUrl), kyroPrivate, kyroLauncherUrl: kyroPrivate ? "/kyro/launcher.html" : null });
 });
+app.get("/api/ottaplay/games", async (_request, response) => {
+  try {
+    response.set("Cache-Control", "public, max-age=60").json({ games: await ottaplayCatalog() });
+  } catch {
+    response.status(502).json({ error: "Ottaplay catalog is unavailable. Try again later." });
+  }
+});
+const kyroProxy = kyroCatalog ? createKyroProxy(kyroCatalog.internal) : null;
+if (kyroCatalog) {
+  app.get("/kyro", (_request, response) => response.redirect(302, "/kyro/launcher.html"));
+  app.get("/kyro/", (_request, response) => response.redirect(302, "/kyro/launcher.html"));
+  app.use((request, response, next) => {
+    if (!kyroProxy.routes.has(`${request.method} ${request.path}`)) return next();
+    kyroProxy.request(request, response);
+  });
+  app.get("/api/kyro/games", async (_request, response) => {
+    try {
+      response.set("Cache-Control", "no-store").json({ games: await kyroCatalog.games() });
+    } catch {
+      response.status(502).json({ error: "The private Kyro catalog is unavailable." });
+    }
+  });
+  app.get("/api/kyro/cover/:id", async (request, response) => {
+    try {
+      const cover = await kyroCatalog.cover(request.params.id);
+      if (!cover) return response.sendStatus(404);
+      response.type(cover.type).set("Cache-Control", "private, max-age=300").send(cover.bytes);
+    } catch { response.sendStatus(502); }
+  });
+}
 const catalogSources = {
   adguard: { repo: "AdguardTeam/AdguardBrowserExtension", asset: /^chrome-mv3\.zip$/ }
 };
@@ -102,6 +145,10 @@ server.on("upgrade", (request, socket, head) => {
   if (requestPath.startsWith("/bare/")) {
     if (!bare || !bareAuthorized(request)) { socket.end(); return; }
     bare.routeUpgrade(request, socket, head).catch(() => socket.destroy());
+    return;
+  }
+  if (kyroProxy && /^\/otta\/v1\/signal\/[0-9a-f-]{36}$/i.test(requestPath)) {
+    kyroProxy.upgrade(request, socket, head);
     return;
   }
   if (requestPath === "/wisp/") {
