@@ -43,6 +43,43 @@ async function assetResponse(request) {
   }
 }
 
+// Every image is kept in Cache Storage and served cache-first, including proxied page images.
+const IMAGE_CACHE = "polestar-images-v1";
+function isCacheableImage(request, url) {
+  if (request.method !== "GET" || request.destination !== "image") return false;
+  if (url.origin === self.location.origin) {
+    const path = url.pathname;
+    if (path.startsWith("/stomp/") || path.startsWith("/invisiproxy/") || path.startsWith("/scram/") || path.startsWith("/uv/") || path.startsWith("/controller/") || path.startsWith("/utils/")) return false;
+  }
+  return true;
+}
+async function trimImageCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= 700) return;
+    for (const key of keys.slice(0, Math.min(160, keys.length - 600))) await cache.delete(key);
+  } catch {}
+}
+async function imageFromCache(event, url) {
+  let cache = null;
+  try { cache = await caches.open(IMAGE_CACHE); } catch {}
+  const key = event.request.url;
+  const cached = cache ? await cache.match(key, { ignoreVary: true }).catch(() => null) : null;
+  if (cached) return cached;
+  let response;
+  try {
+    if (url.origin === self.location.origin && url.pathname.startsWith("/service/")) response = await ultraviolet.fetch(event);
+    else if (url.origin === self.location.origin && url.pathname.startsWith("/~/sj/")) response = await routeWhenReady(event);
+    else response = await fetch(event.request);
+  } catch {
+    return Response.error();
+  }
+  if (cache && (response.ok || response.type === "opaque")) {
+    void cache.put(key, response.clone()).then(() => trimImageCache(cache)).catch(() => {});
+  }
+  return response;
+}
+
 function repeatedArticleLoad(request, url) {
   if (request.mode !== "navigate" || request.destination !== "iframe") return false;
   const match = url.pathname.match(/^\/~\/sj\/([^/]+\/[^/]+)\/(.+)$/);
@@ -102,6 +139,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method === "GET" && isCachedAsset(url)) {
     event.respondWith(assetResponse(event.request));
+    return;
+  }
+  if (isCacheableImage(event.request, url)) {
+    event.respondWith(imageFromCache(event, url));
     return;
   }
   if (url.origin === self.location.origin && url.pathname.startsWith("/service/")) {

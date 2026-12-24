@@ -3,17 +3,18 @@ import { initBackground } from "./background.js";
 import { connectFallback, createFallbackFrame } from "./fallback.js";
 import { createCloudPage } from "./cloud.js";
 import { createAiPage } from "./ai.js";
+import { createRobloxPage } from "./roblox.js";
 import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
-import { engineLogo } from "./engine-logos.js";
+import { engineLogo, proxyEngineLogo } from "./engine-logos.js";
 import { initBootScreen, warmAssets } from "./preloader.js";
 import { createSoundKit } from "./sound.js";
 
 const elements = {
   addressForm: document.querySelector("#address-form"), address: document.querySelector("#address-input"), back: document.querySelector("#back-button"), forward: document.querySelector("#forward-button"), reload: document.querySelector("#reload-button"), bookmarkPage: document.querySelector("#bookmark-page"), splitButton: document.querySelector("#split-button"), fullscreenButton: document.querySelector("#fullscreen-button"),
   tabs: document.querySelector("#tab-list"), frames: document.querySelector("#frames"), startPage: document.querySelector("#start-page"), newTab: document.querySelector("#new-tab-button"), sidebar: document.querySelector("#sidebar"), sidebarToggle: document.querySelector("#sidebar-toggle"),
-  settings: document.querySelector("#settings-modal"), settingsButton: document.querySelector("#settings-button"), settingsForm: document.querySelector("#settings-form"), searchEngine: document.querySelector("#search-engine"), wispUrl: document.querySelector("#wisp-url"), cloak: document.querySelector("#cloak-toggle"), glass: document.querySelector("#glass-toggle"), motion: document.querySelector("#motion-toggle"), recentsToggle: document.querySelector("#recents-toggle"), connection: document.querySelector("#connection-state"),
+  settings: document.querySelector("#settings-modal"), settingsButton: document.querySelector("#settings-button"), settingsForm: document.querySelector("#settings-form"), searchEngine: document.querySelector("#search-engine"), wispUrl: document.querySelector("#wisp-url"), cloakPreset: document.querySelector("#cloak-preset"), cloakPresets: document.querySelector("#cloak-presets"), glass: document.querySelector("#glass-toggle"), motion: document.querySelector("#motion-toggle"), recentsToggle: document.querySelector("#recents-toggle"), connection: document.querySelector("#connection-state"),
   status: document.querySelector("#status-pill"), clock: document.querySelector("#clock"), greeting: document.querySelector("#greeting"), startSearchForm: document.querySelector("#start-search-form"), startSearch: document.querySelector("#start-search-input"), suggestions: document.querySelector("#search-suggestions"), recentGrid: document.querySelector("#recent-grid"), clearRecents: document.querySelector("#clear-recents"),
   clearCache: document.querySelector("#clear-cache"), clearAllData: document.querySelector("#clear-all-data"), blankTabs: document.querySelector("#blank-tabs-toggle")
 };
@@ -23,10 +24,27 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
+if (!settings.cloakPreset && settings.cloak) settings.cloakPreset = "newtab";
+const CLOAK_PRESETS = {
+  off: { name: "Off", title: "Polestar — Private browsing, beautifully arranged", lucide: "eye-off" },
+  newtab: { name: "New Tab", title: "New Tab", icon: "/polestar-logo.svg" },
+  classroom: { name: "Google Classroom", title: "Google Classroom", icon: "/cloak/classroom.svg" },
+  docs: { name: "Google Docs", title: "Google Docs", icon: "/cloak/docs.svg" },
+  canvas: { name: "Canvas", title: "Canvas", icon: "/cloak/canvas.svg" },
+  quizlet: { name: "Quizlet", title: "Quizlet", icon: "/cloak/quizlet.svg" },
+  coursera: { name: "Coursera", title: "Coursera", icon: "/cloak/coursera.svg" }
+};
+function cloakPresetKey() { const key = settings.cloakPreset || (settings.cloak ? "newtab" : "off"); return CLOAK_PRESETS[key] ? key : "off"; }
+function applyCloak(key) {
+  const preset = CLOAK_PRESETS[key] || CLOAK_PRESETS.off;
+  document.title = preset.title;
+  const icon = document.getElementById("page-favicon");
+  if (icon) { icon.href = preset.icon || "/polestar-logo.svg"; icon.type = preset.icon ? "image/svg+xml" : "image/svg+xml"; }
+}
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
 const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS", powermouse: "PowerMouse" };
@@ -54,11 +72,12 @@ function finishBootIfReady() {
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
-function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
+function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai", "polestar://roblox"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
-const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", settings: "Settings" };
-function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
+const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", settings: "Settings" };
+function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
 function internalTitle(internal) { return INTERNAL_TITLES[internal] || internal || ""; }
+function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : internal === "roblox" ? "gamepad-2" : "settings-2"; }
 function faviconForUrl(url) {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
@@ -66,12 +85,14 @@ function faviconForUrl(url) {
   } catch { return ""; }
 }
 function isBraveSearchUrl(url) { try { return /(^|\.)search\.brave\.com$/i.test(new URL(url).hostname); } catch { return false; } }
-function updateDocumentCloak() { document.title = settings.cloak ? "New Tab" : "Polestar — Private browsing, beautifully arranged"; }
+function isInstagramUrl(url) { try { return /(^|\.)instagram\.com$/i.test(new URL(url).hostname); } catch { return false; } }
+function isGoogleUrl(url) { try { return /(^|\.)google\.(com|[a-z]{2,3}(\.[a-z]{2})?)$/i.test(new URL(url).hostname); } catch { return false; } }
+function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; }
 function setStartPlaceholder() { const name = settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine === "google" ? "Google" : "Brave"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
-const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash" };
+const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
 const iconCache = new Map();
 function renderIcons() {
   document.querySelectorAll("i[data-lucide]").forEach((element) => {
@@ -378,7 +399,7 @@ const cloud = createCloudPage({
   launch: game => {
     const tab = createTab();
     tab.gameName = game.name;
-    navigateTab(tab, game.url);
+    navigateTab(tab, game.url.startsWith("/") ? location.origin + game.url : game.url);
   },
   startKyro: game => { void kyro.start(game); }
 });
@@ -390,6 +411,11 @@ const ai = createAiPage({
   },
   onRender: renderIcons
 });
+const roblox = createRobloxPage({
+  openProxyLogin: () => { createTab("https://www.roblox.com/login"); }
+});
+const robloxButton = document.querySelector("#roblox-button");
+if (robloxButton) robloxButton.onclick = () => openInternal("roblox");
 gamesButton.onclick = () => openInternal("cloud");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if ((engineReady || settings.proxyEngine === "invisiproxy") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1);   if (tab.frame) removeTabFrame(tab); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
@@ -412,8 +438,11 @@ function renderTabs() {
       button.addEventListener("animationend", () => button.classList.remove("tab-enter"), { once: true });
       button.dataset.tabId = tab.id;
       button.draggable = true;
-        button.innerHTML = '<span class="tab-favicon"></span><span class="tab-title"></span><span class="close-tab" aria-label="Close tab"><i data-lucide="x"></i></span>';
-      button.onclick = (event) => event.target.closest(".close-tab") ? closeTab(tab.id) : switchTab(tab.id);
+        button.innerHTML = '<span class="tab-favicon"></span><span class="tab-title"></span><button type="button" class="tab-audio" draggable="false" hidden aria-label="Mute music" title="Mute music"><i data-lucide="music"></i></button><span class="close-tab" aria-label="Close tab"><i data-lucide="x"></i></span>';
+      button.onclick = (event) => {
+        if (event.target.closest(".tab-audio")) { event.stopPropagation(); toggleTabMute(tab); return; }
+        if (event.target.closest(".close-tab")) closeTab(tab.id); else switchTab(tab.id);
+      };
       button.oncontextmenu = (event) => { event.preventDefault(); showTabMenu(tab, event.clientX, event.clientY); };
       button.onkeydown = (event) => {
         if (event.key === "Delete") { event.preventDefault(); closeTab(tab.id); }
@@ -461,7 +490,7 @@ function renderTabs() {
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (internal) favicon.innerHTML = `<i data-lucide="${internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : "settings-2"}"></i>`;
+      if (internal) favicon.innerHTML = `<i data-lucide="${internalIcon(internal)}"></i>`;
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -480,6 +509,33 @@ function renderTabs() {
   }
   for (const node of existing.values()) node.remove();
   renderIcons();
+}
+function isLocalGameUrl(url) {
+  try { const parsed = new URL(url); return parsed.origin === location.origin && /^\/(?:seraph|truffled|ugs|ckv)\//.test(parsed.pathname); }
+  catch { return false; }
+}
+function createLocalGameFrame(tab, url) {
+  const element = document.createElement("iframe");
+  element.dataset.proxyEngine = "local";
+  element.className = "local-game-frame";
+  element.title = tab.title;
+  element.allow = "autoplay; fullscreen; gamepad";
+  element.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation");
+  element.addEventListener("load", () => {
+    element.classList.remove("loading");
+    try {
+      const title = tab.gameName || element.contentDocument?.title?.trim();
+      if (title && title !== tab.title) { tab.title = element.title = title; renderTabs(); }
+    } catch {}
+  });
+  return {
+    element,
+    go(target) { element.src = target; },
+    back() { try { element.contentWindow.history.back(); } catch {} },
+    forward() { try { element.contentWindow.history.forward(); } catch {} },
+    reload() { element.classList.add("loading"); try { element.contentWindow.location.reload(); } catch { element.src = element.src; } },
+    destroy() { element.remove(); }
+  };
 }
 function ensureFrame(tab) {
   if (tab.frame || !engineReady) return;
@@ -647,24 +703,50 @@ function navigateTab(tab, url) {
   tab.isNewTab = false;
   tab.blank = false;
   rememberPage(url);
-  // Brave Search runs in Ultraviolet. Only undo that switch if Brave forced it on this tab.
-  const braveUv = settings.searchEngine === "brave" && isBraveSearchUrl(url);
-  if (tab.braveForcedUv && !braveUv) {
-    tab.braveForcedUv = false;
-    if (tab.proxyEngine === "ultraviolet" && settings.proxyEngine !== "uv") {
+  if (isLocalGameUrl(url)) {
+    removeTabFrame(tab);
+    delete tab.forcedEngine;
+    delete tab.uvFallback;
+    delete tab.forceBypass;
+    tab.proxyEngine = "local";
+    tab.frame = createLocalGameFrame(tab, url);
+    elements.frames.append(tab.frame.element);
+    tab.frame.element.classList.add("loading");
+    tab.frame.go(url);
+    switchTab(tab.id);
+    return;
+  }
+  // Instagram and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
+  // Only undo a forced engine when the tab moves to a URL that does not need it.
+  const bypass = tab.forceBypass === url;
+  if (bypass) tab.forceBypass = null;
+  const forcePowerMouse = !bypass && (isInstagramUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
+  const forceUltraviolet = !bypass && !forcePowerMouse && settings.searchEngine === "brave" && isBraveSearchUrl(url);
+  const forced = forcePowerMouse ? "powermouse" : forceUltraviolet ? "ultraviolet" : null;
+  if (tab.forcedEngine !== forced) {
+    if (tab.forcedEngine === "powermouse" && settings.proxyEngine !== "powermouse") {
       removeTabFrame(tab);
       delete tab.proxyEngine;
     }
+    if (tab.forcedEngine === "ultraviolet" && settings.proxyEngine !== "uv") {
+      removeTabFrame(tab);
+      delete tab.proxyEngine;
+    }
+    tab.forcedEngine = forced;
   }
-  if (braveUv && settings.proxyEngine !== "uv" && tab.proxyEngine !== "ultraviolet") {
-    tab.braveForcedUv = true;
-    tab.proxyEngine = "ultraviolet";
-  }
-  if (settings.proxyEngine === "powermouse" && tab.proxyEngine !== "ultraviolet") {
+  const wantUltraviolet = !forcePowerMouse && (forceUltraviolet || settings.proxyEngine === "uv" || tab.uvFallback);
+  const wantPowerMouse = forcePowerMouse || (settings.proxyEngine === "powermouse" && !wantUltraviolet);
+  const wantInvisiProxy = !forcePowerMouse && !wantUltraviolet && settings.proxyEngine === "invisiproxy";
+  if (wantPowerMouse) {
     clearTimeout(tab.fallbackTimer);
     if (!powerMouseController) {
       renderTabs();
-      void ensurePowerMouse().then(() => { if (tabs.includes(tab) && tab.url === url && !tab.frame) navigateTab(tab, url); }).catch((error) => { toast(error.message || "PowerMouse could not start."); showConnectionError(error); });
+      void ensurePowerMouse().then(() => { if (tabs.includes(tab) && tab.url === url && !tab.frame) navigateTab(tab, url); }).catch((error) => {
+        console.error("PowerMouse failed to start", error);
+        toast(error.message || "PowerMouse could not start.");
+        if (settings.proxyEngine === "powermouse") showConnectionError(error);
+        else { tab.forcedEngine = null; tab.forceBypass = url; navigateTab(tab, url); }
+      });
       return;
     }
     if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "powermouse") {
@@ -678,7 +760,7 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
-  if (!braveUv && settings.proxyEngine === "invisiproxy") {
+  if (wantInvisiProxy) {
     clearTimeout(tab.fallbackTimer);
     if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "invisiproxy") {
       removeTabFrame(tab);
@@ -697,7 +779,7 @@ function navigateTab(tab, url) {
     return;
   }
   clearTimeout(tab.fallbackTimer);
-  const ultraviolet = settings.proxyEngine === "uv" || tab.proxyEngine === "ultraviolet";
+  const ultraviolet = wantUltraviolet;
   if (ultraviolet) {
     if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "ultraviolet") {
       removeTabFrame(tab);
@@ -749,15 +831,20 @@ function switchProxyEngine() {
     if (!/^https?:\/\//i.test(tab.url)) continue;
     removeTabFrame(tab);
     delete tab.proxyEngine;
+    delete tab.forcedEngine;
+    delete tab.forceBypass;
+    delete tab.uvFallback;
     tab.internal = null;
     navigateTab(tab, tab.url);
   }
   if (active && tabs.some((tab) => tab.id === active)) switchTab(active);
 }
 function useFallback(tab) {
-  if (!tabs.includes(tab) || tab.proxyEngine === "ultraviolet" || settings.proxyEngine === "uv") return;
+  if (!tabs.includes(tab) || settings.proxyEngine === "uv" || tab.uvFallback) return;
+  if (tab.forcedEngine) { tab.forceBypass = tab.url; tab.forcedEngine = null; }
   removeTabFrame(tab);
   tab.proxyEngine = "ultraviolet";
+  tab.uvFallback = true;
   toast("Retrying this tab with Ultraviolet. Extensions are available in Scramjet tabs only.");
   navigateTab(tab, tab.url);
 }
@@ -776,9 +863,73 @@ function navigateActive(value) {
 }
 function activeFrameAction(action) { const tab = tabs.find((item) => item.id === activeTabId); if (tab?.frame && typeof tab.frame[action] === "function") tab.frame[action](); }
 function toggleBookmark() { const tab = activeTab(); if (!canFavoriteTab(tab)) { if (tab) toast("System pages can't be favorited."); return; } const index = bookmarks.findIndex((bookmark) => bookmark.url === tab.url); if (index >= 0) bookmarks.splice(index, 1); else bookmarks.unshift({ url: tab.url, title: tab.title }); localStorage.setItem("polestar-bookmarks", JSON.stringify(bookmarks)); renderBookmarks(); updateBookmarkButton(); }
-function applyTabMute(tab) {
-  try { tab.frame?.element.contentDocument?.querySelectorAll("audio,video").forEach((media) => { media.muted = Boolean(tab.muted); }); }
-  catch { toast("This page does not allow Polestar to mute its media."); }
+function forEachFrameDocument(tab, visit) {
+  const seen = new Set();
+  let blocked = false;
+  const walk = (doc) => {
+    if (!doc || seen.has(doc)) return;
+    seen.add(doc);
+    try { visit(doc); } catch { blocked = true; }
+    try {
+      for (const frame of doc.querySelectorAll("iframe")) {
+        let child = null;
+        try { child = frame.contentDocument; } catch { blocked = true; }
+        if (child) walk(child);
+      }
+    } catch { blocked = true; }
+  };
+  try { walk(tab.frame?.element?.contentDocument); } catch { blocked = true; }
+  return blocked;
+}
+function applyTabMute(tab, { quiet = false } = {}) {
+  if (!tab.frame) return;
+  const blocked = forEachFrameDocument(tab, (doc) => {
+    doc.querySelectorAll("audio,video").forEach((media) => { media.muted = Boolean(tab.muted); });
+  });
+  if (blocked && !quiet) toast("This page does not allow Polestar to mute its media.");
+}
+function mediaPlayingInTab(tab) {
+  let playing = false;
+  forEachFrameDocument(tab, (doc) => {
+    if (playing) return;
+    for (const media of doc.querySelectorAll("audio,video")) {
+      if (!media.paused && !media.ended && media.readyState > 2) { playing = true; return; }
+    }
+  });
+  return playing;
+}
+function toggleTabMute(tab) {
+  tab.muted = !tab.muted;
+  applyTabMute(tab);
+  updateTabAudioButtons();
+}
+let audioButtonsPending = false;
+function updateTabAudioButtons() {
+  let changed = false;
+  for (const tab of tabs) {
+    const button = elements.tabs.querySelector(`[data-tab-id="${tab.id}"] .tab-audio`);
+    if (!button) continue;
+    const playing = mediaPlayingInTab(tab);
+    if (playing !== Boolean(tab.audioPlaying)) {
+      tab.audioPlaying = playing;
+      button.hidden = !playing;
+      changed = true;
+    }
+    if (playing && tab.muted) applyTabMute(tab, { quiet: true });
+    const muted = Boolean(tab.muted);
+    if (button.dataset.state !== `${playing ? "on" : "off"}:${muted ? "muted" : "live"}`) {
+      button.dataset.state = `${playing ? "on" : "off"}:${muted ? "muted" : "live"}`;
+      button.innerHTML = `<i data-lucide="${muted ? "music-off" : "music"}"></i>`;
+      button.classList.toggle("muted", muted);
+      button.setAttribute("aria-label", muted ? "Unmute music" : "Mute music");
+      button.title = muted ? "Unmute music" : "Mute music";
+      if (playing) changed = true;
+    }
+  }
+  if (changed && !audioButtonsPending) {
+    audioButtonsPending = true;
+    requestAnimationFrame(() => { audioButtonsPending = false; renderIcons(); });
+  }
 }
 let tabMenu;
 function closeTabMenu() { tabMenu?.remove(); tabMenu = null; }
@@ -787,35 +938,83 @@ function showTabMenu(tab, x, y) {
   const menu = document.createElement("div");
   menu.className = "tab-context-menu";
   menu.setAttribute("role", "menu");
-  const add = (label, action) => {
+  menu.setAttribute("aria-label", "Tab options");
+  const head = document.createElement("div");
+  head.className = "context-menu-head";
+  const favicon = document.createElement("span");
+  favicon.className = "context-menu-favicon";
+  const internal = tab.internal || internalFromUrl(tab.url);
+  if (internal) favicon.innerHTML = `<i data-lucide="${internalIcon(internal)}"></i>`;
+  else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
+  else {
+    const image = document.createElement("img");
+    image.src = faviconForUrl(tab.url);
+    image.alt = "";
+    image.onerror = () => { favicon.innerHTML = '<i data-lucide="globe"></i>'; renderIcons(); };
+    favicon.append(image);
+  }
+  const meta = document.createElement("span");
+  meta.className = "context-menu-meta";
+  const title = document.createElement("strong");
+  title.textContent = tab.title || "New Tab";
+  const sub = document.createElement("small");
+  sub.textContent = internal ? "Polestar page" : tab.isNewTab ? "New tab" : labelForUrl(tab.url);
+  meta.append(title, sub);
+  head.append(favicon, meta);
+  menu.append(head);
+  const add = (icon, label, action, options = {}) => {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("role", "menuitem");
-    button.textContent = label;
+    if (options.danger) button.classList.add("danger");
+    if (options.disabled) button.disabled = true;
+    const iconHolder = document.createElement("span");
+    iconHolder.className = "context-menu-icon";
+    iconHolder.innerHTML = `<i data-lucide="${icon}"></i>`;
+    const text = document.createElement("span");
+    text.className = "context-menu-label";
+    text.textContent = label;
+    button.append(iconHolder, text);
     button.onclick = () => { closeTabMenu(); action(); };
     menu.append(button);
   };
-  add(tab.muted ? "Unmute tab" : "Mute tab", () => { tab.muted = !tab.muted; applyTabMute(tab); });
-  if (!tab.isNewTab && tab.url) {
-    add("Reload tab", () => tab.frame?.reload());
-    add("Duplicate tab", () => createTab(tab.url));
-  }
+  const divider = () => { const line = document.createElement("div"); line.className = "context-menu-divider"; menu.append(line); };
+  add("rotate-cw", "Reload tab", () => tab.frame?.reload(), { disabled: tab.isNewTab || !tab.url });
+  add("copy", "Duplicate tab", () => createTab(tab.url), { disabled: tab.isNewTab || !tab.url || Boolean(internal) });
+  add(tab.muted ? "music-off" : "music", tab.muted ? "Unmute tab" : "Mute tab", () => toggleTabMute(tab));
+  divider();
   if (canFavoriteTab(tab)) {
-    add(bookmarks.some((item) => item.url === tab.url) ? "Remove favorite" : "Favorite page", () => { switchTab(tab.id); toggleBookmark(); });
+    const saved = bookmarks.some((item) => item.url === tab.url);
+    add("star", saved ? "Remove favorite" : "Favorite page", () => { switchTab(tab.id); toggleBookmark(); });
   }
-  add("Close tab", () => closeTab(tab.id));
+  if (tabs.length > 1) {
+    divider();
+    add("x", "Close other tabs", () => { for (const other of [...tabs]) if (other.id !== tab.id) closeTab(other.id); });
+    add("x", "Close tab", () => closeTab(tab.id), { danger: true });
+  } else {
+    divider();
+    add("x", "Close tab", () => closeTab(tab.id), { danger: true });
+  }
+  menu.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...menu.querySelectorAll("button:not(:disabled)")];
+    const index = buttons.indexOf(document.activeElement);
+    buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+  });
   document.body.append(menu);
-  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
-  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
   tabMenu = menu;
-  menu.querySelector("button")?.focus();
+  renderIcons();
+  menu.querySelector("button:not(:disabled)")?.focus();
 }
 document.addEventListener("pointerdown", (event) => { if (tabMenu && !tabMenu.contains(event.target)) closeTabMenu(); });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeTabMenu(); });
 function toggleSplitScreen() { if (splitTabId) { splitTabId = undefined; } else { const other = tabs.find((tab) => tab.frame && tab.id !== activeTabId); if (!other || !activeTab()?.frame) return toast("Open two websites, then choose split view."); splitTabId = other.id; } switchTab(activeTabId); }
 async function toggleFullscreen() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { toast("Fullscreen is unavailable in this browser."); } }
 let savingSettings = false;
-async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloak: elements.cloak.checked, theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
+async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
   restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
@@ -843,11 +1042,12 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
         toast(error.message || "PowerMouse could not start. Your previous settings are unchanged.");
         const picker = document.querySelector("#proxy-engine");
         if (picker) picker.value = settings.proxyEngine;
+        renderSettingsProxyEngine();
         return;
       }
     }
     settings = next;
-    localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); if (elements.settings.open) elements.settings.close();
+    localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); renderCloakPresets(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); renderSettingsProxyEngine(); if (elements.settings.open) elements.settings.close();
     if (engineChanged) {
       updateStatus(engineReady);
       switchProxyEngine();
@@ -861,7 +1061,41 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; elements.cloak.checked = settings.cloak; elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsProxyEngine(); }
+function renderCloakPresets() {
+  const container = elements.cloakPresets;
+  if (!container) return;
+  const current = elements.cloakPreset?.value || cloakPresetKey();
+  container.replaceChildren();
+  for (const [key, preset] of Object.entries(CLOAK_PRESETS)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cloak-preset";
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(key === current));
+    button.dataset.preset = key;
+    const icon = document.createElement("span");
+    icon.className = "cloak-preset-icon";
+    if (preset.icon) {
+      const image = document.createElement("img");
+      image.src = preset.icon;
+      image.alt = "";
+      icon.append(image);
+    } else icon.innerHTML = `<i data-lucide="${preset.lucide || "eye-off"}"></i>`;
+    const label = document.createElement("span");
+    label.className = "cloak-preset-name";
+    label.textContent = preset.name;
+    button.append(icon, label);
+    button.onclick = () => {
+      if (elements.cloakPreset) elements.cloakPreset.value = key;
+      renderCloakPresets();
+      applyCloak(key);
+      elements.cloakPreset?.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    container.append(button);
+  }
+  renderIcons();
+}
 function populateExtraSettings() {
   document.querySelector("#restore-tabs-toggle").checked = settings.restoreTabs;
   document.querySelector("#start-shortcuts-toggle").checked = settings.startShortcuts;
@@ -956,7 +1190,7 @@ initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
-    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
+    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://roblox", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
     const restoredInternal = internalFromUrl(saved.url);
     const restoredUrl = restoredInternal ? "polestar://" + restoredInternal : saved.url;
     tabs.push({ id: `tab-${++tabCount}`, url: restoredUrl, title: restoredInternal ? internalTitle(restoredInternal) : saved.isNewTab ? "New Tab" : (saved.title || "New Tab"), internal: restoredInternal, gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: restoredInternal ? false : Boolean(saved.isNewTab), frame: null });
@@ -968,7 +1202,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/scramjet-logo.svg", "/uv-logo.svg", "/invisiproxy-logo.svg", "/powermouse-logo.svg", "/goose-logo.svg", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.svg", "/cloak/docs.svg", "/cloak/canvas.svg", "/cloak/quizlet.svg", "/cloak/coursera.svg", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));
@@ -1257,7 +1491,44 @@ function renderSettingsEngines() {
   container.append(trigger, options);
   renderIcons();
 }
-elements.settingsButton.addEventListener("click", renderSettingsEngines);
+const PROXY_ENGINES = [["scramjet", "Scramjet"], ["uv", "Ultraviolet (UV)"], ["invisiproxy", "InvisiProxy LTS"], ["powermouse", "PowerMouse"]];
+function renderSettingsProxyEngine() {
+  const container = document.querySelector("#proxy-engine-options");
+  const select = document.querySelector("#proxy-engine");
+  if (!container || !select) return;
+  container.replaceChildren();
+  const current = select.value || "scramjet";
+  const entry = PROXY_ENGINES.find(([key]) => key === current) || PROXY_ENGINES[0];
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "settings-engine-trigger";
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML = `${proxyEngineLogo(entry[0])}<span>${entry[1]}</span><i data-lucide="chevron-down"></i>`;
+  const options = document.createElement("div");
+  options.className = "settings-engine-menu";
+  options.hidden = true;
+  trigger.onclick = () => { options.hidden = !options.hidden; trigger.setAttribute("aria-expanded", String(!options.hidden)); };
+  for (const [key, name] of PROXY_ENGINES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-engine-option";
+    button.setAttribute("aria-pressed", String(current === key));
+    button.innerHTML = proxyEngineLogo(key);
+    button.append(document.createTextNode(name));
+    button.onclick = () => {
+      options.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+      if (select.value === key) return;
+      select.value = key;
+      renderSettingsProxyEngine();
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    options.append(button);
+  }
+  container.append(trigger, options);
+  renderIcons();
+}
+elements.settingsButton.addEventListener("click", () => { renderSettingsEngines(); renderSettingsProxyEngine(); });
 function renderEnginePicker() {
   const [label, icon] = engineLabels[settings.searchEngine] || engineLabels.duckduckgo;
   engineButton.innerHTML = `${engineLogo(settings.searchEngine)}<span>${label}</span><i data-lucide="chevron-down"></i>`;
@@ -1284,6 +1555,7 @@ document.addEventListener("click", (event) => { if (!event.target.closest(".engi
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeEngineMenu(); });
 elements.settings.addEventListener("close", renderEnginePicker);
 renderEnginePicker();
+renderSettingsProxyEngine();
 const setupModal = document.querySelector("#setup-modal");
 const setupForm = document.querySelector("#setup-form");
 let setupEngine = settings.searchEngine;
@@ -1336,6 +1608,43 @@ setupForm.addEventListener("submit", (event) => {
   setupModal.close();
 });
 const pageAddress = document.querySelector("#page-address");
+const pageLoadLine = document.querySelector(".page-load-line");
+let loadLineDoneTimer;
+function resetPageLoadLine() {
+  if (loadLineDoneTimer) { clearTimeout(loadLineDoneTimer); loadLineDoneTimer = null; }
+  pageAddress.classList.remove("is-loading", "is-loaded");
+}
+function setPageLoadState(state) {
+  if (!pageAddress) return;
+  if (loadLineDoneTimer) { clearTimeout(loadLineDoneTimer); loadLineDoneTimer = null; }
+  if (state === "loading") {
+    pageAddress.classList.remove("is-loaded");
+    if (!pageAddress.classList.contains("is-loading")) {
+      void pageAddress.offsetWidth;
+      pageAddress.classList.add("is-loading");
+    }
+  } else if (state === "done") {
+    if (!pageAddress.classList.contains("is-loading")) return;
+    pageAddress.classList.remove("is-loading");
+    pageAddress.classList.add("is-loaded");
+    loadLineDoneTimer = setTimeout(() => { pageAddress.classList.remove("is-loaded"); loadLineDoneTimer = null; }, 560);
+  } else {
+    pageAddress.classList.remove("is-loading", "is-loaded");
+  }
+}
+function activeFrameIsLoading() {
+  const tab = activeTab();
+  return Boolean(tab && !tab.internal && !tab.isNewTab && tab.frame?.element?.classList.contains("loading"));
+}
+function syncPageLoadLine() {
+  const tab = activeTab();
+  if (!tab || tab.internal || tab.isNewTab) { setPageLoadState("idle"); return; }
+  if (activeFrameIsLoading()) { setPageLoadState("loading"); return; }
+  if (pageAddress.classList.contains("is-loading")) setPageLoadState("done");
+}
+const frameLoadObserver = new MutationObserver(() => syncPageLoadLine());
+frameLoadObserver.observe(elements.frames, { subtree: true, attributes: true, attributeFilter: ["class"] });
+if (pageLoadLine) pageLoadLine.dataset.ready = "1";
 document.querySelector("#page-sidebar").onclick = () => elements.sidebar.classList.toggle("collapsed");
 document.querySelector("#page-back").onclick = () => activeFrameAction("back");
 document.querySelector("#page-forward").onclick = () => activeFrameAction("forward");
@@ -1744,15 +2053,18 @@ switchTab = function(id) {
   internalPanel.hidden = !current?.internal;
   internalPanel.dataset.view = current?.internal || "";
   if (current?.internal) {
-    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : elements.settingsForm);
+    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : current.internal === "roblox" ? roblox.page : elements.settingsForm);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
+    else if (current.internal === "roblox") { renderIcons(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
   if (activeTab()?.isNewTab) renderRecents();
   const tab = activeTab();
   pageAddress.hidden = !tab || (tab.isNewTab && !tab.blank);
   if (document.activeElement !== pageInput) pageInput.value = addressLabel(tab);
+  if (!activeFrameIsLoading()) resetPageLoadLine();
+  syncPageLoadLine();
 };
 const internalPanel = document.createElement("section");
 internalPanel.className = "internal-panel";
@@ -1841,7 +2153,14 @@ function ensureNewTab() {
   renderTabs();
 }
 const originalNavigateTab = navigateTab;
-navigateTab = function(tab, url) { originalNavigateTab(tab, url); ensureNewTab(); };
+navigateTab = function(tab, url) {
+  originalNavigateTab(tab, url);
+  ensureNewTab();
+  if (tab.id === activeTabId) {
+    if (!activeFrameIsLoading()) resetPageLoadLine();
+    syncPageLoadLine();
+  }
+};
 const originalCloseTab = closeTab;
 closeTab = function(id) {
   const button = elements.tabs.querySelector(`[data-tab-id="${id}"]`);
@@ -1850,7 +2169,19 @@ closeTab = function(id) {
   sound.play("tabClose");
   button.classList.remove("tab-enter");
   button.classList.add("tab-leaving");
-  setTimeout(() => { originalCloseTab(id); ensureNewTab(); }, settings.reducedMotion ? 0 : 180);
+  const siblings = [...elements.tabs.querySelectorAll(".tab-item:not(.tab-leaving)")].map((node) => ({ node, top: node.getBoundingClientRect().top }));
+  const finish = () => {
+    originalCloseTab(id);
+    ensureNewTab();
+    if (settings.reducedMotion) return;
+    for (const { node, top } of siblings) {
+      if (!node.isConnected) continue;
+      const delta = top - node.getBoundingClientRect().top;
+      if (Math.abs(delta) > 0.5) node.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 190, easing: "cubic-bezier(.22,1,.36,1)" });
+    }
+  };
+  setTimeout(finish, settings.reducedMotion ? 0 : 150);
 };
+window.setInterval(updateTabAudioButtons, 800);
 if (!localStorage.getItem("polestar-setup-complete")) openSetup();
 

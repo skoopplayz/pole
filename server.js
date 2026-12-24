@@ -12,6 +12,8 @@ import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createBareServer } from "@tomphttp/bare-server-node";
 import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
 import { createKyroProxy } from "./kyro-proxy.js";
+import { createBloxHandler } from "./blox.js";
+import { chat as duckChat } from "./lib/duckai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -32,15 +34,16 @@ if (kyroCloudUrl && (kyroCloudUrl.protocol !== "https:" || kyroCloudUrl.username
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Polestar: PORT must be between 1 and 65535");
 if (defaultWispUrl && !/^wss?:\/\//.test(defaultWispUrl)) throw new Error("Polestar: WISP_URL must use ws:// or wss://");
 const dirOf = (specifier) => path.dirname(require.resolve(specifier));
+const isGmshelfGamePath = (requestPath) => /^\/(?:seraph|truffled|ugs|ckv|covers)\//.test(requestPath);
 
 app.disable("x-powered-by");
 app.use((request, response, next) => {
   // The Kyro launcher runs in its own browser tab and uses WebRTC, so it must
   // not carry the proxy isolation headers (they would block remote game images).
   const requestPath = request.path;
-  if (requestPath.startsWith("/kyro")) {
-    // The Kyro launcher runs in a frame inside the isolated Polestar page. Credentialless
-    // COEP lets the frame load under that policy and still show remote game images.
+  if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
+    // These run in a frame inside the isolated Polestar page. Credentialless COEP
+    // lets the frame load under that policy and still fetch remote game assets.
     response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
   } else if (!requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/")) {
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
@@ -80,6 +83,101 @@ app.get("/api/ottaplay/games", async (_request, response) => {
     response.status(502).json({ error: "Ottaplay catalog is unavailable. Try again later." });
   }
 });
+// Extra Cloud catalogs: wasm.rip games and the gmshelf repositories. The gmshelf
+// files are proxied through this server so their HTML keeps a real text/html
+// content type (jsDelivr serves it as text/plain).
+const cloudCatalogCache = new Map();
+async function cloudCatalog(id, load) {
+  const now = Date.now();
+  const cached = cloudCatalogCache.get(id);
+  if (cached && cached.until > now) return cached.promise;
+  const entry = { until: now + 10 * 60 * 1000, promise: load() };
+  cloudCatalogCache.set(id, entry);
+  try { return await entry.promise; }
+  catch (error) { cloudCatalogCache.delete(id); throw error; }
+}
+function wasmripCatalog() {
+  return cloudCatalog("wasmrip", async () => {
+    const upstream = await fetch("https://wasm.rip/games.json", { headers: { Accept: "application/json", "User-Agent": "Polestar" }, signal: AbortSignal.timeout(20000) });
+    if (!upstream.ok) throw new Error("wasm.rip catalog unavailable");
+    const list = await upstream.json();
+    if (!Array.isArray(list)) throw new Error("wasm.rip catalog is invalid");
+    const safeUrl = (value) => {
+      if (typeof value !== "string") return null;
+      try {
+        const url = new URL(value.replace(/^\/+/, ""), "https://wasm.rip/");
+        return url.origin === "https://wasm.rip" ? url.href : null;
+      } catch { return null; }
+    };
+    const coverFor = (value) => {
+      const match = /^img\/([A-Za-z0-9_.-]+\.(?:png|jpe?g|webp|gif|svg))$/i.exec(String(value || "").replace(/^\/+/, ""));
+      return match ? `/api/catalogs/wasmrip/cover/${match[1]}` : null;
+    };
+    return list.flatMap((game, index) => {
+      if (!game || typeof game.name !== "string" || !game.name.trim()) return [];
+      const url = safeUrl(game.gameUrl);
+      if (!url) return [];
+      return [{ id: `wasmrip-${game.id ?? index}`, name: game.name.trim(), cover: coverFor(game.imageUrl), url, labels: [game.porter, game.featured ? "featured" : ""].filter((label) => typeof label === "string" && label) }];
+    });
+  });
+}
+const GMSHELF_CATALOGS = [{ repo: "seraph", format: "list" }, { repo: "truffled", format: "list" }, { repo: "ugs", format: "list" }, { repo: "ckv", format: "object" }];
+function gmshelfCatalog() {
+  return cloudCatalog("gmshelf", async () => {
+    const parts = await Promise.all(GMSHELF_CATALOGS.map(async ({ repo, format }) => {
+      const upstream = await fetch(`https://cdn.jsdelivr.net/gh/gmshelf/${repo}@main/${repo}.json`, { headers: { Accept: "application/json", "User-Agent": "Polestar" }, signal: AbortSignal.timeout(20000) });
+      if (!upstream.ok) throw new Error(`gmshelf/${repo} catalog unavailable`);
+      const data = await upstream.json();
+      const list = format === "object" ? (data && Array.isArray(data.games) ? data.games : []) : (Array.isArray(data) ? data : []);
+      return list.flatMap((game, index) => {
+        if (!game || typeof game.name !== "string" || typeof game.url !== "string") return [];
+        const gamePath = game.url.startsWith("/") ? game.url : `/${game.url}`;
+        if (!gamePath.startsWith(`/${repo}/`) || gamePath.split("/").includes("..")) return [];
+        const cover = typeof game.img === "string" && game.img.startsWith("/covers/") ? game.img : null;
+        return [{ id: `gmshelf-${repo}-${index}`, name: game.name.trim() || gamePath.split("/").pop(), cover, url: encodeURI(gamePath), labels: [repo, ...(Array.isArray(game.tags) ? game.tags.filter((tag) => typeof tag === "string") : [])] }];
+      });
+    }));
+    return parts.flat();
+  });
+}
+const cloudCatalogs = { wasmrip: wasmripCatalog, gmshelf: gmshelfCatalog };
+app.get("/api/catalogs/:id", async (request, response) => {
+  const load = Object.hasOwn(cloudCatalogs, request.params.id) ? cloudCatalogs[request.params.id] : null;
+  if (!load) return response.sendStatus(404);
+  try {
+    response.set("Cache-Control", "public, max-age=300").json({ games: await load() });
+  } catch (error) {
+    console.error("Polestar catalog failed:", error && error.message);
+    response.status(502).json({ error: "This game catalog is unavailable. Try again later." });
+  }
+});
+app.get("/api/catalogs/wasmrip/cover/:name", async (request, response) => {
+  const name = String(request.params.name || "");
+  if (!/^[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp|gif|svg)$/i.test(name)) return response.sendStatus(400);
+  try {
+    const upstream = await fetch(`https://wasm.rip/img/${encodeURIComponent(name)}`, { headers: { Accept: "image/*", "User-Agent": "Polestar" }, signal: AbortSignal.timeout(15000) });
+    if (!upstream.ok) return response.sendStatus(upstream.status === 404 ? 404 : 502);
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    response.set("Cache-Control", "public, max-age=86400").type(upstream.headers.get("content-type") || "image/png").send(bytes);
+  } catch { response.sendStatus(502); }
+});
+const GMSHELF_REPOS = { seraph: "seraph", truffled: "truffled", ugs: "ugs", ckv: "ckv", covers: "ckv" };
+const GMSHELF_TYPES = { html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json; charset=utf-8", wasm: "application/wasm", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", ico: "image/x-icon", mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav", ttf: "font/ttf", woff: "font/woff", woff2: "font/woff2", xml: "application/xml", txt: "text/plain; charset=utf-8", data: "application/octet-stream", unityweb: "application/octet-stream", swf: "application/x-shockwave-flash" };
+async function proxyGmshelfGame(request, response) {
+  let decoded;
+  try { decoded = decodeURIComponent(request.path); } catch { response.sendStatus(400); return; }
+  if (decoded.includes("\0") || decoded.includes("\\") || decoded.split("/").includes("..")) { response.sendStatus(400); return; }
+  const first = decoded.split("/")[1];
+  const repo = Object.hasOwn(GMSHELF_REPOS, first) ? GMSHELF_REPOS[first] : null;
+  if (!repo) return response.sendStatus(404);
+  const upstream = await fetch(`https://cdn.jsdelivr.net/gh/gmshelf/${repo}@main${encodeURI(decoded)}`, { headers: { Accept: "*/*", "User-Agent": "Polestar" }, signal: AbortSignal.timeout(30000) });
+  if (!upstream.ok) { response.status(upstream.status === 404 ? 404 : 502).end(); return; }
+  const bytes = Buffer.from(await upstream.arrayBuffer());
+  const ext = path.extname(decoded).slice(1).toLowerCase();
+  response.set("Content-Type", GMSHELF_TYPES[ext] || upstream.headers.get("content-type") || "application/octet-stream");
+  response.set("Cache-Control", "public, max-age=3600");
+  response.send(bytes);
+}
 // Temporary mail for the built-in Kyro account creator (tempmail.ocilotx.com, with temp-mail.io and Guerrilla Mail as fallbacks).
 const KYRO_OCILOTX_API = "https://tempmail.ocilotx.com/api";
 const KYRO_TEMPMAIL_API = "https://api.internal.temp-mail.io/api/v3";
@@ -283,7 +381,13 @@ const AI_MODELS = [
   { id: "falcon-vision-7b", name: "Falcon 3 Vision 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon3-vision-7b-instruct", description: "Falcon 3 Vision 7B on Falcon Chat (TII)" },
   { id: "falcon-arabic-3b", name: "Falcon Arabic 3B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-3b-instruct", description: "Falcon-H1 Arabic 3B on Falcon Chat (TII)" },
   { id: "falcon-arabic-7b", name: "Falcon Arabic 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-7b-instruct", description: "Falcon-H1 Arabic 7B on Falcon Chat (TII)" },
-  { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" }
+  { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" },
+  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "gpt-6-luna", description: "Free model on Duck.ai through Goose" },
+  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "claude-haiku-5-5", description: "Free Anthropic model on Duck.ai through Goose" },
+  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "gpt-5.4-mini", description: "Free OpenAI model on Duck.ai through Goose" },
+  { id: "goose-mistral-small", name: "Mistral Small 4", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "mistral-small-2603", description: "Free Mistral model on Duck.ai through Goose" },
+  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "tinfoil/gemma4-31b", description: "Free Google model on Duck.ai through Goose" },
+  { id: "goose-gpt-oss-120b", name: "GPT OSS 120B", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "tinfoil/gpt-oss-120b", description: "Free open model on Duck.ai through Goose" }
 ];
 const AI_DEFAULT_MODEL = "deepseek-v4-flash";
 const aiFalcon = { token: "", tokenTime: 0, pending: null };
@@ -544,6 +648,40 @@ async function aiHandleFalcon(response, model, messages) {
   aiSendNdjson(response, { type: "done", model: model.name });
   if (!response.writableEnded) response.end();
 }
+async function aiHandleGoose(response, model, messages) {
+  const controller = new AbortController();
+  let clientClosed = false;
+  const timer = setTimeout(() => { try { controller.abort(); } catch {} }, 180000);
+  if (timer.unref) timer.unref();
+  response.on("close", () => { if (!response.writableEnded) { clientClosed = true; try { controller.abort(); } catch {} } });
+  aiStartStream(response);
+  const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
+  const chatMessages = messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role === "assistant" ? "assistant" : "user", content: message.content }));
+  if (system && chatMessages.length && chatMessages[0].role === "user") chatMessages[0].content = `System instructions: ${system}\n\n${chatMessages[0].content}`;
+  let streamError = null;
+  try {
+    await duckChat({
+      model: model.upstream,
+      messages: chatMessages,
+      signal: controller.signal,
+      maxRetries: 2,
+      logger: { log() {}, warn: (message) => console.warn("[ai] goose:", message) },
+      onDelta: (text) => { if (!clientClosed && text) aiSendNdjson(response, { type: "delta", text }); }
+    });
+  } catch (error) {
+    if (!clientClosed) {
+      console.error("[ai] goose error:", error && error.message);
+      streamError = error && (error.status === 418 || error.status === 429)
+        ? "Goose (Duck.ai) is busy right now. Wait a minute and try again."
+        : `Goose could not finish: ${(error && error.message) || "request failed"}`;
+    }
+  }
+  clearTimeout(timer);
+  if (clientClosed) return;
+  if (streamError) aiSendNdjson(response, { type: "error", message: String(streamError).slice(0, 240) });
+  aiSendNdjson(response, { type: "done", model: model.name });
+  if (!response.writableEnded) response.end();
+}
 app.get("/api/ai/models", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.json({
@@ -566,6 +704,7 @@ app.post("/api/ai/chat", async (request, response) => {
   const model = AI_MODELS.find((item) => item.id === requested);
   if (!model) return response.status(400).json({ error: "Unknown model." });
   if (model.provider === "falcon") await aiHandleFalcon(response, model, messages);
+  else if (model.provider === "goose") await aiHandleGoose(response, model, messages);
   else await aiHandleObscurify(response, model, messages);
 });
 const kyroProxy = kyroCatalog ? createKyroProxy(kyroCatalog.internal) : null;
@@ -613,6 +752,22 @@ app.get("/api/catalog/:id", async (request, response) => {
 app.get(["/invisiproxy", "/invisiproxy/", "/invisiproxy/s"], (_request, response) => {
   response.setHeader("Service-Worker-Allowed", "/invisiproxy/");
   response.sendFile(path.join(__dirname, "public", "invisiproxy", "s.html"));
+});
+const handleBlox = createBloxHandler({
+  hostDir: path.join(__dirname, "webblox"),
+  engineDir: path.join(__dirname, "vendor", "webblox", "engine"),
+  epoxyFile: path.join(dirOf("@mercuryworkshop/epoxy-transport"), "index.mjs")
+});
+app.use((request, response, next) => {
+  if (request.path === "/blox" || request.path.startsWith("/blox/")) { handleBlox(request, response); return; }
+  if ((request.method === "GET" || request.method === "HEAD") && isGmshelfGamePath(request.path)) {
+    proxyGmshelfGame(request, response).catch((error) => {
+      console.error("Polestar gmshelf fetch failed:", error && error.message);
+      if (!response.headersSent) response.status(502).end();
+    });
+    return;
+  }
+  next();
 });
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: 0 }));
 

@@ -39,12 +39,16 @@ button:active, .icon-button:active, .tab-item:active, .app-tile:active, .theme-c
 .tab-item .close-tab { transition: transform .3s var(--jelly), background .18s ease, color .18s ease, opacity .18s ease; }
 .tab-item .close-tab:hover { transform: scale(1.16) rotate(8deg); }
 .tab-item .close-tab:active { transform: scale(.84) rotate(-8deg); }
-.tab-list .tab-item.tab-leaving { animation: tab-jelly-out 210ms cubic-bezier(.34, 1.2, .6, 1) both; }
-@keyframes tab-jelly-out {
-  0% { opacity: 1; transform: translateX(0) scale(1); }
-  45% { opacity: .8; transform: translateX(-6px) scale(1.04, .92); }
-  100% { opacity: 0; transform: translateX(-22px) scale(.8, .96); }
+.tab-list .tab-item.tab-leaving {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: tab-jelly-out 150ms cubic-bezier(.3, .7, .4, 1) both;
 }
+@keyframes tab-jelly-out {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(-14px, 0, 0) scale(.94); }
+}
+.tab-item { transition: background .18s ease, color .18s ease, opacity .16s ease, transform .22s var(--jelly-soft); }
 
 /* Dialogs, panels and menus pop with a soft overshoot. */
 dialog[open] { animation: jelly-pop .44s cubic-bezier(.22, 1.35, .36, 1) both; }
@@ -64,7 +68,7 @@ dialog[open]::backdrop { animation: jelly-fade .28s ease both; }
   100% { opacity: 1; transform: none; }
 }
 
-.more-menu:not([hidden]), .tab-context-menu, .search-suggestions.visible, #engine-menu:not([hidden]),
+.more-menu:not([hidden]), .tab-context-menu, #engine-menu:not([hidden]),
 .toolbar-engine-menu:not([hidden]), .settings-engine-menu:not([hidden]), .cloud-filter-menu:not([hidden]),
 .cloud-provider-menu:not([hidden]) {
   transform-origin: top left;
@@ -93,23 +97,20 @@ dialog[open]::backdrop { animation: jelly-fade .28s ease both; }
   to { opacity: 1; transform: none; }
 }
 
-.theme-card:hover { transform: translateY(-3px) scale(1.03); }
-.theme-card:active { transform: translateY(0) scale(.94); }
-.theme-card:has(input:checked) { transform: translateY(-2px) scale(1.02); }
-.theme-card:hover > span { transform: scale(1.05); }
-.theme-card input:checked + span { animation: swatch-pop .46s var(--jelly) both; }
-@keyframes swatch-pop {
-  0% { transform: scale(.88); }
-  55% { transform: scale(1.07) rotate(-1.5deg); }
-  100% { transform: scale(1); }
-}
+/* Theme selection: quiet and subtle, no bounce or loud highlight. */
+.theme-card:hover { transform: translateY(-1px); }
+.theme-card:active { transform: scale(.985); }
+.theme-card:has(input:checked) { transform: none; }
+.theme-card:hover > span { transform: none; }
+.theme-card input:checked + span { animation: none; }
 
-.toggle-row { border-radius: 18px; }
-.toggle-row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
-.toggle-row b { transition: background .22s ease, box-shadow .22s ease, transform .4s var(--jelly); }
-.toggle-row:hover b { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
-.toggle-row:active b { transform: scale(.9); }
-.toggle-row input:checked + b { animation: knob-pop .44s var(--jelly) both; }
+/* Toggles: no box or outline behind the rows and switches. */
+.toggle-row { border-radius: 0; }
+.toggle-row:hover { background: transparent; }
+.toggle-row b { transition: background .22s ease, box-shadow .22s ease, transform .34s var(--jelly); }
+.toggle-row:hover b { box-shadow: none; }
+.toggle-row:active b { transform: scale(.94); }
+.toggle-row input:checked + b { animation: knob-pop .4s var(--jelly) both; }
 @keyframes knob-pop {
   0% { transform: scale(.86); }
   55% { transform: scale(1.07); }
@@ -127,11 +128,14 @@ dialog[open]::backdrop { animation: jelly-fade .28s ease both; }
 .settings-card select, .settings-card input[type="url"], .settings-card input[type="text"] { transition: border-color .2s ease, background .2s ease, transform .3s var(--jelly), box-shadow .2s ease; }
 .settings-card select:focus, .settings-card input:focus { transform: translateY(-1px) scale(1.008); }
 
-/* Search, cloud cards and sidebar. */
-.start-search { transition: transform .38s var(--jelly), border-color .2s ease, box-shadow .26s ease, background .2s ease; }
-.start-search:focus-within { transform: translateY(-2px) scale(1.012); }
+/* Search: one jelly transform on the whole anchor, so the bar, suggestions and outline scale together. */
+.search-anchor, .toolbar-search-anchor { transition: transform .42s var(--jelly); transform-origin: center top; will-change: transform; }
+.search-anchor:focus-within, .search-anchor.suggestions-open { transform: translateY(-2px) scale(1.012); }
+.toolbar-search-anchor:focus-within, .toolbar-search-anchor.suggestions-open { transform: translateY(1px) scale(1.012); }
+.search-anchor .search-suggestions.visible, .toolbar-search-anchor .page-suggestions.visible { animation: suggestions-fade .18s ease both; }
+@keyframes suggestions-fade { from { opacity: 0; } to { opacity: 1; } }
 .search-suggestions button { transition: transform .24s var(--jelly), background .16s ease; }
-.search-suggestions button:hover, .search-suggestions button[aria-selected="true"] { transform: translateX(3px); }
+.search-suggestions button:hover, .search-suggestions button[aria-selected="true"], .search-suggestions button.suggestion-selected { transform: translateX(3px); }
 
 .cloud-play:hover { transform: translateY(-4px) scale(1.025); box-shadow: 0 12px 26px #0004; }
 .cloud-play:active { transform: translateY(0) scale(.95); }

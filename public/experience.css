@@ -75,3 +75,175 @@
 }
 .internal-panel[data-view="settings"] .settings-pane.active::-webkit-scrollbar { width: 7px; }
 .internal-panel[data-view="settings"] .settings-pane.active::-webkit-scrollbar-thumb { background: #8886; border-radius: 8px; }
+
+/* White progress line on the top (page) search bar while a page loads. */
+.page-url { position: relative; }
+.page-load-line {
+  position: absolute; left: 9px; right: 9px; bottom: 0; height: 2px;
+  border-radius: 99px; background: #fff;
+  transform-origin: left center; transform: scaleX(0); opacity: 0;
+  pointer-events: none;
+}
+body[data-theme=light] .page-load-line { background: #17171c; }
+.page-address.is-loading .page-load-line {
+  opacity: 1;
+  animation: page-load-trickle 7s cubic-bezier(.15, .6, .25, 1) forwards;
+}
+.page-address.is-loaded .page-load-line {
+  opacity: 1;
+  animation: page-load-finish .58s ease forwards;
+}
+@keyframes page-load-trickle {
+  0% { opacity: 1; transform: scaleX(.02); }
+  50% { transform: scaleX(.6); }
+  100% { opacity: 1; transform: scaleX(.86); }
+}
+@keyframes page-load-finish {
+  0% { opacity: 1; transform: scaleX(.86); }
+  55% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+
+/* Music icon on a tab: shows only while music or video plays in it; click to mute. */
+.tab-item .tab-audio {
+  position: absolute; top: 50%; right: 31px; z-index: 1;
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: .82;
+  transform: translateY(-50%);
+  transition: background .16s ease, opacity .16s ease, transform .22s var(--jelly, ease);
+}
+.tab-item .tab-audio[hidden] { display: none; }
+.tab-item .tab-audio svg { width: 13px; height: 13px; stroke-width: 1.9; }
+.tab-item .tab-audio:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); transform: translateY(-50%) scale(1.12); }
+.tab-item .tab-audio:active { transform: translateY(-50%) scale(.9); }
+.tab-item .tab-audio.muted { opacity: .55; }
+.sidebar:not(.collapsed) .tab-item:has(.tab-audio:not([hidden])) { padding-right: 56px; }
+.sidebar.collapsed .tab-audio { display: none; }
+
+/* Right-click tab menu, matched to the Polestar chrome. */
+.tab-context-menu {
+  position: fixed; z-index: 50; display: grid; gap: 1px;
+  min-width: 224px; max-width: 290px; padding: 6px;
+  border: 1px solid var(--chrome-edge); border-radius: 15px;
+  background: var(--chrome-panel); color: var(--ink);
+  box-shadow: 0 22px 55px #0009, 0 2px 8px #0005;
+  backdrop-filter: blur(24px) saturate(1.15);
+}
+.context-menu-head {
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 8px 9px; margin-bottom: 3px;
+  border-bottom: 1px solid var(--chrome-edge);
+}
+.context-menu-favicon {
+  display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px;
+  border-radius: 7px; overflow: hidden; background: var(--chrome-tile);
+}
+.context-menu-favicon img { width: 16px; height: 16px; object-fit: contain; }
+.context-menu-favicon svg { width: 15px; height: 15px; }
+.context-menu-meta { display: grid; gap: 2px; min-width: 0; }
+.context-menu-meta strong { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-menu-meta small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-context-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 9px; border-radius: 9px; background: transparent;
+  color: var(--ink); text-align: left; font-size: 12.5px;
+}
+.tab-context-menu button:hover,
+.tab-context-menu button:focus-visible { background: var(--chrome-tile); outline: none; }
+.tab-context-menu button:disabled { opacity: .4; cursor: default; }
+.tab-context-menu button:disabled:hover,
+.tab-context-menu button:disabled:focus-visible { background: transparent; }
+.context-menu-icon { display: grid; place-items: center; width: 16px; height: 16px; color: var(--muted); }
+.context-menu-icon svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.tab-context-menu button:hover .context-menu-icon,
+.tab-context-menu button:focus-visible .context-menu-icon { color: var(--ink); }
+.context-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-menu-divider { height: 1px; margin: 4px 6px; background: var(--chrome-edge); }
+.tab-context-menu button.danger { color: #e97070; }
+.tab-context-menu button.danger:hover,
+.tab-context-menu button.danger:focus-visible { background: #e970701f; }
+.tab-context-menu button.danger .context-menu-icon { color: inherit; }
+body[data-theme=light] .tab-context-menu { background: var(--chrome-panel); color: var(--ink); border-color: var(--chrome-edge); box-shadow: 0 20px 45px #0002, 0 2px 8px #0001; }
+body[data-theme=light] .tab-context-menu button.danger { color: #c0392b; }
+
+/* Tab cloaking presets. */
+.cloak-setting { margin: 0 0 6px; }
+.cloak-setting .setting-title { margin: 0 0 4px; }
+.cloak-setting .setting-help { margin: 0 0 12px; }
+.cloak-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 8px; margin: 0 0 14px; }
+.cloak-preset {
+  display: flex; align-items: center; gap: 9px; min-width: 0;
+  padding: 9px 11px; border: 1px solid var(--chrome-edge); border-radius: 12px;
+  background: var(--chrome-tile); color: var(--ink); font-size: 12.5px; text-align: left;
+  transition: background .18s ease, border-color .18s ease, transform .28s var(--jelly, ease);
+}
+.cloak-preset:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.cloak-preset:active { transform: scale(.96); }
+.cloak-preset[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--ink) 52%, transparent);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.cloak-preset-icon { display: grid; place-items: center; width: 20px; height: 20px; flex: 0 0 20px; border-radius: 5px; overflow: hidden; }
+.cloak-preset-icon img { display: block; width: 20px; height: 20px; object-fit: contain; }
+.cloak-preset-icon svg { width: 17px; height: 17px; }
+.cloak-preset-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Settings cleanup: quieter theme cards, cleaner toggle rows. */
+.settings-card .theme-card { padding: 6px; border: 1px solid transparent; border-radius: 12px; }
+.settings-card .theme-card:has(input:checked) {
+  border-color: var(--chrome-edge);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.settings-card .theme-card > span { border-width: 1.5px; }
+.settings-card .theme-card input:checked + span { border-color: color-mix(in srgb, var(--ink) 48%, transparent); }
+body[data-theme=light] .settings-card .theme-card:has(input:checked) {
+  border-color: var(--chrome-edge); background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+#settings-form .toggle-row {
+  padding: 12px 0; border-radius: 0; border-bottom: 0;
+  background: transparent;
+}
+#settings-form .toggle-row:hover, #settings-form .toggle-row:focus-within { background: transparent; }
+#settings-form .toggle-row b { box-shadow: none; }
+
+/* Proxy engine picker logos. */
+.settings-engine-trigger .proxy-mark,
+.settings-engine-option .proxy-mark { width: 21px; height: 21px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-address .page-load-line { animation: none !important; opacity: 0; }
+  .search-anchor, .toolbar-search-anchor, .tab-item .tab-audio, .cloak-preset { transition: none; }
+}
+body.reduce-motion .page-address .page-load-line { animation: none !important; opacity: 0; }
+body.reduce-motion :is(.search-anchor, .toolbar-search-anchor, .tab-item .tab-audio, .cloak-preset) { transition: none; }
+
+/* Roblox tab: the webblox client fills the panel under a slim Polestar bar. */
+.internal-panel[data-view="roblox"] { padding: 0; overflow: hidden; }
+.roblox-page { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.roblox-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex: 0 0 auto;
+  padding: 11px 16px; border-bottom: 1px solid var(--chrome-edge);
+  background: var(--chrome-panel); backdrop-filter: blur(24px);
+}
+.roblox-heading { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.roblox-mark { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--accent-soft); color: var(--ink); }
+.roblox-mark svg { width: 18px; height: 18px; }
+.roblox-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.roblox-copy strong { font-size: 13px; font-weight: 600; }
+.roblox-copy span { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.roblox-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.roblox-actions button {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px;
+  border: 1px solid var(--chrome-edge); border-radius: 10px; background: var(--chrome-tile);
+  color: var(--ink); font-size: 12px; font-weight: 500; cursor: pointer;
+  transition: background .18s, transform .18s;
+}
+.roblox-actions button:hover { background: color-mix(in srgb, var(--ink) 10%, var(--chrome-tile)); transform: translateY(-1px); }
+.roblox-actions button svg { width: 15px; height: 15px; }
+.roblox-actions .roblox-proxy-login { background: var(--accent-soft); border-color: transparent; }
+.roblox-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: #0b0b10; }
+@media (max-width: 720px) {
+  .roblox-copy span { display: none; }
+  .roblox-actions button span { display: none; }
+  .roblox-actions button { padding: 0 10px; }
+}

@@ -30,8 +30,11 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   const providerMenu = providerControl.querySelector(".cloud-provider-menu");
   const PROVIDERS = [
     { value: "ottaplay", name: "Ottaplay", logo: "/ottaplay-logo.png" },
-    { value: "astra", name: "Astra", logo: "/astra-logo.png" }
+    { value: "astra", name: "Astra", logo: "/astra-logo.png" },
+    { value: "wasmrip", name: "wasm.rip", logo: "/wasmrip-logo.svg" },
+    { value: "gmshelf", name: "gmshelf", logo: "/gmshelf-logo.svg" }
   ];
+  const CATALOG_ENDPOINTS = { ottaplay: "/api/ottaplay/games", wasmrip: "/api/catalogs/wasmrip", gmshelf: "/api/catalogs/gmshelf" };
   for (const entry of PROVIDERS) {
     const button = document.createElement("button");
     button.type = "button";
@@ -132,9 +135,27 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
         continue;
       }
       activeCovers++;
-      const task = (url.startsWith("/api/kyro/cover/") ? fetch(url, { signal: AbortSignal.timeout(15000) }) : request(url)).then(response => {
+      const COVER_CACHE = "polestar-covers-v1";
+      const readCachedCover = async () => {
+        if (!("caches" in window)) return null;
+        try { const cache = await caches.open(COVER_CACHE); const hit = await cache.match(url); return hit ? await hit.blob() : null; } catch { return null; }
+      };
+      const saveCachedCover = async (blob) => {
+        if (!("caches" in window)) return;
+        try {
+          const cache = await caches.open(COVER_CACHE);
+          await cache.put(url, new Response(blob, { headers: { "Content-Type": blob.type || "image/jpeg" } }));
+          const keys = await cache.keys();
+          if (keys.length > 450) for (const key of keys.slice(0, keys.length - 400)) await cache.delete(key);
+        } catch {}
+      };
+      const task = readCachedCover().then(async cached => {
+        if (cached) return cached;
+        const response = url.startsWith("/api/kyro/cover/") || url.startsWith("/") ? await fetch(url, { signal: AbortSignal.timeout(15000) }) : await request(url);
         if (!response.ok) throw new Error("Cover unavailable");
-        return response.blob();
+        const blob = await response.blob();
+        void saveCachedCover(blob);
+        return blob;
       }).then(blob => {
         const objectUrl = URL.createObjectURL(blob);
         imageUrls.set(url, objectUrl);
@@ -239,16 +260,16 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
     loading = (async () => {
       try {
         providerTrigger.disabled = true;
-        const response = provider === "ottaplay"
-          ? await fetch("/api/ottaplay/games", { signal: AbortSignal.timeout(90000) })
+        const response = CATALOG_ENDPOINTS[provider]
+          ? await fetch(CATALOG_ENDPOINTS[provider], { signal: AbortSignal.timeout(90000) })
           : await request("https://astra-education.top/api/cg/games");
         if (!response.ok) throw new Error("The game provider is unavailable.");
         const data = await response.json();
         if (!Array.isArray(data.games) || (provider === "astra" && !data.ok)) throw new Error("The game provider returned an invalid catalog.");
         const seen = new Set();
-        if (provider === "ottaplay") {
+        if (CATALOG_ENDPOINTS[provider]) {
           games = data.games.filter(game => game.id && typeof game.name === "string")
-            .map(game => ({ ...game, provider: "ottaplay" }));
+            .map(game => ({ ...game, provider }));
           loaded = true;
           render();
           return;
