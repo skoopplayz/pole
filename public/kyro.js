@@ -184,6 +184,29 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   function hostElement() {
     try { return typeof getHost === "function" ? getHost() : null; } catch { return null; }
   }
+  // The loader is a fixed overlay, so it measures the internal panel to stay
+  // centered over the page area while the sidebar is open, closed or resized.
+  let leftObserver = null;
+  let observedPanel = null;
+  function pagePanel() {
+    const host = hostElement();
+    return (host && (host.closest(".internal-panel") || host.parentElement)) || host;
+  }
+  function syncPanelBox() {
+    const panel = pagePanel();
+    const rect = panel ? panel.getBoundingClientRect() : null;
+    loader.style.setProperty("--kyro-left", `${Math.max(0, Math.round(rect ? rect.left : 0))}px`);
+    loader.style.setProperty("--kyro-top", `${Math.max(0, Math.round(rect ? rect.top : 0))}px`);
+  }
+  function observePanel() {
+    const panel = pagePanel();
+    if (!panel || panel === observedPanel || typeof ResizeObserver !== "function") return;
+    try { leftObserver?.disconnect(); } catch {}
+    observedPanel = panel;
+    leftObserver = new ResizeObserver(syncPanelBox);
+    leftObserver.observe(panel);
+  }
+  window.addEventListener("resize", syncPanelBox);
   function syncMount() {
     const host = hostElement();
     if (host) {
@@ -192,6 +215,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     } else if (!loader.isConnected) {
       document.body.append(loader);
     }
+    observePanel();
+    syncPanelBox();
   }
 
   let loading = null;

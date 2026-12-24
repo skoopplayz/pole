@@ -229,20 +229,27 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .session button.secondary:hover { background: var(--raised); }
 .session button:disabled { opacity: 0.55; cursor: default; transform: none; }
 
-/* Launcher: game search and the auto-loaded For You catalog. */
+/* Launcher: game search and the auto-loaded For You catalog, in the Polestar style. */
 #loading-overlay[hidden], body:has(.launcher) #canvas { display: none; }
 body:has(.launcher) {
   overflow: auto;
   background: var(--launch-bg);
   background-attachment: fixed;
+  scrollbar-width: thin;
 }
-.launcher { width: min(92vw, 900px); margin: 0 auto; padding: clamp(28px, 6vh, 56px) 0 52px; }
-.launcher-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 18px; }
-.launcher-brand { display: flex; align-items: center; gap: 10px; }
-.launcher-brand img { width: 26px; height: 26px; border-radius: 7px; display: block; }
-.launcher-brand span { color: var(--ink); font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.launcher { width: 100%; padding: 22px clamp(16px, 2.4vw, 34px) 48px; }
+.launcher-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 20px; }
+.launcher-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.launcher-mark {
+  display: grid; place-items: center; width: 40px; height: 40px; flex: none;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--tile);
+}
+.launcher-mark img { display: block; width: 24px; height: 24px; border-radius: 6px; }
+.launcher-brand-text { display: grid; gap: 2px; min-width: 0; }
+.launcher-brand-text strong { color: var(--ink); font-size: 20px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
+.launcher-brand-text small { color: var(--muted); font-size: 12px; }
 .launcher-signin {
-  height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid transparent;
+  height: 36px; padding: 0 18px; flex: none; border: 1px solid transparent; border-radius: 999px;
   background: var(--ink); color: var(--bg, #0b0b10); font-size: 12.5px; font-weight: 600; cursor: pointer;
   transition: opacity .18s, transform .18s;
 }
@@ -251,32 +258,33 @@ body:has(.launcher) {
 .launcher-signin.is-signed-in:hover { opacity: 1; transform: none; }
 .launcher form {
   position: relative; display: flex; align-items: center; gap: 8px;
-  height: 52px; padding: 0 8px 0 44px;
-  border: 1px solid var(--edge); border-radius: 16px; background: var(--field-bg);
-  box-shadow: 0 14px 36px var(--shadow); backdrop-filter: blur(22px);
-  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+  height: 46px; padding: 0 6px 0 42px;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--field-bg);
+  backdrop-filter: blur(22px);
+  transition: border-color .18s ease, background .18s ease;
 }
-.launcher form:focus-within { border-color: var(--edge-strong); background: var(--field-focus); box-shadow: 0 16px 40px var(--shadow); }
-.launcher-search-icon { position: absolute; left: 16px; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.launcher form:focus-within { border-color: var(--edge-strong); background: var(--field-focus); }
+.launcher-search-icon { position: absolute; left: 15px; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
 .launcher-search-icon svg { width: 17px; height: 17px; }
 .launcher input {
   flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0;
-  background: transparent; color: var(--ink); font: inherit; font-size: 14px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 13px;
 }
 .launcher input::placeholder { color: var(--muted); }
 .launcher input::-webkit-search-cancel-button { display: none; }
 .launcher form button {
-  height: 36px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--btn-bg); color: var(--btn-ink);
+  height: 34px; padding: 0 16px; flex: none; border: 0; border-radius: 10px;
+  background: var(--btn-bg); color: var(--btn-ink);
   font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
   transition: transform .28s var(--jelly), background .18s ease;
 }
 .launcher form button:hover { background: var(--btn-hover-bg); transform: translateY(-1px); }
 .launcher form button:active { transform: scale(.95); }
-.launcher-status { min-height: 1.3em; margin: 14px 2px 6px; color: var(--muted); font-size: 12.5px; }
+.launcher-status { min-height: 1.3em; margin: 14px 2px 0; color: var(--muted); font-size: 12.5px; }
 .launcher-status:empty { min-height: 0; margin: 0; }
-.launcher-section-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 2px 12px; }
-.launcher-section-title { margin: 0; color: var(--ink); font-size: 16px; font-weight: 600; letter-spacing: -.015em; }
-.launcher-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; list-style: none; }
+.launcher-section-head { display: flex; align-items: center; justify-content: space-between; margin: 22px 2px 14px; }
+.launcher-section-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.launcher-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; list-style: none; }
 .launcher-games:empty { display: none; }
 .launcher-games button {
   display: flex; flex-direction: column; gap: 9px; width: 100%; padding: 8px 8px 10px;
@@ -285,7 +293,7 @@ body:has(.launcher) {
   transition: transform .3s var(--jelly), background .18s ease, border-color .18s ease;
 }
 .launcher-games button:hover, .launcher-games button:focus-visible {
-  background: var(--panel); border-color: var(--edge); transform: translateY(-2px); outline: none;
+  background: var(--panel); border-color: var(--edge); transform: translateY(-3px); outline: none;
 }
 .launcher-games button:active { transform: translateY(0) scale(.97); }
 .launcher-cover {
@@ -301,9 +309,10 @@ body:has(.launcher) {
 .launcher-games .meta { overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 640px) {
-  .launcher { padding-top: 24px; }
-  .launcher form { height: 48px; padding-left: 40px; border-radius: 14px; }
-  .launcher-games { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+  .launcher { padding: 18px 14px 36px; }
+  .launcher-brand-text small { display: none; }
+  .launcher form { height: 44px; padding-left: 40px; }
+  .launcher-games { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
   .launcher-games button { padding: 6px 6px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1004,7 +1004,10 @@ function showLauncher() {
   launcher.className = "launcher";
   launcher.innerHTML = `
     <header class="launcher-head">
-      <div class="launcher-brand"><img src="/roblox-logo.png" alt=""><span>Roblox</span></div>
+      <div class="launcher-brand">
+        <span class="launcher-mark"><img src="/roblox-logo.png" alt=""></span>
+        <span class="launcher-brand-text"><strong>Roblox</strong><small>Play games inside Polestar</small></span>
+      </div>
       <button type="button" class="launcher-signin">Sign in</button>
     </header>
     <form role="search">
