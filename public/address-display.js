@@ -8,7 +8,7 @@ export function addressLabel(tab) {
     const query = url.searchParams.get("q");
     if (query && (
       (/^google\.[a-z.]+$/.test(host) && url.pathname === "/search") ||
-      host === "duckduckgo.com" || host === "search.brave.com" ||
+      host === "duckduckgo.com" || host === "search.brave.com" || host === "qwant.com" ||
       (host === "bing.com" && url.pathname === "/search") ||
       (host === "ecosia.org" && url.pathname === "/search")
     )) return query;

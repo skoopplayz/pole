@@ -206,7 +206,7 @@ body[data-theme=light] .settings-card .theme-card:has(input:checked) {
   background: transparent;
 }
 #settings-form .toggle-row:hover, #settings-form .toggle-row:focus-within { background: transparent; }
-#settings-form .toggle-row b { box-shadow: none; }
+#settings-form .toggle-row b { box-shadow: none; flex: none; }
 
 /* Proxy engine picker logos. */
 .settings-engine-trigger .proxy-mark,

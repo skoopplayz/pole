@@ -114,6 +114,10 @@ function isQwantUrl(url) { try { return /(^|\.)qwant\.com$/i.test(new URL(url).h
 function isQwantHost(url) {
   try { return /^https?:\/\//i.test(url) && /(^|\.)qwant\.com$/i.test(new URL(url).hostname); } catch { return false; }
 }
+function isBingUrl(url) { try { return /(^|\.)bing\.com$/i.test(new URL(url).hostname); } catch { return false; } }
+function isBingHost(url) {
+  try { return /^https?:\/\//i.test(url) && /(^|\.)bing\.com$/i.test(new URL(url).hostname); } catch { return false; }
+}
 function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
@@ -376,8 +380,8 @@ async function startEngine() {
     if (settings.proxyEngine === "powermouse") {
       try { await ensurePowerMouse(settings.wispUrl, settings.transport); }
       catch (error) { console.error("PowerMouse failed to start", error); toast(error.message || "PowerMouse could not start."); showConnectionError(error); }
-    } else if (settings.searchEngine === "qwant" || isQwantHost(activeTab()?.url || "")) {
-      // Qwant uses PowerMouse for searches, even when another engine is set.
+    } else if (settings.searchEngine === "qwant" || settings.searchEngine === "bing" || isQwantHost(activeTab()?.url || "") || isBingHost(activeTab()?.url || "")) {
+      // Qwant and Bing use PowerMouse for searches, even when another engine is set.
       void ensurePowerMouse(settings.wispUrl, settings.transport).catch((error) => console.error("PowerMouse failed to start", error));
     }
     void initializeSapphire().catch(error => console.error("Sapphire initialization failed", error));
@@ -1080,11 +1084,11 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
-  // Instagram, Qwant and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
+  // Instagram, Qwant, Bing and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
   // Only undo a forced engine when the tab moves to a URL that does not need it.
   const bypass = tab.forceBypass === url;
   if (bypass) tab.forceBypass = null;
-  const forcePowerMouse = !bypass && (isInstagramUrl(url) || isQwantUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
+  const forcePowerMouse = !bypass && (isInstagramUrl(url) || isQwantUrl(url) || isBingUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
   const forceUltraviolet = !bypass && !forcePowerMouse && settings.searchEngine === "brave" && isBraveSearchUrl(url);
   const forced = forcePowerMouse ? "powermouse" : forceUltraviolet ? "ultraviolet" : null;
   if (tab.forcedEngine !== forced) {
