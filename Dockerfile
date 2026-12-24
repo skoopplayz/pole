@@ -3,7 +3,14 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY --chown=node:node server.js kyro-catalog.js kyro-proxy.js ./
+COPY --chown=node:node *.js ./
+COPY --chown=node:node lib ./lib
+COPY --chown=node:node webblox ./webblox
+COPY --chown=node:node scripts ./scripts
+# Roblox engine files (WebClient.wasm and its content) come from Roblox's CDN. The
+# download is gitignored, so fetch it at build time. A failed download does not stop
+# the image; the server then falls back to the CDN.
+RUN node scripts/fetch-webblox.mjs || echo "webblox engine download failed; Roblox will load from the CDN"
 COPY --chown=node:node public ./public
 USER node
 EXPOSE 8080
