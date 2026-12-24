@@ -137,7 +137,7 @@ export function initContextPanel({ actions, onRender }) {
         "divider"
       );
     }
-    items.push({ icon: "search", label: "Search the web", action: () => actions.openSearch() });
+    items.push({ icon: "sparkles", label: "Ask AI", action: () => actions.askAi(selection || "") });
     return items;
   }
 
@@ -166,6 +166,7 @@ export function initContextPanel({ actions, onRender }) {
     try { doc = iframe.contentDocument; } catch { return; }
     if (!doc?.documentElement || attachedDocs.has(doc)) return;
     attachedDocs.add(doc);
+    doc.addEventListener("pointerdown", () => { if (panel) close(); }, true);
     doc.addEventListener("contextmenu", (event) => {
       if (event.defaultPrevented) return;
       const target = event.target;
@@ -205,7 +206,10 @@ export function initContextPanel({ actions, onRender }) {
   window.setInterval(syncFrameDocuments, 1500);
   syncFrameDocuments();
 
-  // The panel stays open until the user picks an item or presses Escape.
+  // Close the panel on any click outside it, on an item pick, or on Escape.
+  document.addEventListener("pointerdown", (event) => {
+    if (panel && !panel.contains(event.target)) close();
+  }, true);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
   return { close };
 }

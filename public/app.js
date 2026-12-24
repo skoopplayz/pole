@@ -2733,14 +2733,11 @@ async function contextScreenshotAi() {
   openInternal("ai");
   void ai.ask("Look at this screenshot. Describe what it shows, read any text in it, and answer any question you can see.", [image]);
 }
-function contextSearchWeb() {
-  const tab = activeTab();
-  if (tab?.isNewTab && !tab.blank) {
-    elements.startSearch?.focus?.();
-    return;
-  }
-  createTab();
-  window.setTimeout(() => document.querySelector("#start-search-input")?.focus?.(), 60);
+function contextAskAi(query) {
+  const question = String(query || "").trim();
+  openInternal("ai");
+  if (question) void ai.ask(question);
+  else window.setTimeout(() => document.querySelector(".ai-composer textarea")?.focus?.(), 80);
 }
 initContextPanel({
   actions: {
@@ -2763,7 +2760,7 @@ initContextPanel({
     newChat: () => { ai.newChat?.(); },
     exitCloud: () => kyro.stop(),
     cloudLive: () => Boolean(kyro.isLive?.()),
-    openSearch: contextSearchWeb,
+    askAi: contextAskAi,
     searchUrl: (query) => `${SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.duckduckgo}${encodeURIComponent(query)}`,
     tabForSource: (source) => tabs.find((tab) => tab.frame?.element?.contentWindow === source) || null
   }

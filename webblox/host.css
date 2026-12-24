@@ -257,11 +257,12 @@ body:has(.launcher) {
   background-attachment: fixed;
   scrollbar-width: thin;
 }
-.launcher { width: 100%; padding: 22px clamp(16px, 2.4vw, 34px) 48px; }
+.launcher { --launcher-pad: clamp(16px, 2.4vw, 34px); width: 100%; padding: 22px var(--launcher-pad) 48px; }
 .launcher-banner {
-  display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 14px;
-  border: 1px solid var(--edge); border-radius: 16px; background: var(--panel); color: var(--ink);
-  box-shadow: 0 12px 32px var(--shadow);
+  display: flex; align-items: center; gap: 12px;
+  margin: -22px calc(var(--launcher-pad) * -1) 16px; padding: 12px var(--launcher-pad);
+  border: 0; border-bottom: 1px solid var(--edge); border-radius: 0;
+  background: var(--panel); color: var(--ink); box-shadow: none;
   animation: jelly-pop .44s cubic-bezier(.22, 1.35, .36, 1) both;
 }
 .launcher-banner[hidden] { display: none; }
@@ -360,8 +361,8 @@ body:has(.launcher) {
   to { opacity: 1; }
 }
 @media (max-width: 640px) {
-  .launcher { padding: 18px 14px 36px; }
-  .launcher-banner { gap: 10px; padding: 10px 12px; }
+  .launcher { --launcher-pad: 14px; padding: 18px var(--launcher-pad) 36px; }
+  .launcher-banner { margin-top: -18px; gap: 10px; padding: 10px var(--launcher-pad); }
   .launcher-banner-text small { display: none; }
   .launcher-mark { width: 36px; height: 36px; }
   .launcher form { height: 44px; padding-left: 40px; }
