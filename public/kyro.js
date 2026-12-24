@@ -342,39 +342,10 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost }) {
   const loader = document.createElement("div");
   loader.className = "kyro-loader";
   loader.hidden = true;
-  loader.innerHTML = `<div class="kyro-loader-card" role="region" aria-label="Ottaplay game loader">
-      <div class="kyro-loader-hero" aria-hidden="true">
-        <span class="kyro-loader-streaks"><i></i><i></i><i></i></span>
-        <span class="kyro-loader-mark">
-          <span class="kyro-loader-orbit kyro-loader-orbit-a"></span>
-          <span class="kyro-loader-orbit kyro-loader-orbit-b"></span>
-          <svg class="kyro-loader-ring" viewBox="0 0 128 128">
-            <circle class="kyro-loader-ring-track" cx="64" cy="64" r="54"></circle>
-            <circle class="kyro-loader-ring-fill" cx="64" cy="64" r="54"></circle>
-          </svg>
-          <span class="kyro-loader-logo"><img src="/ottaplay-logo.png" alt="Ottaplay" /></span>
-        </span>
-      </div>
-      <div class="kyro-loader-head">
-        <p class="kyro-loader-eyebrow">Ottaplay Cloud</p>
-        <span class="kyro-loader-spin" aria-hidden="true"></span>
-      </div>
-      <h2 class="kyro-loader-title">Starting your game</h2>
-      <p class="kyro-loader-game"></p>
-      <div class="kyro-loader-progress-row">
-        <span class="kyro-loader-stage">Connecting</span>
-        <span class="kyro-loader-progress">0%</span>
-      </div>
-      <div class="kyro-loader-bar" role="progressbar" aria-label="Loading game" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="kyro-loader-fill"></span></div>
-      <p class="kyro-loader-text" aria-live="polite">Getting things ready…</p>
-      <div class="kyro-queue" hidden>
-        <span class="kyro-queue-badge" aria-hidden="true"></span>
-        <div class="kyro-queue-copy">
-          <div class="kyro-queue-pos"></div>
-          <div class="kyro-queue-eta"></div>
-        </div>
-      </div>
-      <ol class="kyro-steps" aria-label="Launch steps"></ol>
+  loader.innerHTML = `<div class="kyro-loader-page" role="status" aria-label="Loading game">
+      <img class="kyro-loader-logo" src="/polestar-logo.png" alt="Polestar" />
+      <span class="kyro-loader-spinner" aria-hidden="true"></span>
+      <p class="kyro-loader-text" aria-live="polite"></p>
       <div class="kyro-loader-actions">
         <button type="button" class="kyro-loader-cancel">Cancel</button>
         <button type="button" class="kyro-loader-retry" hidden>Try again</button>
@@ -385,35 +356,12 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost }) {
       <span class="kyro-live-title"></span>
       <button type="button" class="kyro-live-exit">Exit game</button>
     </div>`;
-  const card = loader.querySelector(".kyro-loader-card");
-  const loaderBar = loader.querySelector(".kyro-loader-bar");
-  const loaderFill = loader.querySelector(".kyro-loader-fill");
-  const progressEl = loader.querySelector(".kyro-loader-progress");
   const textEl = loader.querySelector(".kyro-loader-text");
-  const gameEl = loader.querySelector(".kyro-loader-game");
-  const stepsEl = loader.querySelector(".kyro-steps");
-  const queueBox = loader.querySelector(".kyro-queue");
-  const queuePosEl = loader.querySelector(".kyro-queue-pos");
-  const queueEtaEl = loader.querySelector(".kyro-queue-eta");
   const cancelButton = loader.querySelector(".kyro-loader-cancel");
   const retryButton = loader.querySelector(".kyro-loader-retry");
-  const ringFill = loader.querySelector(".kyro-loader-ring-fill");
-  const stageEl = loader.querySelector(".kyro-loader-stage");
-  const titleEl = loader.querySelector(".kyro-loader-title");
-  const RING_LENGTH = 2 * Math.PI * 54;
-  if (ringFill) {
-    ringFill.style.strokeDasharray = `${RING_LENGTH}`;
-    ringFill.style.strokeDashoffset = `${RING_LENGTH}`;
-  }
   const liveBar = loader.querySelector(".kyro-live-bar");
   const liveTitle = loader.querySelector(".kyro-live-title");
   const liveExit = loader.querySelector(".kyro-live-exit");
-  for (const step of STEPS) {
-    const item = document.createElement("li");
-    item.dataset.step = step.id;
-    item.textContent = step.label;
-    stepsEl.append(item);
-  }
 
   function hostElement() {
     try { return typeof getHost === "function" ? getHost() : null; } catch { return null; }
@@ -439,80 +387,20 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost }) {
   let currentGame = null;
 
   // ---------- loader ----------
-  const GENERIC_STATUS = ["Getting things ready…", "Setting things up…", "Still working on it…", "This can take a moment…", "Almost there…", "Finishing up…", "Starting your game…"];
-  function setProgress(percent) {
-    const value = Math.max(0, Math.min(100, Math.round(percent)));
-    loaderFill.style.width = `${value}%`;
-    loaderBar.setAttribute("aria-valuenow", String(value));
-    progressEl.textContent = `${value}%`;
-    if (ringFill) ringFill.style.strokeDashoffset = `${RING_LENGTH * (1 - value / 100)}`;
-  }
-  function setStep(id) {
-    const step = STEPS.find((entry) => entry.id === id);
-    if (!step) return;
-    const index = STEPS.indexOf(step);
-    for (const item of stepsEl.children) {
-      const itemIndex = STEPS.findIndex((entry) => entry.id === item.dataset.step);
-      item.classList.toggle("is-done", itemIndex >= 0 && itemIndex < index);
-      item.classList.toggle("is-active", itemIndex === index);
-      item.classList.remove("is-failed");
-      if (itemIndex === index) item.setAttribute("aria-current", "step");
-      else item.removeAttribute("aria-current");
-    }
-    if (stageEl) stageEl.textContent = step.label;
-    if (titleEl && step.title) titleEl.textContent = step.title;
-    textEl.textContent = GENERIC_STATUS[index] || GENERIC_STATUS[0];
-    setProgress(Math.min(94, Math.max(6, Math.round(((index + 1) / STEPS.length) * 94))));
-  }
+  function setProgress() {}
+  function setStep() {}
+  function queueLabel() {}
+  function queueTurn() {}
 
   function resetLoader(game) {
     loader.hidden = false;
     loader.classList.remove("is-live", "has-error");
-    card.hidden = false;
     liveBar.hidden = true;
     retryButton.hidden = true;
     cancelButton.textContent = "Cancel";
     liveTitle.textContent = game ? game.name : "Cloud game";
-    gameEl.textContent = game && game.name ? game.name : "Cloud game";
-    queueBox.hidden = true;
-    queueBox.classList.remove("is-turn");
-    queuePosEl.textContent = "";
-    queueEtaEl.textContent = "";
-    for (const item of stepsEl.children) {
-      item.classList.remove("is-done", "is-active", "is-failed");
-      item.removeAttribute("aria-current");
-    }
     textEl.textContent = "";
-    setProgress(0);
-    setStep("open");
     syncMount();
-  }
-
-  function queueLabel(tracker) {
-    const estimate = tracker && typeof tracker.estimate === "function"
-      ? tracker.estimate()
-      : { position: tracker && tracker.position ? tracker.position : 1, readyIn: null };
-    const position = Math.max(1, Number(estimate.position) || Math.max(1, Number(tracker && tracker.position) || 1));
-    queueBox.hidden = false;
-    queueBox.classList.remove("is-turn");
-    queuePosEl.textContent = position > 1 ? `Position #${position} in queue` : "You are next in the queue";
-    if (position <= 1) queueEtaEl.textContent = "A game slot will open soon.";
-    else if (Number.isFinite(estimate.readyIn) && estimate.readyIn > 0) queueEtaEl.textContent = `Estimated wait: about ${Math.max(1, Math.round(estimate.readyIn))} min`;
-    else queueEtaEl.textContent = "Estimating your wait time…";
-    if (stageEl) stageEl.textContent = position > 1 ? "In queue" : "Next up";
-    if (titleEl) titleEl.textContent = "In the queue";
-    textEl.textContent = "Waiting for a free game slot…";
-    setProgress(Math.max(parseInt(progressEl.textContent, 10) || 0, 68));
-  }
-
-  function queueTurn(tracker) {
-    queueBox.hidden = false;
-    queueBox.classList.add("is-turn");
-    queuePosEl.textContent = "It's your turn!";
-    queueEtaEl.textContent = "Starting your game now…";
-    setStep("launch");
-    textEl.textContent = "Starting your game…";
-    setProgress(95);
   }
 
   function startPlayerStyling(iframe) {
@@ -552,17 +440,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost }) {
     detachFrame();
     loader.classList.remove("is-live");
     loader.classList.add("has-error");
-    if (stageEl) stageEl.textContent = "Stopped";
-    card.hidden = false;
     liveBar.hidden = true;
     retryButton.hidden = false;
     cancelButton.textContent = "Close";
-    queueBox.hidden = true;
-    stepsEl.querySelectorAll("li.is-active").forEach((item) => {
-      item.classList.remove("is-active");
-      item.classList.add("is-failed");
-      item.removeAttribute("aria-current");
-    });
     textEl.textContent = "Could not start the game. Try again.";
     syncMount();
   }
@@ -572,7 +452,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost }) {
     detachFrame();
     loader.hidden = true;
     loader.classList.remove("is-live", "has-error");
-    card.hidden = false;
     liveBar.hidden = true;
     busy = false;
     syncMount();
@@ -1258,7 +1137,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost }) {
     await launchGame(game, iframe, stale, ui);
     if (stale()) return;
     loader.classList.add("is-live");
-    card.hidden = true;
     liveBar.hidden = false;
     liveFrame = iframe;
     startPlayerStyling(iframe);
