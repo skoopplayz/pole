@@ -595,7 +595,7 @@ app.use("/api/music", (request, response) => {
   else request.pipe(upstream);
 });
 const catalogSources = {
-  adguard: { repo: "AdguardTeam/AdguardBrowserExtension", asset: /^chrome-mv3\.zip$/ }
+  ublock: { repo: "uBlockOrigin/uBOL-home", asset: /^uBOLite_.+\.chromium\.zip$/i }
 };
 app.get("/api/catalog/:id", async (request, response) => {
   const source = Object.hasOwn(catalogSources, request.params.id) ? catalogSources[request.params.id] : null;

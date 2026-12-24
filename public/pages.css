@@ -302,11 +302,8 @@ body[data-cloud-density=large] .cloud-grid { grid-template-columns:repeat(auto-f
 }
 @keyframes cloud-shimmer { from { background-position:100% 0; } to { background-position:0 0; } }
 
-body[data-theme=light] .start-page { background:#f5f5fa; color:#20212a; }
-body[data-theme=light] .start-page .gradient-field {
-  filter:invert(1) hue-rotate(180deg); mix-blend-mode:multiply; opacity:.16;
-}
-body[data-theme=light] .start-page .jelly-grid { opacity:.3; }
+body[data-theme=light] .start-page { background:#fff; color:#20212a; }
+body[data-theme=light] .start-page .gradient-field { filter:none; mix-blend-mode:multiply; opacity:.95; }
 body[data-theme=light] .start-page :is(.default-apps button,.recent-heading,.recent-card span,.empty-recents,.start-topline,.status-pill) { color:#454550; }
 body[data-theme=light] .start-page .start-search { background:#fff; color:#292932; border-color:#c9c9d2; }
 body[data-theme=light] .start-page .default-apps img { background:#e8e8ef; border-color:#d4d4dd; }
@@ -633,6 +630,11 @@ body[data-theme=light] .danger-button { color:#b91c1c; background:#d5454514; bor
 body[data-theme=light] .sidebar .tab-item { background:transparent; color:#34343b; }
 body[data-theme=light] .sidebar .tab-item:hover { background:#e4e4e9; color:#17171c; }
 body[data-theme=light] .sidebar .tab-item.active { background:#dedee5; color:#17171c; }
+
+/* Keep the light and dark sidebars solid; only the start page carries the gradient. */
+body[data-theme=dark] .sidebar,body[data-theme=light] .sidebar { background-image:none; animation:none; backdrop-filter:none; }
+body[data-theme=dark] .sidebar { background-color:#080808; border-color:#303034; }
+body[data-theme=light] .sidebar { background-color:#f5f5f7; border-color:#d7d7dc; }
 
 /* about:blank tabs: an empty page instead of the Polestar start page. */
 .start-page.blank-tab { background:var(--chrome-panel); }

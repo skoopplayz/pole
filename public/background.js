@@ -1,8 +1,10 @@
 const palettes = {
-  aurora: [0.38, 0.08, 0.92],
-  ember: [0.95, 0.25, 0.08],
-  midnight: [0.08, 0.38, 0.95],
-  frost: [0.35, 0.55, 0.95]
+  aurora: { tint: [0.38, 0.08, 0.92], invert: 0 },
+  ember: { tint: [0.95, 0.25, 0.08], invert: 0 },
+  midnight: { tint: [0.08, 0.38, 0.95], invert: 0 },
+  frost: { tint: [0.35, 0.55, 0.95], invert: 0 },
+  dark: { tint: [0.26, 0.27, 0.34], invert: 0 },
+  light: { tint: [0.13, 0.12, 0.09], invert: 1 }
 };
 
 const vertexSource = `#version 300 es
@@ -14,6 +16,7 @@ precision highp float;
 uniform vec2 resolution;
 uniform float time;
 uniform vec3 tint;
+uniform float invert;
 out vec4 color;
 float hash4(vec4 point) {
   return fract(sin(dot(point, vec4(127.1, 311.7, 74.7, 269.5))) * 43758.5453);
@@ -32,19 +35,21 @@ float noise4(vec4 point) {
   return result;
 }
 void main() {
-  vec2 uv = gl_FragCoord.xy / resolution;
-  float y = 1.0 - uv.y;
-  float drift = noise4(vec4(uv.x * 2.4, y * 2.2, time * 0.20, time * 0.11));
-  float flow = sin(uv.x * 4.0 + y * 3.0 - time * 0.42 + drift * 3.0);
-  float wave = 0.08 + 0.12 * sin(uv.x * 5.5 + time * 0.32)
-    + 0.045 * sin(uv.x * 11.0 - time * 0.37 + drift * 2.0)
-    + 0.12 * drift + 0.025 * flow;
+  float x = (gl_FragCoord.x - resolution.x) / resolution.y;
+  float y = 1.0 - gl_FragCoord.y / resolution.y;
+  float drift = noise4(vec4(x * 2.2 + time * 0.16, y * 2.0 - time * 0.05, time * 0.38, time * 0.21));
+  float flow = sin(x * 4.0 + y * 4.2 - time * 0.95 + drift * 3.6);
+  float wave = 0.10 + 0.15 * sin(x * 5.2 + time * 0.62)
+    + 0.06 * sin(x * 11.5 - time * 0.80 + drift * 2.4)
+    + 0.16 * drift + 0.035 * flow;
   float bandDistance = (y - wave) / 0.19;
-  float lowerDistance = (y - 1.05 - 0.1 * drift) / 0.25;
+  float lowerDistance = (y - 1.05 - 0.12 * drift) / 0.25;
+  float ribbonDistance = (y + 0.15 - 0.14 * sin(x * 3.4 - time * 0.48 + 1.7)) / 0.30;
   float band = exp(-bandDistance * bandDistance);
-  float lower = exp(-lowerDistance * lowerDistance) * 0.17;
-  vec3 light = tint * (band * (0.48 + drift * 0.5 + 0.10 * flow) + lower);
-  color = vec4(light, 1.0);
+  float lower = exp(-lowerDistance * lowerDistance) * 0.20;
+  float ribbon = exp(-ribbonDistance * ribbonDistance) * (0.35 + 0.30 * drift);
+  vec3 light = tint * (band * (0.48 + drift * 0.55 + 0.10 * flow) + lower + ribbon);
+  color = vec4(mix(light, clamp(vec3(1.0) - light, 0.0, 1.0), invert), 1.0);
 }`;
 
 function makeGradient(canvas) {
@@ -78,59 +83,43 @@ function makeGradient(canvas) {
   const resolution = gl.getUniformLocation(program, "resolution");
   const clock = gl.getUniformLocation(program, "time");
   const tint = gl.getUniformLocation(program, "tint");
-  return (seconds, color) => {
+  const invert = gl.getUniformLocation(program, "invert");
+  return (seconds, color, inverted) => {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(resolution, canvas.width, canvas.height);
     gl.uniform1f(clock, seconds);
     gl.uniform3fv(tint, color);
+    gl.uniform1f(invert, inverted ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 }
 
 export function initBackground(page) {
   const gradient = document.createElement("canvas");
-  const dots = document.createElement("canvas");
   gradient.className = "gradient-field";
-  dots.className = "jelly-grid";
   gradient.setAttribute("aria-hidden", "true");
-  dots.setAttribute("aria-hidden", "true");
-  page.prepend(gradient, dots);
+  page.prepend(gradient);
   const drawGradient = makeGradient(gradient);
-  const context = dots.getContext("2d");
-  if (!context) return;
   let width = 0;
   let height = 0;
-  let points = [];
-  let pointer = null;
   let lastFrame = 0;
-  let lastDots = 0;
   let lastTheme;
   let animationTime = 0;
-  let currentTint = [...palettes.aurora];
+  let currentTint = [...palettes.aurora.tint];
   const resize = () => {
     width = page.clientWidth;
     height = page.clientHeight;
     const ratio = Math.min(devicePixelRatio || 1, 2);
     gradient.width = Math.max(1, Math.round(width * 0.55));
     gradient.height = Math.max(1, Math.round(height * 0.55));
-    dots.width = Math.max(1, Math.round(width * ratio));
-    dots.height = Math.max(1, Math.round(height * ratio));
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    points = [];
-    for (let vertical = 12; vertical < height; vertical += 22) {
-      for (let horizontal = 12; horizontal < width; horizontal += 22) {
-        points.push({ horizontal, vertical, dx: 0, dy: 0, vx: 0, vy: 0 });
-      }
-    }
-    lastTheme = undefined;
+    if (!drawGradient || !width || !height) return;
+    const palette = palettes[document.body.dataset.theme];
+    if (!palette) return;
+    drawGradient(animationTime, currentTint, palette.invert);
+    lastTheme = document.body.dataset.theme;
   };
   new ResizeObserver(resize).observe(page);
   resize();
-  page.addEventListener("pointermove", event => {
-    const bounds = page.getBoundingClientRect();
-    pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top + page.scrollTop };
-  });
-  page.addEventListener("pointerleave", () => { pointer = null; });
   const frame = timestamp => {
     requestAnimationFrame(frame);
     if (document.hidden || page.classList.contains("hidden") || !width || !height) {
@@ -140,41 +129,16 @@ export function initBackground(page) {
     const delta = Math.min(0.05, (timestamp - lastFrame) / 1000);
     lastFrame = timestamp;
     const theme = document.body.dataset.theme;
+    const palette = palettes[theme];
     const reduced = document.body.classList.contains("reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const colored = Boolean(palettes[theme]);
-    gradient.style.display = drawGradient && colored ? "block" : "none";
-    if (drawGradient && colored && (!reduced || lastTheme !== theme)) {
+    gradient.style.display = drawGradient && palette ? "block" : "none";
+    if (drawGradient && palette && (!reduced || lastTheme !== theme)) {
       if (!reduced) animationTime += delta;
-      currentTint = palettes[theme].map((channel, index) =>
+      currentTint = palette.tint.map((channel, index) =>
         reduced ? channel : currentTint[index] + (channel - currentTint[index]) * (1 - Math.exp(-delta * 7)));
-      drawGradient(animationTime, currentTint);
+      drawGradient(animationTime, currentTint, palette.invert);
       lastTheme = theme;
     }
-    if (timestamp - lastDots < 32) return;
-    lastDots = timestamp;
-    context.clearRect(0, 0, width, height);
-    const light = theme === "light" || theme === "frost";
-    context.fillStyle = light ? "#20202a" : "#d6d4e2";
-    let moving = false;
-    for (const point of points) {
-      const distanceX = pointer ? point.horizontal - pointer.x : 0;
-      const distanceY = pointer ? point.vertical - pointer.y : 0;
-      const distance = Math.hypot(distanceX, distanceY);
-      const influence = !reduced && pointer && distance < 125 ? (1 - distance / 125) ** 2 : 0;
-      const targetX = influence ? distanceX / Math.max(distance, 1) * influence * 15 : 0;
-      const targetY = influence ? distanceY / Math.max(distance, 1) * influence * 15 : 0;
-      point.vx = (point.vx + (targetX - point.dx) * 0.19) * 0.72;
-      point.vy = (point.vy + (targetY - point.dy) * 0.19) * 0.72;
-      point.dx += point.vx;
-      point.dy += point.vy;
-      moving ||= Math.abs(point.dx) + Math.abs(point.dy) + Math.abs(point.vx) + Math.abs(point.vy) > 0.02;
-      context.globalAlpha = 0.12 + influence * 0.23;
-      context.beginPath();
-      context.arc(point.horizontal + point.dx, point.vertical + point.dy, 1 + influence * 0.45, 0, Math.PI * 2);
-      context.fill();
-    }
-    context.globalAlpha = 1;
-    if (reduced && !moving && !pointer) return;
   };
   requestAnimationFrame(frame);
 }

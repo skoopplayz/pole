@@ -20,7 +20,7 @@ Start Polestar in a second terminal with `npm start`. Set `MUSIC_URL` to point P
 
 The first launch shows a setup window to pick the search engine and appearance. Settings keeps both choices editable later, and **Clear all data** resets them.
 
-Settings → Privacy adds **Always open in about:blank** (new tabs and startup open an empty page instead of the start page), **Clear cache** (deletes stored site files and keeps settings) and **Clear all data** (removes settings, favorites, tabs, recent pages, cache, IndexedDB and the service worker, then reloads). System pages (`polestar://...` and `about:blank`) cannot be favorited. Extension setup and welcome pages (such as AdGuard's `welcome.adguard.com` page) never open in a tab. Text, icons and buttons adapt to every theme, including Light · White.
+Settings → Privacy adds **Always open in about:blank** (new tabs and startup open an empty page instead of the start page), **Clear cache** (deletes stored site files and keeps settings) and **Clear all data** (removes settings, favorites, tabs, recent pages, cache, IndexedDB and the service worker, then reloads). System pages (`polestar://...` and `about:blank`) cannot be favorited. Extension setup and welcome pages never open in a tab. Text, icons and buttons adapt to every theme, including Light · White.
 
 ## Cloud library
 
@@ -63,13 +63,13 @@ Astra still handles region selection, queues, authentication, session limits, an
 
 Both address bars use debounced, cancellable search suggestions through Wisp. Known search-result URLs display their query while navigation and bookmarks retain the actual URL.
 
-Open Settings → General → Extension catalog to install official Chromium ZIP releases from [uBlock Origin](https://github.com/gorhill/uBlock/releases) or [AdGuard](https://github.com/AdguardTeam/AdguardBrowserExtension/releases). Extensions run through Sapphire, not native Chrome; compatibility varies. Reload open sites after installation. Restart the server after updating dependencies or routes.
+Open Settings → General → Extension catalog to install the official Chromium release of [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home/releases), the MV3 build from the uBlock Origin team. Classic uBlock Origin uses Manifest V2 background pages, which Sapphire does not run, so the catalog uses uBlock Origin Lite. Extensions run through Sapphire, not native Chrome; compatibility varies. Reload open sites after installation. Restart the server after updating dependencies or routes.
 
 Drag the sidebar's right edge to resize; click the edge to collapse or expand. Drag a tab near the collapsed edge to expand it. Tabler icons are served locally from the installed package.
 
 ## Sapphire extensions
 
-The toolbar puzzle button opens the catalog. Enable, disable, or remove installed extensions there. Extensions may access visited sites; only install ones you trust.
+More → Extensions opens the catalog. Enable, disable, or remove installed extensions there. Extensions may access visited sites; only install ones you trust.
 
 The browser bundle `public/sapphire.js` is checked in for production Docker builds. After changing Sapphire or its entry point, run `npx esbuild sapphire-entry.ts --bundle --format=esm --platform=browser --outfile=public/sapphire.js --minify`. Sapphire requires the pinned Scramjet controller version in `package.json`. Restart the server after dependency changes and reload Polestar. Permission requests are denied by default; extensions requiring additional permissions or unsupported browser UI may not work.
 

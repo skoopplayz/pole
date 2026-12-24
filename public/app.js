@@ -899,14 +899,14 @@ async function initializeSapphire() {
   }});
   await sapphire.init();
   for (const extension of sapphire.getInstalledExtensions()) {
-    if (extension.id === "cjpalhdlnbpafiamejdnhcphjbkeiagm" || extension.name === "uBlock Origin") {
+    if (/^adguard\b/i.test(extension.name || "")) {
       await sapphire.uninstallExtension(extension.id);
     }
   }
   sapphire.onChange(renderExtensionToolbar);
   renderExtensionToolbar();
 }
-document.querySelector("#open-web-store").addEventListener("click", () => toast("AdGuard is managed by Polestar."));
+document.querySelector("#open-web-store").addEventListener("click", () => { document.querySelector("#more-menu").hidden = true; openCatalog(); });
 const engineMenu = document.querySelector("#engine-menu");
 const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"] };
 function renderSettingsEngines() {
@@ -1197,7 +1197,7 @@ async function installCatalogEntry(event, id, name) {
   } catch (error) { status.textContent = `Install failed: ${error.message}`; }
   finally { button.disabled = false; }
 }
-document.querySelector("#install-adguard").onclick = (event) => installCatalogEntry(event, "adguard", "AdGuard");
+document.querySelector("#install-ublock").onclick = (event) => installCatalogEntry(event, "ublock", "uBlock Origin Lite");
 
 const pinDialog = document.querySelector("#add-pin-modal");
 document.querySelector("#cancel-pin").onclick = () => pinDialog.close();
