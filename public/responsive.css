@@ -1,0 +1,296 @@
+/* Responsive scaling for smaller windows and mobile screens.
+   Loaded last so these rules win over the desktop layout files. */
+
+html, body { max-width:100%; }
+body { min-width:0; }
+
+/* Floating menu button for the start page on small screens. */
+.mobile-nav-button {
+  display:none;
+  position:fixed; top:calc(env(safe-area-inset-top, 0px) + 10px); left:10px; z-index:60;
+  place-items:center; width:40px; height:40px; padding:0;
+  border:1px solid var(--chrome-edge); border-radius:12px;
+  background:var(--chrome-panel); color:var(--ink);
+  box-shadow:0 6px 18px #0006; backdrop-filter:blur(16px);
+}
+.mobile-nav-button svg { width:18px; height:18px; }
+.sidebar-backdrop { display:none; }
+
+/* Narrow desktop / tablet: scale the sidebar down before switching to a drawer. */
+@media (max-width:1100px) and (min-width:821px) {
+  .sidebar:not(.collapsed) {
+    width:min(var(--sidebar-width, 240px), 24vw);
+    flex-basis:min(var(--sidebar-width, 240px), 24vw);
+  }
+  .browser-shell { padding:4px; gap:5px; }
+  .start-content { margin-top:clamp(72px, 20dvh, 220px); }
+  .start-search { height:54px; }
+  .default-apps { gap:18px; }
+  .cloud-page { padding:16px 16px 28px; }
+  .ai-main { padding:14px 16px 0; }
+  .ai-preview-pane { flex-basis:clamp(240px, 34%, 360px); }
+  .internal-panel .settings-card { width:calc(100% - 28px); }
+}
+
+/* Short windows: bring the start content up and tighten vertical spacing. */
+@media (max-height:600px) {
+  .start-content { margin-top:clamp(20px, 7dvh, 90px); padding-bottom:24px; }
+  .start-search { margin-top:16px; }
+  .default-apps { margin:14px 0; }
+  #start-page .recent-section { margin:16px 0 20px; }
+  .status-pill { margin:6px 0 12px; }
+  .ai-empty { padding:16px 10px; }
+  .ai-composer { margin-bottom:8px; }
+  .settings-pane { min-height:0; }
+}
+
+/* Phones and narrow windows: sidebar becomes an off-canvas drawer. */
+@media (max-width:820px) {
+  body { overflow:hidden; }
+  .browser-shell { padding:0; gap:0; height:100dvh; }
+
+  .sidebar,
+  .sidebar.collapsed {
+    position:fixed; top:0; left:0; bottom:0; z-index:90;
+    width:min(286px, 84vw); flex:0 0 auto;
+    padding:12px 10px; border:0; border-right:1px solid #ffffff18; border-radius:0;
+    background:#101014; box-shadow:12px 0 40px #0008;
+    transform:translateX(-105%); visibility:hidden;
+    transition:transform .26s cubic-bezier(.2,.8,.2,1), visibility .26s;
+    overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+    scrollbar-width:none;
+  }
+  .sidebar::-webkit-scrollbar { display:none; }
+  .sidebar.mobile-open { transform:translateX(0); visibility:visible; }
+  .sidebar .sidebar-resize { display:none; }
+  .sidebar.collapsed .navigation { flex-direction:row; flex-wrap:nowrap; height:auto; gap:5px; padding:2px; }
+  .sidebar.collapsed .sidebar-toggle { order:0; margin:0 0 0 auto; }
+  .sidebar.collapsed .tabs-section { display:block; max-height:none; margin-top:0; }
+  .sidebar.collapsed .tab-item { justify-content:flex-start; padding:8px 30px 8px 10px; min-height:36px; }
+  .sidebar.collapsed .new-tab-row { justify-content:space-between; }
+  .sidebar.collapsed .new-tab-row button { justify-content:center; padding:0 7px; }
+  .sidebar.collapsed .pinned-apps { display:grid !important; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+  .sidebar.collapsed .pinned-apps .app-tile { height:52px; }
+
+  .sidebar-backdrop {
+    position:fixed; inset:0; z-index:80;
+    background:#000a; backdrop-filter:blur(3px);
+    opacity:0; pointer-events:none; transition:opacity .22s ease;
+  }
+  body:has(.sidebar.mobile-open) .sidebar-backdrop { display:block; opacity:1; pointer-events:auto; }
+  body:has(.sidebar.mobile-open) .mobile-nav-button { opacity:0; pointer-events:none; }
+
+  .mobile-nav-button { display:grid; }
+  body:has(.page-address:not([hidden])) .mobile-nav-button { display:none; }
+
+  .main-area { width:100%; min-width:0; }
+
+  /* Web page toolbar */
+  .main-area #page-address:not([hidden]) {
+    height:44px; flex:0 0 44px;
+    grid-template-columns:auto minmax(0, 1fr) auto;
+    gap:4px; padding:0 4px;
+  }
+  #page-address .page-toolbar,
+  #page-address .page-actions { gap:0; }
+  .page-toolbar button, .page-actions button { width:26px; height:30px; }
+  .page-url { height:30px; padding:0 8px; gap:4px; }
+  .page-url input { font-size:16px; }
+
+  /* Start page */
+  .start-page { overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  .start-content {
+    width:calc(100% - 28px);
+    margin-top:clamp(64px, 15dvh, 150px);
+    padding-bottom:32px;
+  }
+  .hero .brand-wordmark { width:clamp(150px, 48vw, 230px); }
+  .hero-underline { width:clamp(80px, 26vw, 130px); }
+  .search-anchor { width:100%; }
+  #start-search-form { height:50px; padding:0 8px 0 14px; gap:8px; }
+  #start-search-input { font-size:16px; }
+  #engine-button { padding:8px 10px; }
+  #engine-button span { display:none; }
+  #engine-button { gap:4px; padding:8px 9px; }
+  .start-search kbd { display:none; }
+  .search-anchor .search-suggestions { max-height:min(320px, 45dvh); }
+  .default-apps { gap:clamp(10px, 4vw, 22px); margin:18px 0; flex-wrap:wrap; }
+  .default-apps img { width:40px; height:40px; padding:9px; }
+  .default-apps button { font-size:11px; gap:6px; }
+  .quick-access { gap:8px; margin:14px 0 24px; flex-wrap:wrap; justify-content:center; }
+  .quick-access button, .quick-access .quick-add { width:64px; }
+  .edit-start-shortcuts { margin:-14px 0 18px; }
+  .last-game-widget { width:100%; padding:9px 11px; gap:10px; margin-top:10px; }
+  .last-game-play { padding:7px 10px; }
+  #start-page .recent-section { margin:18px 0 24px; }
+  .recent-grid { grid-template-columns:repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap:8px; }
+  .status-pill { margin:6px 0 18px; }
+  .toast { width:calc(100vw - 24px); max-width:420px; font-size:12px; }
+
+  /* Settings / internal pages scale from their base rules */
+  .internal-panel .settings-card {
+    width:calc(100% - 16px);
+    margin:8px auto;
+    padding:14px;
+  }
+  .internal-panel[data-view="settings"] #settings-form {
+    width:calc(100% - 12px);
+    height:calc(100% - 12px);
+    margin:6px auto;
+    padding:12px;
+  }
+  .settings-heading h2 { font-size:20px; }
+  .settings-tabs { margin:12px 0 10px; }
+  .settings-tab { padding:8px 6px; font-size:12px; }
+
+  /* AI page */
+  .ai-page { position:relative; }
+  .ai-main { padding:10px 10px 0; }
+  .ai-preview-pane {
+    position:absolute; inset:0; z-index:8;
+    width:100%; flex:none; border-left:0;
+  }
+  .ai-preview-head { height:44px; padding:0 8px 0 12px; }
+  .ai-toolbar { flex-wrap:wrap; gap:6px; padding:6px 0 10px; }
+  .ai-toolbar-left { flex-wrap:wrap; gap:6px; }
+  .ai-agent-toggle, .ai-model-trigger, .ai-clear { height:36px; padding:0 10px; font-size:12px; }
+  .ai-model-menu { width:min(320px, calc(100vw - 20px)); max-height:min(60dvh, 420px); }
+  .ai-thread { gap:16px; padding:16px 2px; }
+  .ai-empty { padding:20px 8px; }
+  .ai-empty strong { font-size:20px; }
+  .ai-user { max-width:90%; padding:9px 12px; font-size:13px; }
+  .ai-reply { font-size:13px; }
+  .ai-composer { margin-bottom:8px; padding:6px 6px 6px 12px; gap:6px; border-radius:14px; }
+  .ai-composer textarea { font-size:16px; min-height:34px; padding:7px 0; }
+  .ai-action { width:34px; height:34px; }
+  .ai-vision-pip {
+    right:8px; bottom:8px;
+    width:min(320px, calc(100vw - 16px));
+    height:min(280px, 42dvh);
+    border-radius:12px;
+  }
+
+  /* Cloud games */
+  .cloud-page { padding:10px 10px 24px; }
+  .cloud-toolbar { flex-wrap:wrap; gap:6px; padding:6px 0 12px; margin-bottom:12px; }
+  .cloud-search { flex:1 1 100%; order:5; height:38px; }
+  .cloud-search input { font-size:16px; }
+  .cloud-filter-trigger, .cloud-provider-trigger { height:36px; padding:0 9px; gap:6px; font-size:12px; }
+  .cloud-favorites { width:36px; height:36px; }
+  .cloud-filter-menu { left:0; right:auto; }
+  .cloud-provider-menu { right:0; left:auto; }
+  .cloud-grid { grid-template-columns:repeat(auto-fill, minmax(min(110px, calc(50% - 5px)), 1fr)); gap:8px; }
+  .cloud-caption { flex-wrap:wrap; margin-bottom:12px; }
+
+  /* Games page */
+  .games-page { padding:10px; }
+  .games-page h2 { font-size:22px; }
+  .games-page .games-toolbar { flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .games-toolbar input { flex:1 1 140px; height:38px; font-size:16px; }
+  .games-page .games-grid { grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); gap:8px; }
+  .games-dialog { width:calc(100vw - 20px); max-height:88dvh; padding:16px; border-radius:14px; }
+  .games-grid { grid-template-columns:repeat(auto-fit, minmax(132px, 1fr)); gap:10px; }
+  .games-grid button { min-height:96px; padding:14px; }
+
+  /* Roblox */
+  .roblox-bar { padding:8px 10px; gap:8px; }
+  .roblox-heading { gap:8px; }
+  .roblox-actions { gap:6px; }
+  .roblox-actions button { height:32px; padding:0 8px; }
+  .roblox-login { padding:8px; }
+  .roblox-login-card { width:100%; height:100%; border-radius:14px; }
+  .roblox-login-head { padding:10px 12px; }
+
+  /* Extensions store page */
+  .extensions-page { padding:14px 12px 32px; }
+  .extensions-head h1 { font-size:22px; }
+  .extensions-search-form { height:44px; margin:14px 0 8px; padding:0 6px 0 12px; gap:8px; }
+  .extensions-search-form input { font-size:16px; }
+  .extensions-search-form button { height:32px; padding:0 12px; }
+  .extensions-grid { grid-template-columns:1fr; }
+  .extensions-item { flex-wrap:wrap; }
+
+  /* Extension pages (store overlay) */
+  .extension-page { padding:14px 12px 24px; }
+  .extension-hero { flex-direction:column; align-items:flex-start; gap:16px; padding:28px 0 24px; }
+  .extension-hero h2 { font-size:30px; }
+  .extension-hero p:not(.eyebrow) { font-size:12px; }
+  .extension-hero .extension-search { width:100%; flex:initial; }
+  .extension-featured { padding:14px; }
+  .extension-cards { grid-template-columns:1fr; }
+
+  /* Extension popup and side panel */
+  .extension-popup { top:8px; right:8px; max-height:calc(100dvh - 16px); }
+  .extension-popup.options-panel {
+    width:calc(100vw - 12px);
+    height:calc(100dvh - 12px);
+    max-height:calc(100dvh - 12px);
+    top:6px; right:6px;
+  }
+  .extension-sidepanel {
+    top:8px; right:8px; bottom:8px;
+    width:min(420px, calc(100vw - 16px));
+  }
+
+  /* Dialogs and forms */
+  dialog { max-width:calc(100vw - 12px); }
+  .settings-modal:not(#add-pin-modal):not(#catalog-modal) {
+    width:min(480px, calc(100vw - 12px));
+    max-height:92dvh;
+    border-radius:14px;
+  }
+  #settings-form { padding:14px; }
+  #settings-form .settings-tabs { margin:12px 0 8px; }
+  #settings-form .theme-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
+  .cloak-presets { grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); }
+  .shortcut-edit-row { gap:8px; }
+  #add-pin-modal { width:min(328px, calc(100vw - 20px)); max-height:90dvh; }
+  .boot-core { padding:0 20px; }
+
+  /* Coarse pointers: keep touch targets usable */
+  .search-suggestions button { padding:11px 9px; font-size:12px; }
+  .ai-model-menu button { padding:10px; }
+  .more-menu button { padding:11px 10px; }
+}
+
+/* Small phones */
+@media (max-width:560px) {
+  #page-address #page-fullscreen,
+  #page-address #page-split { display:none; }
+  .page-toolbar button, .page-actions button { width:25px; }
+  .start-content { margin-top:clamp(56px, 13dvh, 120px); }
+  .hero .brand-wordmark { width:clamp(140px, 52vw, 210px); }
+  .quick-access button, .quick-access .quick-add { width:60px; }
+  .last-game-copy small { font-size:9px; }
+  .last-game-copy strong { font-size:13px; }
+  .last-game-cover { width:38px; height:38px; border-radius:9px; }
+  .last-game-play { padding:6px 9px; font-size:11px; }
+  .ai-toolbar { align-items:flex-start; }
+  .ai-model-menu { max-width:calc(100vw - 16px); }
+  .ai-user { max-width:92%; }
+  .cloud-count { display:none; }
+  .roblox-copy strong { font-size:12px; }
+  .extensions-search-form button { padding:0 10px; }
+  #settings-form { padding:12px; }
+  .settings-heading h2 { font-size:19px; }
+  #settings-form .theme-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+  .settings-engine-option { padding:8px 10px; }
+  .settings-actions button { min-width:0; }
+  .toast { bottom:14px; }
+}
+
+/* Very small phones */
+@media (max-width:360px) {
+  .start-content { width:calc(100% - 20px); }
+  .quick-access { gap:6px; }
+  .quick-access button, .quick-access .quick-add { width:54px; padding:7px 2px; font-size:9px; }
+  .quick-icon { width:24px; height:24px; font-size:13px; }
+  #start-search-form { padding:0 6px 0 12px; gap:6px; }
+  .ai-model-trigger, .ai-agent-toggle, .ai-clear { padding:0 8px; }
+  .cloud-page { padding:8px 8px 20px; }
+  .games-page { padding:8px; }
+  .games-page .games-grid { grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); }
+  .extensions-page { padding:12px 10px 28px; }
+  .extension-page { padding:12px 10px 24px; }
+  .settings-card { padding:14px; }
+}

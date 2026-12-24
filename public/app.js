@@ -387,6 +387,7 @@ function createTab(url = null) { const tab = { id: `tab-${++tabCount}`, url, tit
 const aiButton = document.querySelector("#ai-button");
 aiButton.onclick = () => openInternal("ai");
 const gamesButton = document.createElement("button");
+gamesButton.id = "cloud-button";
 gamesButton.className = "ai-trigger";
 gamesButton.innerHTML = '<i data-lucide="cloud"></i><span>Cloud</span>';
 elements.settingsButton.before(gamesButton);
@@ -1607,7 +1608,7 @@ async function clearAllBrowserData() {
 
 elements.addressForm.addEventListener("submit", (event) => { event.preventDefault(); navigateActive(elements.address.value); });
 elements.startSearchForm.addEventListener("submit", (event) => { event.preventDefault(); navigateActive(elements.startSearch.value); elements.startSearch.value = ""; });
-elements.newTab.addEventListener("click", () => createTab()); elements.back.addEventListener("click", () => activeFrameAction("back")); elements.forward.addEventListener("click", () => activeFrameAction("forward")); elements.reload.addEventListener("click", () => activeFrameAction("reload")); elements.bookmarkPage.addEventListener("click", toggleBookmark); elements.splitButton.addEventListener("click", toggleSplitScreen); elements.fullscreenButton.addEventListener("click", toggleFullscreen); elements.sidebarToggle.addEventListener("click", () => elements.sidebar.classList.toggle("collapsed"));
+elements.newTab.addEventListener("click", () => createTab()); elements.back.addEventListener("click", () => activeFrameAction("back")); elements.forward.addEventListener("click", () => activeFrameAction("forward")); elements.reload.addEventListener("click", () => activeFrameAction("reload")); elements.bookmarkPage.addEventListener("click", toggleBookmark); elements.splitButton.addEventListener("click", toggleSplitScreen); elements.fullscreenButton.addEventListener("click", toggleFullscreen); elements.sidebarToggle.addEventListener("click", () => toggleSidebar());
 document.querySelectorAll("[data-url]").forEach((button) => button.addEventListener("click", () => navigateActive(button.dataset.url)));
 elements.settingsButton.addEventListener("click", () => { populateSettings(); elements.settings.showModal(); }); elements.settingsForm.addEventListener("submit", (event) => { if (event.submitter?.id === "save-settings") { event.preventDefault(); applySettings(); } }); document.querySelectorAll(".settings-tab").forEach((tab) => tab.addEventListener("click", () => { document.querySelectorAll(".settings-tab,.settings-pane").forEach((item) => item.classList.toggle("active", item.dataset.pane === tab.dataset.pane)); }));
 elements.clearRecents.addEventListener("click", () => { recentPages = []; localStorage.removeItem("polestar-recents"); renderRecents(); });
@@ -2180,7 +2181,7 @@ function syncPageLoadLine() {
 const frameLoadObserver = new MutationObserver(() => syncPageLoadLine());
 frameLoadObserver.observe(elements.frames, { subtree: true, attributes: true, attributeFilter: ["class"] });
 if (pageLoadLine) pageLoadLine.dataset.ready = "1";
-document.querySelector("#page-sidebar").onclick = () => elements.sidebar.classList.toggle("collapsed");
+document.querySelector("#page-sidebar").onclick = () => toggleSidebar();
 document.querySelector("#page-back").onclick = () => activeFrameAction("back");
 document.querySelector("#page-forward").onclick = () => activeFrameAction("forward");
 document.querySelector("#page-reload").onclick = () => activeFrameAction("reload");
@@ -2515,6 +2516,36 @@ document.querySelector("#add-pin-form").onsubmit = (event) => {
 };
 document.querySelector("#pin-url").oninput = (event) => event.target.setCustomValidity("");
 
+const mobileNavQuery = window.matchMedia("(max-width: 820px)");
+const mobileNavButton = document.querySelector("#mobile-nav-button");
+const sidebarBackdrop = document.querySelector("#sidebar-backdrop");
+function isMobileNav() { return mobileNavQuery.matches; }
+function closeMobileSidebar() {
+  elements.sidebar.classList.remove("mobile-open");
+  if (isMobileNav()) elements.sidebar.scrollTop = 0;
+}
+function toggleSidebar() {
+  if (isMobileNav()) {
+    elements.sidebar.classList.remove("collapsed", "resizing");
+    elements.sidebar.classList.toggle("mobile-open");
+    elements.sidebar.scrollTop = 0;
+  } else {
+    closeMobileSidebar();
+    elements.sidebar.classList.toggle("collapsed");
+  }
+}
+function syncMobileSidebar() {
+  if (isMobileNav()) elements.sidebar.classList.remove("collapsed", "resizing");
+  else closeMobileSidebar();
+}
+mobileNavQuery.addEventListener?.("change", syncMobileSidebar);
+syncMobileSidebar();
+mobileNavButton?.addEventListener("click", toggleSidebar);
+sidebarBackdrop?.addEventListener("click", closeMobileSidebar);
+elements.sidebar.addEventListener("click", (event) => {
+  if (!isMobileNav() || !elements.sidebar.classList.contains("mobile-open")) return;
+  if (event.target.closest(".tab-item, [data-url], #new-tab-button, #ai-button, #roblox-button, #extensions-button, #cloud-button, #settings-button")) closeMobileSidebar();
+}, true);
 const resizeHandle = document.querySelector("#sidebar-resize");
 let sidebarWidth = Math.max(180, Math.min(420, Number(localStorage.getItem("polestar-sidebar-width")) || 240));
 let resizeStart;
