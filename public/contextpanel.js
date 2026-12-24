@@ -108,6 +108,8 @@ export function initContextPanel({ actions, onRender }) {
 
   function menuFor({ tab, page, link, image, editable, selection, address, doc }) {
     const items = [];
+    const internal = tab?.internal || null;
+    const system = !page && Boolean(tab); // New tab and Polestar pages.
     const linkUrl = link?.href || "";
     const linkLabel = link ? cleanText(link.dataset?.title || link.getAttribute("title") || link.textContent || linkUrl, 44) : "";
     if (link && /^https?:/i.test(linkUrl)) {
@@ -149,6 +151,34 @@ export function initContextPanel({ actions, onRender }) {
         "divider"
       );
     }
+    if (system) {
+      items.push(
+        { icon: "plus", label: "New tab", action: () => actions.newTab?.() }
+      );
+      if (internal === "ai" && typeof actions.newChat === "function") {
+        items.push({ icon: "square-pen", label: "New chat", hint: "Clear the AI chat", action: () => actions.newChat() });
+      }
+      if (internal === "cloud" && typeof actions.exitCloud === "function") {
+        items.push({ icon: "log-out", label: "Exit cloud game", action: () => actions.exitCloud(), disabled: actions.cloudLive ? !actions.cloudLive() : false });
+      }
+      if (internal && typeof actions.copy === "function") {
+        items.push({ icon: "copy", label: "Copy page link", action: () => actions.copy(`polestar://${internal}`, "Page link copied.") });
+      }
+      items.push("divider");
+      if (typeof actions.openInternal === "function") {
+        const places = [
+          ["cloud", "Cloud", "cloud"],
+          ["ai", "AI", "sparkles"],
+          ["roblox", "Roblox", "gamepad-2"],
+          ["extensions", "Extensions", "puzzle"],
+          ["settings", "Settings", "settings-2"]
+        ].filter(([key]) => key !== internal);
+        for (const [key, label, icon] of places) {
+          items.push({ icon, label: `Open ${label}`, action: () => actions.openInternal(key) });
+        }
+      }
+      items.push("divider");
+    }
     if (address && /^https?:/i.test(address)) {
       items.push(
         { icon: "copy", label: "Copy page address", action: () => actions.copy(address, "Page address copied.") },
@@ -162,8 +192,10 @@ export function initContextPanel({ actions, onRender }) {
         "divider"
       );
     }
+    if (page) {
+      items.push({ icon: "puzzle", label: "Open Extensions", action: () => actions.openExtensions() });
+    }
     items.push(
-      { icon: "puzzle", label: "Open Extensions", action: () => actions.openExtensions() },
       { icon: "search", label: "Search the web", action: () => actions.openSearch() },
       { icon: "refresh", label: "Reload Polestar", action: () => location.reload() }
     );

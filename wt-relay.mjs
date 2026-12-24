@@ -17,6 +17,14 @@ import { WebTransport, quicheLoaded } from "@fails-components/webtransport";
 
 const ALLOWED = /(^|\.)roblox\.com$/;
 const DGRAM = 1, OPEN = 2, DATA = 3, FIN = 4, RESET = 5;
+// The engine sizes its first hello datagram from this value. 1149 is the size
+// the client reports for qdmux; 1200 does not fit a QUIC datagram frame.
+const MAX_GAME_DATAGRAM = 1149;
+
+function datagramSize(value) {
+  const size = Number(value) || 0;
+  return size > 0 ? Math.min(size, MAX_GAME_DATAGRAM) : MAX_GAME_DATAGRAM;
+}
 
 function frame(kind, id, payload) {
   const out = new Uint8Array(5 + (payload ? payload.byteLength : 0));
@@ -41,7 +49,7 @@ async function session(ws, first) {
     upstream.closed.catch(() => {});
     await upstream.ready;
     console.log("[wt-ws] relaying to", target.host);
-    sendJson({ type: "ready", maxDatagramSize: upstream.datagrams?.maxDatagramSize || 1200 });
+    sendJson({ type: "ready", maxDatagramSize: datagramSize(upstream.datagrams?.maxDatagramSize) });
   } catch (e) {
     console.warn("[wt-ws] upstream failed:", e?.message || e);
     sendJson({ type: "error", message: String(e?.message || e) });

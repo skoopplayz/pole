@@ -10,6 +10,7 @@ import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
 import { initContextPanel } from "./contextpanel.js";
 import { captureRegion } from "./screenshot.js";
+import { initInstallPrompt, isInstalledApp } from "./install.js";
 import { engineLogo, proxyEngineLogo } from "./engine-logos.js";
 import { initBootScreen, warmAssets } from "./preloader.js";
 import { createSoundKit } from "./sound.js";
@@ -27,7 +28,7 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: false, cloudAccountPool: false, blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
@@ -41,7 +42,7 @@ const CLOAK_PRESETS = {
   quizlet: { name: "Quizlet", title: "Quizlet", icon: "/cloak/quizlet.png" },
   coursera: { name: "Coursera", title: "Coursera", icon: "/cloak/coursera.png" }
 };
-function cloakPresetKey() { const key = settings.cloakPreset || (settings.cloak ? "newtab" : "off"); return CLOAK_PRESETS[key] ? key : "off"; }
+function cloakPresetKey() { if (isInstalledApp()) return "coursera"; const key = settings.cloakPreset || (settings.cloak ? "newtab" : "off"); return CLOAK_PRESETS[key] ? key : "off"; }
 function applyCloak(key) {
   const preset = CLOAK_PRESETS[key] || CLOAK_PRESETS.off;
   document.title = preset.title;
@@ -399,6 +400,7 @@ elements.settingsButton.before(gamesButton);
 const kyro = createKyroLauncher({
   getHost: () => cloud.page,
   request: cloudRequest,
+  getSettings: () => settings,
   createFrame: async iframe => {
     if (!engineReady) await initializeEngine();
     return controller.createFrame(iframe, { plugins: [] });
@@ -1349,9 +1351,13 @@ function showTabMenu(tab, x, y) {
     menu.append(button);
   };
   const divider = () => { const line = document.createElement("div"); line.className = "context-menu-divider"; menu.append(line); };
-  add("rotate-cw", "Reload tab", () => tab.frame?.reload(), { disabled: tab.isNewTab || !tab.url });
+  if (internal) {
+    add("external-link", "Open in new tab", () => createTab(tab.url));
+    add("link", "Copy page link", () => contextCopy(`polestar://${internal}`));
+  }
+  add("rotate-cw", "Reload tab", () => tab.frame?.reload(), { disabled: tab.isNewTab || !tab.url || Boolean(internal) });
   add("copy", "Duplicate tab", () => createTab(tab.url), { disabled: tab.isNewTab || !tab.url || Boolean(internal) });
-  add(tab.muted ? "volume-off" : "volume-2", tab.muted ? "Unmute tab" : "Mute tab", () => toggleTabMute(tab));
+  if (!internal && !tab.isNewTab) add(tab.muted ? "volume-off" : "volume-2", tab.muted ? "Unmute tab" : "Mute tab", () => toggleTabMute(tab));
   divider();
   if (canFavoriteTab(tab)) {
     const saved = bookmarks.some((item) => item.url === tab.url);
@@ -1386,7 +1392,7 @@ async function toggleFullscreen() { try { if (document.fullscreenElement) await 
 let savingSettings = false;
 async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
-  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, blankNewTab: elements.blankTabs.checked };
+  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
@@ -1418,6 +1424,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     }
     settings = next;
     localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); renderCloakPresets(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); renderSettingsProxyEngine(); renderSettingsTransport(); if (elements.settings.open) elements.settings.close();
+    try { kyro?.prepareAccount?.(); } catch {}
     if (engineChanged) {
       updateStatus(engineReady);
       switchProxyEngine();
@@ -1431,7 +1438,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-account-pool-toggle").checked = Boolean(settings.cloudAccountPool); document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
 function renderCloakPresets() {
   const container = elements.cloakPresets;
   if (!container) return;
@@ -1596,6 +1603,7 @@ async function bootPreload() {
   finishBootIfReady();
 }
 void bootPreload();
+initInstallPrompt();
 initializeEngine();
 if (settings.blankNewTab) startBlankLaunch();
 const moreButton = document.querySelector("#more-button");
@@ -2598,6 +2606,7 @@ function openInternal(name) {
   const existing = tabs.find(tab => tab.url === url);
   if (existing) switchTab(existing.id);
   else createTab(url);
+  if (name === "cloud") window.setTimeout(() => { try { kyro.prepareAccount?.(); } catch {} }, 1200);
 }
 elements.settingsButton.addEventListener("click", event => {
   event.stopImmediatePropagation();
@@ -2726,6 +2735,11 @@ initContextPanel({
     download: contextDownload,
     screenshotAi: () => { void contextScreenshotAi(); },
     openExtensions: () => openInternal("extensions"),
+    openInternal: (name) => openInternal(name),
+    newTab: () => { createTab(); },
+    newChat: () => { ai.newChat?.(); },
+    exitCloud: () => kyro.stop(),
+    cloudLive: () => Boolean(kyro.isLive?.()),
     openSearch: contextSearchWeb,
     searchUrl: (query) => `${SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.duckduckgo}${encodeURIComponent(query)}`,
     tabForSource: (source) => tabs.find((tab) => tab.frame?.element?.contentWindow === source) || null

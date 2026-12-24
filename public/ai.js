@@ -1237,5 +1237,5 @@ export function createAiPage({ icon, onRender }) {
   renderThread();
   resizeInput();
   updateComposer();
-  return { page, load, ask };
+  return { page, load, ask, newChat: clearChat };
 }

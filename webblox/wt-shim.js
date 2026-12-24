@@ -9,6 +9,9 @@
   if (Native && Native.__webblox) return;
   const ROBLOX = /(^|\.)roblox\.com$/;
   const DGRAM = 1, OPEN = 2, DATA = 3, FIN = 4, RESET = 5;
+  // The engine sizes its first hello datagram from maxDatagramSize. qdmux
+  // takes 1149; 1200 does not fit a QUIC datagram frame.
+  const MAX_GAME_DATAGRAM = 1149;
   const wsUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wt-ws/`;
 
   const frame = (kind, id, payload) => {
@@ -46,7 +49,7 @@
       let nextOut = 1, isReady = false, done = false;
 
       const datagrams = {
-        maxDatagramSize: 1200,
+        maxDatagramSize: MAX_GAME_DATAGRAM,
         incomingHighWaterMark: 1, outgoingHighWaterMark: 1, incomingMaxAge: null, outgoingMaxAge: null,
         readable: new ReadableStream({ start: (c) => { dgramCtl = c; } }),
         writable: new WritableStream({ write: (chunk) => { send(frame(DGRAM, 0, chunk)); } }),
@@ -80,12 +83,17 @@
         if (typeof ev.data === "string") {
           let m; try { m = JSON.parse(ev.data); } catch { return; }
           if (m.type === "ready") {
-            datagrams.maxDatagramSize = m.maxDatagramSize || 1200;
+            datagrams.maxDatagramSize = Math.min(Number(m.maxDatagramSize) || MAX_GAME_DATAGRAM, MAX_GAME_DATAGRAM);
             isReady = true; this.reliability = "supports-unreliable";
             console.log("[webblox] game traffic via WebSocket relay ->", target.host);
             readyOk();
-          } else if (m.type === "closed") shutdown(m);
-          else if (m.type === "error") shutdown(null, new Error(`relay: ${m.message}`));
+          } else if (m.type === "closed") {
+            console.warn("[webblox] game relay closed:", m.closeCode, m.reason || "");
+            shutdown(m);
+          } else if (m.type === "error") {
+            console.warn("[webblox] game relay failed:", m.message);
+            shutdown(null, new Error(`relay: ${m.message}`));
+          }
           return;
         }
         const buf = new Uint8Array(ev.data);

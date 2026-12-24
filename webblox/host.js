@@ -216,11 +216,12 @@ const savedSession = () => readJar().find((c) => c.name === SESSION)?.value ?? n
 // ---- Requests -----------------------------------------------------------------
 
 // Roblox's game servers are reached over WebTransport at *.qdmux.roblox.com.
-// Every Roblox request keeps the engine's own web user agent, rewritten to
-// Roblox/WinInet and without Browser/…, like the reference webblox relay does.
-// gamejoin then only assigns servers behind the qdmux WebTransport gateway.
-// A desktop user agent (Roblox/Darwin) can pick servers the browser cannot
-// reach, which shows as join errors such as 529.
+// Game joins keep the engine's own web rbx-user-agent (Roblox/Web …). Roblox
+// only then fills joinScript.gameFqdn and assigns a server behind the qdmux
+// WebTransport gateway. With Roblox/WinInet or Roblox/Darwin on gamejoin it
+// returns no gameFqdn and can pick servers the browser cannot reach, which
+// shows as error 279 (failed to connect to the game). Other Roblox requests
+// use Roblox/WinInet without Browser/…, like the reference webblox relay.
 function webUserAgent(value) {
   return String(value)
     .replace(/Roblox\/Web\b[^;]*?\bDesktop\b/i, "Roblox/WinInet")
@@ -243,10 +244,11 @@ function deepFind(obj, re) {
 
 function hexValue(value) {
   if (typeof value === "number") return value.toString(16);
-  const text = String(value);
-  if (/^[A-Za-z0-9+/]+={0,2}$/.test(text) && /[^0-9a-f]/i.test(text)) {
+  const text = String(value).trim();
+  if (/^[0-9a-f]{32}$/i.test(text)) return text.toLowerCase();
+  if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text) && /[^0-9a-f]/i.test(text)) {
     try {
-      return [...atob(text)].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+      return [...atob(text.replace(/-/g, "+").replace(/_/g, "/"))].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
     } catch {
       return null;
     }
@@ -265,25 +267,33 @@ function ipHex(ip, bump = 0) {
 
 function qdmuxFqdn(joinScript) {
   const token = deepFind(joinScript, /^netstack.?token(value)?$/i);
-  const machine = joinScript.MachineAddress;
-  const port = joinScript.NetStackPort ?? joinScript.ServerPort;
+  const machine = joinScript.MachineAddress ?? deepFind(joinScript, /^machine.?address$/i);
+  const port = joinScript.NetStackPort ?? joinScript.ServerPort ?? deepFind(joinScript, /^netstack.?port$/i);
   const udmux = joinScript.UdmuxEndpoints?.[0]?.Address;
-  if (token == null || !machine || port == null || !udmux) return null;
+  if (token == null || machine == null || port == null || !udmux) return null;
+  const portNumber = Number(port);
+  if (!Number.isInteger(portNumber) || portNumber <= 0 || portNumber > 0xffff) return null;
   const machineHex = /^\d+\.\d+\.\d+\.\d+$/.test(String(machine)) ? ipHex(machine) : hexValue(machine);
   const relayHex = ipHex(udmux, 1);
   const tokenHex = hexValue(token);
   if (!machineHex || !relayHex || !tokenHex) return null;
-  return `${tokenHex}-${machineHex}-${Number(port).toString(16)}.${relayHex}.qdmux.roblox.com`;
+  // The engine builds the name from the raw bytes: 32 hex digits for the
+  // token, 8 each for the two IPv4 addresses and 4 for the port.
+  return `${tokenHex.padStart(32, "0")}-${machineHex.padStart(8, "0")}-${portNumber.toString(16).padStart(4, "0")}.${relayHex}.qdmux.roblox.com`;
 }
 
 function withGameFqdn(body) {
   try {
     const json = JSON.parse(new TextDecoder().decode(body));
-    const joinScript = json?.joinScript;
-    if (!joinScript || joinScript.gameFqdn) return body;
+    const raw = json?.joinScript;
+    if (!raw) return body;
+    const joinScript = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!joinScript || typeof joinScript !== "object") return body;
+    if (typeof joinScript.gameFqdn === "string" && joinScript.gameFqdn.trim()) return body;
     const fqdn = qdmuxFqdn(joinScript);
     if (!fqdn) return body;
     joinScript.gameFqdn = fqdn;
+    json.joinScript = typeof raw === "string" ? JSON.stringify(joinScript) : joinScript;
     return new TextEncoder().encode(JSON.stringify(json)).buffer;
   } catch {
     return body;
@@ -313,14 +323,17 @@ async function upstream({ url, method, headers, body }) {
     if (!DROP_REQUEST.has(key) && !key.startsWith("sec-")) out.set(key, value);
   }
   const roblox = ROBLOX_HOST.test(target.hostname);
-  const gameJoin = roblox && target.hostname === "gamejoin.roblox.com" && method === "POST";
+  const gameJoin = roblox && target.hostname === "gamejoin.roblox.com" && method === "POST" && /^\/v\d+\/join-/.test(target.pathname);
+  const engineRbxAgent = out.get("rbx-user-agent") || "";
   out.set("origin", roblox ? "https://www.roblox.com" : target.origin);
   out.set("referer", roblox ? "https://www.roblox.com/" : `${target.origin}/`);
   if (roblox) {
-    // Keep the engine's own web user agent for gamejoin too, so Roblox picks
-    // a server behind the qdmux WebTransport gateway.
+    // Keep the engine's own Roblox/Web rbx-user-agent on game joins: Roblox
+    // then picks a qdmux-reachable server and fills joinScript.gameFqdn.
     for (const name of ["rbx-user-agent", "user-agent"]) {
-      if (out.has(name)) out.set(name, webUserAgent(out.get(name)));
+      if (!out.has(name)) continue;
+      if (gameJoin && name === "rbx-user-agent" && /^Roblox\/Web\b/i.test(engineRbxAgent)) continue;
+      out.set(name, webUserAgent(out.get(name)));
     }
   }
   if (gameJoin) body = joinNamedServer(target, body);

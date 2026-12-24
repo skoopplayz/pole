@@ -76,11 +76,12 @@ function frameDocument(iframe) {
   }
 }
 
-// The Ottaplay player has a settings button and an FPS/ping info pill. The
-// Polestar stream hides them.
+// The Ottaplay player has a settings button, an FPS/ping info pill and tip
+// popups (the "Tip" notifications and gaming tips). The Polestar stream hides
+// them.
 const PLAYER_HIDE_STYLE_ID = "polestar-ottahide";
 const PLAYER_HIDE_STYLE = `
-.setting_icon, #videoSetting, .play_info { display:none !important; }
+.setting_icon, #videoSetting, .play_info, .gamingtips, .el-notification, .el-message { display:none !important; }
 `;
 
 function injectPlayerTheme(iframe) {
@@ -129,7 +130,32 @@ function launchError(doc) {
   return pageError(doc);
 }
 
-export function createKyroLauncher({ createFrame, releaseFrame, getHost, request }) {
+// Fast cloud sign-up: one spare Ottaplay account is made in the background and
+// kept for a short time. Credentials stay in this browser only.
+const ACCOUNT_POOL_KEY = "polestar-otta-accounts";
+const ACCOUNT_POOL_MAX = 1;
+const ACCOUNT_POOL_TTL = 20 * 60 * 1000;
+
+function readAccountPool() {
+  try {
+    const now = Date.now();
+    const list = JSON.parse(localStorage.getItem(ACCOUNT_POOL_KEY) || "[]");
+    if (!Array.isArray(list)) return [];
+    const fresh = list.filter((account) => account && typeof account.email === "string" && typeof account.password === "string" && now - Number(account.createdAt || 0) < ACCOUNT_POOL_TTL);
+    if (fresh.length !== list.length) localStorage.setItem(ACCOUNT_POOL_KEY, JSON.stringify(fresh));
+    return fresh;
+  } catch {
+    return [];
+  }
+}
+
+function writeAccountPool(list) {
+  try {
+    localStorage.setItem(ACCOUNT_POOL_KEY, JSON.stringify(list.slice(0, ACCOUNT_POOL_MAX)));
+  } catch {}
+}
+
+export function createKyroLauncher({ createFrame, releaseFrame, getHost, request, getSettings }) {
   const loader = document.createElement("div");
   loader.className = "kyro-loader";
   loader.hidden = true;
@@ -179,6 +205,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let currentGame = null;
   let coverUrl = "";
   let coverToken = 0;
+  let poolFrame = null;
+  let poolJob = 0;
+  let poolBusy = false;
 
   // ---------- loader ----------
   function setText(text) {
@@ -295,6 +324,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     busy = false;
     clearCover();
     syncMount();
+    if (poolEnabled()) window.setTimeout(() => { try { void prepareAccount(); } catch {} }, 700);
   }
 
   cancelButton.onclick = () => stop();
@@ -574,6 +604,98 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     try { vm.setDisplayGrade(); } catch {}
   }
 
+  // Adaptive stream quality (optional). Ottaplay's grades are 6 Speed,
+  // 7 Standard, 8 High, 9 Very-High and 10 Top. Start at Standard, lower the
+  // grade when the video drops frames, and raise it when the stream is smooth.
+  const MAX_ADAPTIVE_GRADE = 9;
+
+  function adaptiveQuality() {
+    try { return Boolean(getSettings?.()?.cloudAdaptiveQuality); } catch { return false; }
+  }
+
+  function adaptiveState(vm) {
+    let state = vm.__polestarAdaptive;
+    if (!state) {
+      let grades = Object.keys(vm.pixels || {}).map(Number).filter((grade) => Number.isFinite(grade) && grade <= MAX_ADAPTIVE_GRADE).sort((a, b) => a - b);
+      if (!grades.length) grades = [6, 7, 8, 9];
+      state = { grades, total: 0, dropped: 0, ratio: 0, sampled: false, lastSample: 0, lastChange: 0, low: 0, high: 0, lastSc: 0, seeded: false };
+      vm.__polestarAdaptive = state;
+    }
+    return state;
+  }
+
+  function applyGrade(vm, state, grade) {
+    try {
+      vm.display_grade = grade;
+      vm.setDisplayGrade();
+      state.lastChange = Date.now();
+      state.low = 0;
+      state.high = 0;
+    } catch {}
+  }
+
+  function adaptStreamQuality(doc, allowSet) {
+    const vm = findCloudPlayVm(doc);
+    if (!vm) return;
+    const state = adaptiveState(vm);
+    const video = doc.querySelector("#remoteVideo");
+    const ready = Boolean((video && video.videoWidth > 0) || vm.is_playing);
+    const scId = Number(vm.sc_id) || 0;
+    const now = Date.now();
+    if (state.lastSc !== scId) {
+      state.lastSc = scId;
+      state.total = 0;
+      state.dropped = 0;
+      state.ratio = 0;
+      state.sampled = false;
+      state.lastSample = 0;
+      state.lastChange = 0;
+      state.low = 0;
+      state.high = 0;
+      state.seeded = false;
+    }
+    if (!allowSet || !ready || scId <= 0) return;
+    const current = Number(vm.display_grade) || STANDARD_PIXELS;
+    if (!state.seeded) {
+      state.seeded = true;
+      if (state.grades.includes(STANDARD_PIXELS) && current < STANDARD_PIXELS) applyGrade(vm, state, STANDARD_PIXELS);
+      state.lastSample = now;
+      return;
+    }
+    if (now - state.lastSample < 1000) return;
+    state.lastSample = now;
+    let dt = 0;
+    let dd = 0;
+    try {
+      const quality = video && typeof video.getVideoPlaybackQuality === "function" ? video.getVideoPlaybackQuality() : null;
+      if (quality) {
+        const totalNow = Number(quality.totalVideoFrames) || 0;
+        const droppedNow = Number(quality.droppedVideoFrames) || 0;
+        if (totalNow >= state.total) {
+          dt = totalNow - state.total;
+          dd = Math.max(0, droppedNow - state.dropped);
+        }
+        state.total = totalNow;
+        state.dropped = droppedNow;
+      }
+    } catch {}
+    if (dt <= 4) return;
+    state.ratio = dd / dt;
+    state.sampled = true;
+    const worse = state.ratio > 0.08;
+    const better = state.ratio < 0.02;
+    state.low = worse ? state.low + 1 : 0;
+    state.high = better ? state.high + 1 : 0;
+    if (now - state.lastChange < 5000) return;
+    const below = state.grades.filter((grade) => grade < current);
+    const above = state.grades.filter((grade) => grade > current);
+    if (state.low >= 3 && below.length) {
+      applyGrade(vm, state, below[below.length - 1]);
+    } else if (state.high >= 5 && above.length) {
+      applyGrade(vm, state, above[0]);
+    }
+  }
+
   function startPixelLock(iframe, stale) {
     if (pixelTimer) clearInterval(pixelTimer);
     const apply = () => {
@@ -583,7 +705,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         return;
       }
       const current = frameDocument(iframe);
-      if (current) lockStandardPixels(current, true);
+      if (!current) return;
+      if (adaptiveQuality()) adaptStreamQuality(current, true);
+      else lockStandardPixels(current, true);
     };
     apply();
     pixelTimer = setInterval(apply, 1000);
@@ -661,7 +785,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         await sleep(300);
         continue;
       }
-      lockStandardPixels(current, false);
+      if (adaptiveQuality()) adaptStreamQuality(current, false);
+      else lockStandardPixels(current, false);
       const video = current.querySelector("#remoteVideo");
       if (video && video.videoWidth > 0 && !video.paused) return true;
       // Wait until the site's queue state is known (it starts with /jyapi/myqueue).
@@ -726,8 +851,107 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     return data;
   }
 
+  // ---------- fast sign-up: keep one spare Ottaplay account ready ----------
+  function poolEnabled() {
+    try { return Boolean(getSettings?.()?.cloudAccountPool); } catch { return false; }
+  }
+  function takePooledAccount() {
+    const list = readAccountPool();
+    const account = list.shift();
+    if (account) writeAccountPool(list);
+    return account || null;
+  }
+  function cleanupPoolFrame() {
+    if (!poolFrame) return;
+    const entry = poolFrame;
+    poolFrame = null;
+    try { entry.iframe.src = "about:blank"; } catch {}
+    try { if (entry.frame && typeof releaseFrame === "function") releaseFrame(entry.frame); } catch {}
+    try { entry.iframe.remove(); } catch {}
+  }
+  function cancelPoolJob() {
+    poolJob += 1;
+    poolBusy = false;
+    cleanupPoolFrame();
+  }
+  async function prepareAccount() {
+    if (!poolEnabled() || poolBusy || busy || liveFrame || !getHost?.()) return false;
+    if (readAccountPool().length >= ACCOUNT_POOL_MAX) return true;
+    poolJob += 1;
+    const id = poolJob;
+    poolBusy = true;
+    const iframe = document.createElement("iframe");
+    iframe.className = "kyro-pool-frame";
+    iframe.title = "Cloud account setup";
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.tabIndex = -1;
+    iframe.allow = "autoplay";
+    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
+    iframe.style.cssText = "position:fixed;left:-10000px;top:0;width:900px;height:700px;visibility:hidden;pointer-events:none;";
+    document.body.append(iframe);
+    let frameObj = null;
+    try {
+      frameObj = await createFrame(iframe);
+      if (id !== poolJob) return false;
+      poolFrame = { iframe, frame: frameObj };
+      const account = await signUp(frameObj, iframe, () => id !== poolJob, {});
+      if (id !== poolJob || !account) return false;
+      const list = readAccountPool();
+      if (list.length < ACCOUNT_POOL_MAX) writeAccountPool([{ ...account, createdAt: Date.now() }, ...list]);
+      return true;
+    } catch (error) {
+      console.warn("[kyro] spare account was not made:", error?.message || error);
+      return false;
+    } finally {
+      if (id === poolJob) {
+        cleanupPoolFrame();
+        poolBusy = false;
+      } else {
+        try { if (frameObj && typeof releaseFrame === "function") releaseFrame(frameObj); } catch {}
+        try { iframe.remove(); } catch {}
+      }
+    }
+  }
+
+  // Sign in with an account made earlier in the background.
+  async function loginAccount(frameObj, iframe, stale, account, { onStep, onText } = {}) {
+    const doc = () => frameDocument(iframe);
+    if (onStep) onStep("open");
+    if (onText) onText("Preparing your game…");
+    frameObj.go(LOGIN_URL);
+    const loginDoc = await waitFor(() => {
+      const current = doc();
+      if (!current) return null;
+      const email = current.querySelector("#email");
+      const password = current.querySelector("#password");
+      const button = current.querySelector('button[onclick="login()"]');
+      return email && password && button && email.getClientRects().length ? current : null;
+    }, 45000, "the sign-in page", stale);
+    const frameWindow = iframe.contentWindow;
+    if (!frameWindow) throw new Error("The sign-in page closed. Try again.");
+    setField(frameWindow, loginDoc.querySelector("#email"), account.email);
+    setField(frameWindow, loginDoc.querySelector("#password"), account.password);
+    await sleep(150);
+    const loginButton = loginDoc.querySelector('button[onclick="login()"]');
+    if (!loginButton) throw new Error("The sign-in button was not found.");
+    loginButton.click();
+    await waitFor(() => {
+      const current = doc();
+      if (!current) return null;
+      if (!current.querySelector("#email")) return current;
+      const toast = current.querySelector(".el-message");
+      const message = toast ? (toast.textContent || "").trim() : "";
+      if (message) throw new Error(message);
+      const popup = pageError(current);
+      if (popup) throw new Error(popup);
+      return null;
+    }, 45000, "the saved account to sign in", stale);
+    if (onText) onText("Preparing your game…");
+  }
+
   async function start(game) {
     if (busy) return;
+    cancelPoolJob();
     busy = true;
     currentGame = game;
     const session = ++generation;
@@ -973,7 +1197,18 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   async function run(game, iframe, session) {
     const stale = () => session !== generation;
     const ui = { onStep: setStep, onText: setText };
-    await signUp(frame, iframe, stale, ui);
+    const pooled = poolEnabled() ? takePooledAccount() : null;
+    if (pooled) {
+      try {
+        await loginAccount(frame, iframe, stale, pooled, ui);
+      } catch (error) {
+        if (stale()) return;
+        console.warn("[kyro] saved account sign-in failed, making a new account:", error?.message || error);
+        await signUp(frame, iframe, stale, ui);
+      }
+    } else {
+      await signUp(frame, iframe, stale, ui);
+    }
     await launchGame(game, iframe, stale, ui);
     if (stale()) return;
     loader.classList.add("is-live");
@@ -983,5 +1218,5 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     focusGame(iframe);
   }
 
-  return { start, stop };
+  return { start, stop, prepareAccount, isLive: () => Boolean(liveFrame) };
 }

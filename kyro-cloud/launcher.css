@@ -521,25 +521,6 @@ video::-webkit-media-controls {
   border-color: rgba(255, 255, 255, 0.45);
 }
 
-.focus-hint {
-  position: absolute;
-  left: 50%;
-  top: 14px;
-  z-index: 5;
-  max-width: 94vw;
-  transform: translateX(-50%);
-  overflow: hidden;
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.78);
-  color: #cfcfcf;
-  font-size: 11.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-
 .toast {
   position: fixed;
   left: 50%;
@@ -627,10 +608,6 @@ video::-webkit-media-controls {
 
   .panel h2 {
     font-size: 18px;
-  }
-
-  .focus-hint {
-    font-size: 10.5px;
   }
 
   .audio-btn {

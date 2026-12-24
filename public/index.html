@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#08080c" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Coursera" />
+    <link rel="apple-touch-icon" href="/cloak/coursera-192.png" />
     <title>New Tab</title>
     <link rel="stylesheet" href="/fonts/polestar-fonts.css" />
     <link rel="stylesheet" href="/style.css" />
@@ -84,7 +89,7 @@
     </main>
     <dialog class="settings-modal" id="settings-modal"><form method="dialog" class="settings-card" id="settings-form">
       <div class="settings-heading"><div><h2>Settings</h2></div><button class="icon-button" value="cancel" aria-label="Close settings">×</button></div>
-      <div class="settings-tabs"><button type="button" class="settings-tab active" data-pane="general">General</button><button type="button" class="settings-tab" data-pane="appearance">Appearance</button><button type="button" class="settings-tab" data-pane="privacy">Privacy</button></div>
+      <div class="settings-tabs"><button type="button" class="settings-tab active" data-pane="general">General</button><button type="button" class="settings-tab" data-pane="cloud">Cloud</button><button type="button" class="settings-tab" data-pane="appearance">Appearance</button><button type="button" class="settings-tab" data-pane="privacy">Privacy</button></div>
       <div class="settings-pane active" data-pane="general">
         <label>Search engine<select id="search-engine" hidden><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="brave">Brave Search</option><option value="bing">Bing</option><option value="startpage">Startpage</option></select></label>
         <div class="settings-engine-options" id="settings-engine-options" aria-label="Search engine"></div>
@@ -98,6 +103,11 @@
         <label class="toggle-row"><span><strong>Restore tabs on startup</strong><small>Reopen your saved tabs when Polestar loads.</small></span><input id="restore-tabs-toggle" type="checkbox" checked><b></b></label>
         <div hidden><input id="wisp-url" type="url" /><button type="button" id="use-hosted-wisp">Use this host’s Wisp</button><button type="button" id="retry-connection">Retry connection</button></div>
         <p class="connection-state" id="connection-state" role="status"><i></i> Checking Polestar Wisp status…</p>
+      </div>
+      <div class="settings-pane" data-pane="cloud">
+        <label class="toggle-row"><span><strong>Adaptive stream quality</strong><small>Raise and lower the Ottaplay stream quality when frames drop or the connection is smooth.</small></span><input id="cloud-quality-toggle" type="checkbox" /><b></b></label>
+        <label class="toggle-row"><span><strong>Keep a cloud account ready</strong><small>Make an Ottaplay account in the background so the next cloud game signs in faster. This uses Ottaplay sign-up and temporary mail.</small></span><input id="cloud-account-pool-toggle" type="checkbox" /><b></b></label>
+        <p class="setting-help">Adaptive quality lowers the stream from Standard when frames drop, and raises it when the stream is smooth. The account pool keeps one spare account for 20 minutes. Changes apply to the next cloud game.</p>
       </div>
       <div class="settings-pane" data-pane="appearance">
         <p class="setting-title">Theme</p>

@@ -28,7 +28,6 @@
   const connecting = $('connecting');
   const connectingText = $('connectingText');
   const audioBtn = $('audioBtn');
-  const focusHint = $('focusHint');
   const endedPanel = $('endedPanel');
   const endedBackBtn = $('endedBackBtn');
 
@@ -39,7 +38,6 @@
   let pingTimer = null;
   let disconnectTimer = null;
   let connectTimer = null;
-  let hintTimer = null;
 
   let pc = null;
   let pendingCandidates = [];
@@ -271,10 +269,6 @@
       clearTimeout(connectTimer);
       connectTimer = null;
     }
-    if (hintTimer) {
-      clearTimeout(hintTimer);
-      hintTimer = null;
-    }
     try {
       if (document.pointerLockElement) document.exitPointerLock();
     } catch {}
@@ -288,7 +282,6 @@
     streamEl.classList.remove('visible');
     streamEl.style.cursor = '';
     audioBtn.hidden = true;
-    focusHint.hidden = true;
     connecting.hidden = false;
   }
 
@@ -600,12 +593,6 @@
     streamEl.play().catch(() => {});
     notifyParent('live');
     audioBtn.hidden = false;
-    focusHint.hidden = false;
-    if (hintTimer) clearTimeout(hintTimer);
-    hintTimer = setTimeout(() => {
-      focusHint.hidden = true;
-      hintTimer = null;
-    }, 4000);
   }
 
   function setupStream(sess, iceServers, signalingWs) {
@@ -830,11 +817,6 @@
   streamEl.addEventListener('click', () => {
     if (!_dc) return;
     streamFocused = true;
-    focusHint.hidden = true;
-    if (hintTimer) {
-      clearTimeout(hintTimer);
-      hintTimer = null;
-    }
     try {
       if (navigator.keyboard && navigator.keyboard.lock) {
         const promise = navigator.keyboard.lock();
