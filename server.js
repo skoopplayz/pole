@@ -794,6 +794,41 @@ function parseWebstoreSearch(html) {
   }
   return results;
 }
+// A chosen starter list for the "For You" shelf. The store search is not
+// ranked well for a generic query, so look each pick up by its exact name.
+const WEBSTORE_FOR_YOU = [
+  "uBlock Origin Lite", "Tampermonkey", "Dark Reader", "SponsorBlock", "Bitwarden Password Manager",
+  "Google Translate", "Grammarly", "Privacy Badger", "Wappalyzer", "Vimium", "StayFocusd", "Extensity"
+];
+app.get("/api/webstore/foryou", async (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const now = Date.now();
+  const cached = webstoreSearchCache.get("__foryou__");
+  if (cached && cached.until > now) return response.json({ results: cached.results });
+  try {
+    const results = (await Promise.all(WEBSTORE_FOR_YOU.map(async (name) => {
+      const key = `name:${name}`;
+      const hit = webstoreSearchCache.get(key);
+      if (hit && hit.until > now) return hit.results[0] || null;
+      const upstream = await fetch(`https://chromewebstore.google.com/search/${encodeURIComponent(name)}?hl=en&gl=US`, {
+        headers: { "User-Agent": AI_USER_AGENT, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
+        signal: AbortSignal.timeout(15000)
+      }).catch(() => null);
+      if (!upstream?.ok) return null;
+      const found = parseWebstoreSearch(await upstream.text());
+      webstoreSearchCache.set(key, { until: now + 10 * 60 * 1000, results: found.slice(0, 1) });
+      return found[0] || null;
+    }))).filter(Boolean);
+    const seen = new Set();
+    const unique = results.filter((item) => !seen.has(item.id) && seen.add(item.id));
+    if (unique.length) webstoreSearchCache.set("__foryou__", { until: now + 5 * 60 * 1000, results: unique });
+    if (webstoreSearchCache.size > 120) webstoreSearchCache.delete(webstoreSearchCache.keys().next().value);
+    response.json({ results: unique });
+  } catch (error) {
+    console.error("Polestar Web Store For You failed:", error && error.message);
+    response.json({ results: [] });
+  }
+});
 app.get("/api/webstore/search", async (request, response) => {
   const query = String(request.query.q || "").trim().slice(0, 120);
   response.setHeader("Cache-Control", "no-store");

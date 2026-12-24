@@ -158,6 +158,8 @@ body[data-theme=light] .page-load-line { background: #17171c; }
 .tab-context-menu button:hover .context-menu-icon,
 .tab-context-menu button:focus-visible .context-menu-icon { color: var(--ink); }
 .context-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-menu-hint { flex: none; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.site-context-panel { max-height: calc(100vh - 16px); overflow-y: auto; }
 .context-menu-divider { height: 1px; margin: 4px 6px; background: var(--chrome-edge); }
 .tab-context-menu button.danger { color: #e97070; }
 .tab-context-menu button.danger:hover,

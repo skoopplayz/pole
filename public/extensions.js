@@ -46,7 +46,7 @@ export function createExtensionsPage({ getInstalled, onInstall, onToggle, onUnin
   const installedList = page.querySelector(".extensions-installed");
   const resultsTitle = page.querySelector(".extensions-results-title");
   const grid = page.querySelector(".extensions-grid");
-  const state = { results: [], pending: new Set(), searchId: 0 };
+  const state = { results: [], pending: new Set(), searchId: 0, loadedForYou: false };
 
   function setStatus(text) {
     status.textContent = text || "";
@@ -214,12 +214,36 @@ export function createExtensionsPage({ getInstalled, onInstall, onToggle, onUnin
     }
   }
 
+  async function loadForYou() {
+    if (state.loadedForYou) return;
+    state.loadedForYou = true;
+    const current = ++state.searchId;
+    resultsTitle.textContent = "For You";
+    if (state.results.length) { renderResults(); return; }
+    setStatus("Loading extensions…");
+    try {
+      const response = await fetch("/api/webstore/foryou", { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error("The Chrome Web Store is unavailable. Search for an extension above.");
+      const data = await response.json();
+      if (current !== state.searchId) return;
+      state.results = Array.isArray(data.results) ? data.results.slice(0, 12) : [];
+      setStatus(state.results.length ? "" : "No extensions found. Search the Chrome Web Store above.");
+      renderResults();
+    } catch (error) {
+      if (current !== state.searchId) return;
+      state.results = [];
+      renderResults();
+      setStatus(error.message || "The Chrome Web Store is unavailable. Search for an extension above.");
+    }
+  }
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     void search(input.value);
   });
 
   refresh();
+  void loadForYou();
   onRender();
-  return { page, load: refresh, refresh, search };
+  return { page, load: () => { refresh(); void loadForYou(); }, refresh, search, loadForYou };
 }

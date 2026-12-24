@@ -8,6 +8,7 @@ import { createExtensionsPage } from "./extensions.js";
 import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
+import { initContextPanel } from "./contextpanel.js";
 import { engineLogo, proxyEngineLogo } from "./engine-logos.js";
 import { initBootScreen, warmAssets } from "./preloader.js";
 import { createSoundKit } from "./sound.js";
@@ -135,7 +136,10 @@ function renderIcons() {
 }
 function activeTab() { return tabs.find((tab) => tab.id === activeTabId); }
 function canFavoriteTab(tab) { return Boolean(tab && !tab.isNewTab && !tab.internal && !tab.blank && /^https?:\/\//i.test(tab.url || "")); }
-function updateBookmarkButton() { const tab = activeTab(); const allowed = canFavoriteTab(tab); const bookmarked = allowed && bookmarks.some((bookmark) => bookmark.url === tab.url); elements.bookmarkPage.disabled = !allowed; elements.bookmarkPage.classList.toggle("selected-control", Boolean(bookmarked)); elements.bookmarkPage.title = !allowed ? "System pages can't be favorited" : bookmarked ? "Remove favorite" : "Favorite page"; elements.bookmarkPage.querySelector("span").textContent = bookmarked ? "Remove favorite" : "Favorite page"; const topFavorite = document.querySelector("#page-favorite"); topFavorite.hidden = !allowed; topFavorite.classList.toggle("selected-control", Boolean(bookmarked)); topFavorite.title = bookmarked ? "Remove favorite" : "Favorite page"; topFavorite.setAttribute("aria-label", topFavorite.title); topFavorite.setAttribute("aria-pressed", String(Boolean(bookmarked))); }
+function updateBookmarkButton() { const tab = activeTab(); const allowed = canFavoriteTab(tab); const bookmarked = allowed && bookmarks.some((bookmark) => bookmark.url === tab.url); elements.bookmarkPage.disabled = !allowed; elements.bookmarkPage.classList.toggle("selected-control", Boolean(bookmarked)); elements.bookmarkPage.title = !allowed ? "System pages can't be favorited" : bookmarked ? "Remove favorite" : "Favorite page"; elements.bookmarkPage.querySelector("span").textContent = bookmarked ? "Remove favorite" : "Favorite page";   const topFavorite = document.querySelector("#page-favorite");
+  topFavorite.hidden = !allowed;
+  const topExtensions = document.querySelector("#page-extensions");
+  if (topExtensions) topExtensions.hidden = false; topFavorite.classList.toggle("selected-control", Boolean(bookmarked)); topFavorite.title = bookmarked ? "Remove favorite" : "Favorite page"; topFavorite.setAttribute("aria-label", topFavorite.title); topFavorite.setAttribute("aria-pressed", String(Boolean(bookmarked))); }
 function renderRecents() {
   elements.recentGrid.replaceChildren();
   if (!settings.recents || !recentPages.length) { const message = document.createElement("p"); message.className = "empty-recents"; message.textContent = settings.recents ? "Sites you visit will appear here." : "Recent pages are disabled in Privacy settings."; elements.recentGrid.append(message); return; }
@@ -1697,6 +1701,7 @@ document.querySelector("#page-forward").onclick = () => activeFrameAction("forwa
 document.querySelector("#page-reload").onclick = () => activeFrameAction("reload");
 document.querySelector("#page-fullscreen").onclick = toggleFullscreen;
 document.querySelector("#page-favorite").onclick = toggleBookmark;
+document.querySelector("#page-extensions")?.addEventListener("click", () => openInternal("extensions"));
 document.querySelector("#page-split").onclick = toggleSplitScreen;
 document.querySelector("#page-store")?.remove();
 
@@ -2244,6 +2249,61 @@ closeTab = function(id) {
   };
   setTimeout(finish, settings.reducedMotion ? 0 : 150);
 };
+function contextFavicon(tab) {
+  if (!tab) return "sparkles";
+  if (tab.internal === "roblox") return "gamepad-2";
+  if (tab.internal) return internalIcon(tab.internal);
+  if (tab.isNewTab) return "plus";
+  const src = faviconForUrl(tab.url);
+  if (!src) return "world";
+  const image = document.createElement("img");
+  image.src = src;
+  image.alt = "";
+  return image;
+}
+function contextCopy(text) {
+  const value = String(text || "");
+  if (!value) return;
+  navigator.clipboard.writeText(value).then(() => toast("Copied."), () => toast("Could not copy."));
+}
+function contextDownload(url, name) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name || "";
+  link.rel = "noopener";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+function contextSearchWeb() {
+  const tab = activeTab();
+  if (tab?.isNewTab && !tab.blank) {
+    elements.startSearch?.focus?.();
+    return;
+  }
+  createTab();
+  window.setTimeout(() => document.querySelector("#start-search-input")?.focus?.(), 60);
+}
+initContextPanel({
+  actions: {
+    activeTab,
+    currentUrl: () => activeTab()?.url || "",
+    favicon: contextFavicon,
+    canFavorite: canFavoriteTab,
+    isFavorite: (tab) => Boolean(tab && bookmarks.some((bookmark) => bookmark.url === tab.url)),
+    favorite: () => toggleBookmark(),
+    back: () => activeFrameAction("back"),
+    forward: () => activeFrameAction("forward"),
+    reload: () => activeFrameAction("reload"),
+    openTab: (url) => { createTab(url); },
+    copy: contextCopy,
+    download: contextDownload,
+    openExtensions: () => openInternal("extensions"),
+    openSearch: contextSearchWeb,
+    searchUrl: (query) => `${SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.duckduckgo}${encodeURIComponent(query)}`,
+    tabForSource: (source) => tabs.find((tab) => tab.frame?.element?.contentWindow === source) || null
+  }
+});
 window.setInterval(updateTabAudioButtons, 800);
 if (!localStorage.getItem("polestar-setup-complete")) openSetup();
 

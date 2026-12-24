@@ -462,28 +462,10 @@ export function createAiPage({ icon, onRender }) {
     const empty = document.createElement("div");
     empty.className = "ai-empty";
     const title = document.createElement("strong");
-    title.textContent = "Ask anything";
+    title.textContent = "Duck AI";
     const text = document.createElement("p");
-    text.textContent = "Pick a model and type a prompt. No account is needed.";
-    const providers = document.createElement("div");
-    providers.className = "ai-providers";
-    const seen = new Set();
-    for (const model of stateData.models) {
-      if (seen.has(model.provider)) continue;
-      seen.add(model.provider);
-      const chip = document.createElement("span");
-      chip.className = "ai-provider-chip";
-      if (model.logo) {
-        const image = document.createElement("img");
-        image.className = "ai-provider-logo";
-        image.src = model.logo;
-        image.alt = "";
-        chip.append(image);
-      }
-      chip.append(document.createTextNode(model.providerName || model.provider));
-      providers.append(chip);
-    }
-    empty.append(title, text, providers);
+    text.textContent = "Ask anything. Pick a model and type a prompt. No account is needed.";
+    empty.append(title, text);
     thread.append(empty);
   }
 
@@ -517,17 +499,13 @@ export function createAiPage({ icon, onRender }) {
     const model = currentModel();
     if (model) {
       modelLabel.textContent = model.name;
-      if (model.logo) {
-        modelLogo.src = model.logo;
-        modelLogo.alt = model.providerName ? `${model.providerName} logo` : "";
-        modelLogo.hidden = false;
-      } else {
-        modelLogo.hidden = true;
-      }
-      if (model.makerLogo) {
-        modelMaker.src = model.makerLogo;
-        modelMaker.alt = model.maker ? `${model.maker} logo` : "";
-        modelMaker.title = model.maker || "";
+      modelLogo.hidden = true;
+      const iconUrl = model.makerLogo || model.logo;
+      const iconName = model.maker || model.providerName || "Model";
+      if (iconUrl) {
+        modelMaker.src = iconUrl;
+        modelMaker.alt = `${iconName} logo`;
+        modelMaker.title = iconName;
         modelMaker.hidden = false;
       } else {
         modelMaker.hidden = true;
@@ -543,59 +521,51 @@ export function createAiPage({ icon, onRender }) {
 
   function buildModelMenu() {
     modelMenu.replaceChildren();
-    const groups = new Map();
+    const section = document.createElement("div");
+    section.className = "ai-provider-group";
+    const head = document.createElement("div");
+    head.className = "ai-provider-head";
+    const providerLogo = stateData.models.find((model) => model.logo)?.logo;
+    if (providerLogo) {
+      const image = document.createElement("img");
+      image.className = "ai-provider-logo";
+      image.src = providerLogo;
+      image.alt = "";
+      head.append(image);
+    }
+    const providerName = document.createElement("span");
+    providerName.textContent = "Duck AI";
+    head.append(providerName);
+    section.append(head);
     for (const model of stateData.models) {
-      const key = model.provider || "ai";
-      if (!groups.has(key)) groups.set(key, { providerName: model.providerName || model.provider || "AI", logo: model.logo, models: [] });
-      groups.get(key).models.push(model);
-    }
-    for (const group of groups.values()) {
-      const section = document.createElement("div");
-      section.className = "ai-provider-group";
-      const head = document.createElement("div");
-      head.className = "ai-provider-head";
-      if (group.logo) {
-        const image = document.createElement("img");
-        image.className = "ai-provider-logo";
-        image.src = group.logo;
-        image.alt = "";
-        head.append(image);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.model = model.id;
+      button.setAttribute("role", "option");
+      const iconUrl = model.makerLogo || model.logo;
+      if (iconUrl) {
+        const maker = document.createElement("img");
+        maker.className = "ai-maker-logo";
+        maker.src = iconUrl;
+        maker.alt = model.maker ? `${model.maker} logo` : "";
+        maker.title = model.maker || "";
+        button.append(maker);
       }
-      const name = document.createElement("span");
-      name.textContent = group.providerName;
-      head.append(name);
-      section.append(head);
-      for (const model of group.models) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.dataset.model = model.id;
-        button.setAttribute("role", "option");
-        const label = document.createElement("span");
-        label.className = "ai-model-option";
-        const strong = document.createElement("strong");
-        strong.textContent = model.name;
-        const small = document.createElement("small");
-        small.textContent = model.description || "";
-        label.append(strong, small);
-        if (model.makerLogo) {
-          const maker = document.createElement("img");
-          maker.className = "ai-maker-logo";
-          maker.src = model.makerLogo;
-          maker.alt = model.maker ? `${model.maker} logo` : "";
-          maker.title = model.maker || "";
-          button.append(maker);
-        }
-        button.append(label, icon("check"));
-        button.onclick = () => {
-          stateData.model = model.id;
-          try { localStorage.setItem(MODEL_KEY, model.id); } catch {}
-          updateTrigger();
-          closeModelMenu();
-        };
-        section.append(button);
-      }
-      modelMenu.append(section);
+      const label = document.createElement("span");
+      label.className = "ai-model-option";
+      const strong = document.createElement("strong");
+      strong.textContent = model.name;
+      label.append(strong);
+      button.append(label, icon("check"));
+      button.onclick = () => {
+        stateData.model = model.id;
+        try { localStorage.setItem(MODEL_KEY, model.id); } catch {}
+        updateTrigger();
+        closeModelMenu();
+      };
+      section.append(button);
     }
+    modelMenu.append(section);
     onRender();
     updateTrigger();
   }

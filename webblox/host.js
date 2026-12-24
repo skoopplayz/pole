@@ -667,6 +667,23 @@ function loadScript(src) {
   });
 }
 
+// The engine prefers WebGPU when navigator.gpu exists, but the browser can
+// still fail to give an adapter, or one without BC/ETC2 texture compression.
+// The engine then stops with "Check the console and reload." Ask for WebGL
+// instead on those machines so the game still starts.
+async function ensureRenderer() {
+  const url = new URL(location.href);
+  if (url.searchParams.has("renderer")) return;
+  let webgpu = false;
+  try {
+    const adapter = navigator.gpu ? await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) : null;
+    webgpu = Boolean(adapter && (adapter.features.has("texture-compression-bc") || adapter.features.has("texture-compression-etc2")));
+  } catch {}
+  if (webgpu) return;
+  url.searchParams.set("renderer", "webgl");
+  history.replaceState(history.state, "", url);
+}
+
 async function boot() {
   if (!window.crossOriginIsolated) {
     throw new Error("This page is not cross-origin isolated, so the engine cannot use shared memory.");
@@ -678,6 +695,7 @@ async function boot() {
   // The engine only joins experiences: without a place it logs "no startup
   // place id" and exits, so pick one here first.
   if (!placeId || !/^[1-9]\d{0,18}$/.test(placeId)) return showLauncher();
+  await ensureRenderer();
   say("Checking your Roblox session…");
   await ensureSession();
   notifyParentSignedIn();
@@ -688,7 +706,32 @@ async function boot() {
   await loadScript(`${ENGINE_BASE}/WasmPlayer.js`);
 }
 
+function showBootError(error) {
+  const message = error?.message || String(error);
+  say(message);
+  const overlay = document.getElementById("loading-overlay");
+  if (!overlay) return;
+  if (document.querySelector(".launcher")) return;
+  overlay.hidden = false;
+  overlay.setAttribute("aria-busy", "false");
+  overlay.classList.add("has-error");
+  const panel = overlay.querySelector(".loading-error-panel");
+  if (!panel) return;
+  panel.hidden = false;
+  const title = panel.querySelector("#loading-error-title");
+  const text = panel.querySelector("#loading-error-message");
+  const code = panel.querySelector("#loading-error-code");
+  if (title) title.textContent = "Roblox could not start";
+  if (text) text.textContent = message;
+  if (code) code.textContent = "If this keeps happening, open the browser console for details.";
+  const leave = panel.querySelector("#loading-error-leave");
+  if (leave && !leave.dataset.bound) {
+    leave.dataset.bound = "1";
+    leave.addEventListener("click", () => { location.assign(ROOT.href); });
+  }
+}
+
 boot().catch((error) => {
   console.error("[blox]", error);
-  say(error.message || String(error));
+  showBootError(error);
 });

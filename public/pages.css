@@ -105,6 +105,9 @@
   justify-content:space-between; z-index:20;
 }
 #page-address .page-toolbar,#page-address .page-actions { position:static; min-width:0; }
+#page-address .page-actions #page-extensions { display:grid; place-items:center; width:26px; height:28px; background:transparent; color:inherit; border-radius:5px; }
+#page-address .page-actions #page-extensions[hidden] { display:none; }
+#page-address .page-actions #page-extensions svg { width:16px; height:16px; }
 .toolbar-search-anchor { position:relative; width:100%; min-width:0; z-index:20; }
 #page-address .toolbar-search-anchor .page-url {
   position:relative; width:100%; height:32px; margin:0;
@@ -485,7 +488,6 @@ body[data-theme=light] :is(.ai-model-maker,.ai-maker-logo)[src$="deepseek-logo.s
 .ai-model-menu button:hover { background:var(--chrome-tile); }
 .ai-model-option { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .ai-model-option strong { font-weight:500; }
-.ai-model-option small { color:var(--muted); font-size:11px; line-height:1.35; }
 .ai-model-menu button svg { width:15px; height:15px; flex:none; }
 .ai-model-menu button:not([aria-selected=true]) svg { visibility:hidden; }
 .ai-state:not([hidden]) {
