@@ -493,7 +493,7 @@ const cloud = createCloudPage({
   startKyro: game => { launchCloudGame(game); }
 });
 // Agent bridge: lets the AI page read and control the last website tab.
-const AGENT_MAX_ELEMENTS = 70;
+const AGENT_MAX_ELEMENTS = 160;
 let agentState = { tabId: null, elements: [] };
 let agentChosenTabId = null;
 function agentTargetTab() {
@@ -519,19 +519,112 @@ function agentDocOf(tab) {
 function agentSleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 function agentLabel(el) {
   const tag = el.tagName.toLowerCase();
-  const text = (el.getAttribute("aria-label") || el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+  const type = String(el.getAttribute("type") || "").toLowerCase();
+  const clean = (value) => String(value || "").replace(/\s+/g, " ").trim();
+  let labelledby = "";
+  const ids = el.getAttribute("aria-labelledby");
+  if (ids) {
+    try {
+      labelledby = ids.split(/\s+/).map((id) => el.ownerDocument.getElementById(id)?.textContent || "").join(" ");
+    } catch {}
+  }
+  let labels = "";
+  try {
+    if (el.labels && el.labels.length) labels = Array.from(el.labels).map((label) => label.innerText || label.textContent || "").join(" ");
+  } catch {}
+  const text = clean(el.getAttribute("aria-label") || labelledby || labels);
+  const visible = clean(el.innerText || el.textContent || "");
   const placeholder = el.getAttribute("placeholder") || "";
   const title = el.getAttribute("title") || "";
-  const value = (tag === "input" || tag === "button") && ["submit", "button", "reset"].includes(String(el.type || "").toLowerCase()) ? el.value : "";
-  const raw = text || value || placeholder || title || el.getAttribute("name") || el.getAttribute("alt") || "";
-  return String(raw).replace(/\s+/g, " ").trim().slice(0, 90);
+  const value = (tag === "input" || tag === "button") && ["submit", "button", "reset"].includes(type) ? el.value : "";
+  const raw = text || visible || value || placeholder || title || el.getAttribute("name") || el.getAttribute("alt") || "";
+  return clean(raw).slice(0, 100);
 }
 function agentVisible(el) {
   try {
-    if (!el.getClientRects().length) return false;
-    const style = el.ownerDocument.defaultView.getComputedStyle(el);
-    return style.visibility !== "hidden" && style.display !== "none";
+    let node = el;
+    while (node && node.nodeType === 1) {
+      if (node.hidden) return false;
+      const style = node.ownerDocument.defaultView.getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") return false;
+      const root = node.getRootNode?.();
+      node = node.parentElement || (root && root.host) || null;
+    }
+    return true;
   } catch { return false; }
+}
+function agentRoots(doc) {
+  const roots = [];
+  const queue = [doc];
+  while (queue.length && roots.length < 40) {
+    const root = queue.shift();
+    roots.push(root);
+    let all = [];
+    try { all = Array.from(root.querySelectorAll("*")); } catch {}
+    for (const el of all) if (el.shadowRoot) queue.push(el.shadowRoot);
+  }
+  return roots;
+}
+function agentTextOf(root) {
+  let out = "";
+  const walk = (node) => {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      const value = node.nodeValue || "";
+      if (value.trim()) out += value + " ";
+      return;
+    }
+    if (node.nodeType !== 11 && node.nodeType !== 1) return;
+    if (node.nodeType === 1) {
+      const tag = node.tagName.toLowerCase();
+      if (["script", "style", "noscript", "template"].includes(tag)) return;
+      if (node.shadowRoot) walk(node.shadowRoot);
+    }
+    for (const child of node.childNodes || []) walk(child);
+  };
+  walk(root);
+  return out.replace(/\s+/g, " ").trim();
+}
+function agentDeepActive(doc) {
+  let active = doc?.activeElement || null;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
+}
+function agentClickElement(el) {
+  const win = el.ownerDocument.defaultView;
+  try { el.scrollIntoView({ block: "center", inline: "center" }); } catch {}
+  try { if (typeof el.focus === "function") el.focus({ preventScroll: true }); } catch {}
+  let rect = { left: 0, top: 0, width: 0, height: 0 };
+  try { rect = el.getBoundingClientRect(); } catch {}
+  const clientX = Math.round(rect.left + rect.width / 2);
+  const clientY = Math.round(rect.top + rect.height / 2);
+  const base = { bubbles: true, cancelable: true, composed: true, view: win, clientX, clientY, screenX: clientX, screenY: clientY, button: 0, detail: 1 };
+  const pointer = (name, buttons) => { try { el.dispatchEvent(new win.PointerEvent(name, { ...base, buttons, pointerId: 1, pointerType: "mouse", isPrimary: true })); } catch {} };
+  const mouse = (name, buttons) => { try { el.dispatchEvent(new win.MouseEvent(name, { ...base, buttons })); } catch {} };
+  pointer("pointerover", 0); mouse("mouseover", 0); pointer("pointerenter", 0); mouse("mouseenter", 0);
+  pointer("pointerdown", 1); mouse("mousedown", 1);
+  pointer("pointerup", 0); mouse("mouseup", 0);
+  try {
+    if (typeof el.click === "function") el.click();
+    else el.dispatchEvent(new win.MouseEvent("click", { ...base, buttons: 0 }));
+  } catch {
+    el.dispatchEvent(new win.MouseEvent("click", { ...base, buttons: 0 }));
+  }
+}
+function agentSelectOption(el, wantedValue) {
+  const wanted = String(wantedValue ?? "").trim().toLowerCase();
+  if (!wanted) return null;
+  const options = Array.from(el.options || []);
+  const option = options.find((entry) => entry.value.toLowerCase() === wanted)
+    || options.find((entry) => (entry.textContent || "").trim().toLowerCase() === wanted)
+    || options.find((entry) => (entry.textContent || "").trim().toLowerCase().includes(wanted));
+  if (!option) return null;
+  const win = el.ownerDocument.defaultView;
+  try { if (typeof el.focus === "function") el.focus({ preventScroll: true }); } catch {}
+  el.value = option.value;
+  try { el.dispatchEvent(new win.Event("input", { bubbles: true, composed: true })); } catch { el.dispatchEvent(new win.Event("input", { bubbles: true })); }
+  try { el.dispatchEvent(new win.Event("change", { bubbles: true, composed: true })); } catch { el.dispatchEvent(new win.Event("change", { bubbles: true })); }
+  return option;
 }
 function agentDocs(tab) {
   const docs = [];
@@ -560,31 +653,64 @@ async function agentObserve() {
   if (!doc) return { ok: false, error: "The website tab has no readable page yet. Wait for it to load and try again." };
   const docs = agentDocs(tab);
   const elements = [];
-  const selector = "a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=textbox], [contenteditable=true], [onclick]";
+  const selector = [
+    "a[href]", "button", "input", "textarea", "select", "summary",
+    "[role=button]", "[role=link]", "[role=textbox]", "[role=searchbox]", "[role=combobox]",
+    "[role=menuitem]", "[role=menuitemcheckbox]", "[role=menuitemradio]", "[role=option]",
+    "[role=tab]", "[role=checkbox]", "[role=radio]", "[role=switch]", "[role=slider]",
+    "[contenteditable=true]", "[contenteditable='']", "[onclick]"
+  ].join(", ");
   for (const d of docs) {
-    let nodes = [];
-    try { nodes = Array.from(d.querySelectorAll(selector)); } catch {}
-    for (const el of nodes) {
+    for (const root of agentRoots(d)) {
+      let nodes = [];
+      try { nodes = Array.from(root.querySelectorAll(selector)); } catch {}
+      for (const el of nodes) {
+        if (elements.length >= AGENT_MAX_ELEMENTS) break;
+        if (!agentVisible(el)) continue;
+        const tag = el.tagName.toLowerCase();
+        const type = String(el.getAttribute("type") || "").toLowerCase();
+        const role = el.getAttribute("role") || "";
+        if (tag === "input" && type === "hidden") continue;
+        const label = agentLabel(el);
+        if (!label && tag !== "input" && tag !== "textarea" && tag !== "select" && !role) continue;
+        const kind = role ? `[role=${role}]` : (type ? `[type=${type}]` : "");
+        const parts = [`[${elements.length}] ${tag}${kind} "${label || role || type || tag}"`];
+        if (el.disabled || el.getAttribute("aria-disabled") === "true") parts.push("(disabled)");
+        if (el.getAttribute("aria-expanded") !== null) parts.push(`(expanded=${el.getAttribute("aria-expanded")})`);
+        if (el.getAttribute("aria-checked") !== null) parts.push(`(checked=${el.getAttribute("aria-checked")})`);
+        if (tag === "input" && (type === "checkbox" || type === "radio")) parts.push(el.checked ? "(checked)" : "(not checked)");
+        if (el.getAttribute("aria-selected") !== null) parts.push(`(selected=${el.getAttribute("aria-selected")})`);
+        if (el.required || el.getAttribute("aria-required") === "true") parts.push("(required)");
+        if (tag === "a" && el.getAttribute("href")) parts.push(`-> ${String(el.getAttribute("href")).slice(0, 100)}`);
+        if (tag === "input" || tag === "textarea") {
+          const current = String(el.value || "").slice(0, 60);
+          if (type === "password" && current) parts.push("(filled)");
+          else if (current) parts.push(`(value="${current.replace(/\s+/g, " ")}")`);
+        }
+        if (tag === "select") {
+          const chosen = el.selectedOptions && el.selectedOptions[0];
+          if (chosen) parts.push(`(selected="${String(chosen.textContent || chosen.value || "").trim().slice(0, 50)}")`);
+        }
+        elements.push({ el, desc: parts.join(" ") });
+      }
       if (elements.length >= AGENT_MAX_ELEMENTS) break;
-      if (!agentVisible(el)) continue;
-      const tag = el.tagName.toLowerCase();
-      const type = String(el.getAttribute("type") || "").toLowerCase();
-      if (tag === "input" && type === "hidden") continue;
-      const label = agentLabel(el);
-      if (!label && tag !== "input" && tag !== "textarea" && tag !== "select") continue;
-      const parts = [`[${elements.length}] ${tag}${type ? `[type=${type}]` : ""} "${label || type || tag}"`];
-      if (el.disabled) parts.push("(disabled)");
-      if (el.getAttribute("aria-expanded")) parts.push(`(expanded=${el.getAttribute("aria-expanded")})`);
-      if (tag === "input" && (type === "checkbox" || type === "radio")) parts.push(el.checked ? "(checked)" : "(not checked)");
-      if (tag === "a" && el.getAttribute("href")) parts.push(`-> ${String(el.getAttribute("href")).slice(0, 100)}`);
-      if (tag === "input" || tag === "textarea") { const current = String(el.value || "").slice(0, 40); if (current && type !== "password") parts.push(`(value="${current.replace(/\s+/g, " ")}")`); }
-      elements.push({ el, desc: parts.join(" ") });
     }
     if (elements.length >= AGENT_MAX_ELEMENTS) break;
   }
   agentState = { tabId: tab.id, elements };
-  const text = docs.map((d) => { try { return d.body?.innerText || ""; } catch { return ""; } }).join("\n")
-    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
+  const text = docs.map((d) => {
+    let out = "";
+    try { out = d.body?.innerText || ""; } catch {}
+    try {
+      for (const root of agentRoots(d)) {
+        if (root === d) continue;
+        const shadowText = agentTextOf(root);
+        if (shadowText) out += `\n${shadowText}`;
+      }
+    } catch {}
+    return out;
+  }).join("\n")
+    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 7000);
   let scroll = "";
   try {
     const win = doc.defaultView;
@@ -621,8 +747,20 @@ async function agentWaitForNavigation(tab, timeout = 14000) {
 }
 function agentPressKey(doc, key) {
   const win = doc.defaultView;
-  const target = doc.activeElement || doc.body;
+  const target = agentDeepActive(doc) || doc.body;
   try {
+    if (key === "Tab") {
+      const focusables = [];
+      for (const root of agentRoots(doc)) {
+        let nodes = [];
+        try { nodes = Array.from(root.querySelectorAll("a[href], button, input, textarea, select, [tabindex]:not([tabindex='-1']), [contenteditable=true]")); } catch {}
+        for (const el of nodes) if (!el.disabled && agentVisible(el)) focusables.push(el);
+      }
+      const index = focusables.indexOf(target);
+      const next = focusables[(index + 1 + focusables.length) % focusables.length] || focusables[0];
+      if (next) next.focus();
+      return;
+    }
     const down = new win.KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, composed: true });
     const allowed = target.dispatchEvent(down);
     if (key === "Enter" && allowed) {
@@ -664,50 +802,67 @@ async function agentActRaw(rawAction) {
   } else if (type === "click") {
     const item = elementAt(action.index);
     if (!item) return fail("That element is not on the page now.");
+    if (item.el.disabled || item.el.getAttribute("aria-disabled") === "true") return fail("That element is disabled.");
     try {
-      item.el.scrollIntoView({ block: "center", inline: "center" });
-      if (typeof item.el.focus === "function") item.el.focus({ preventScroll: true });
-      item.el.click();
+      agentClickElement(item.el);
     } catch (error) { return fail(`Click failed: ${error.message}`); }
     detail = `Clicked ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
     await agentSettle(tab, before);
-  } else if (type === "type") {
+  } else if (type === "type" || type === "fill") {
     const item = elementAt(action.index);
     if (!item) return fail("That field is not on the page now.");
-    const text = String(action.text ?? "");
+    const text = String(action.text ?? action.value ?? "");
     const el = item.el;
+    let selectedLabel = "";
     try {
       el.scrollIntoView({ block: "center", inline: "center" });
       if (typeof el.focus === "function") el.focus({ preventScroll: true });
       const win = el.ownerDocument.defaultView;
-      if (el.isContentEditable) {
-        el.textContent = text;
-        el.dispatchEvent(new win.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+      if (el.tagName === "SELECT") {
+        const option = agentSelectOption(el, text);
+        if (!option) return fail("That option is not in the dropdown.");
+        selectedLabel = String(option.textContent || option.value || "").trim();
+      } else if (el.isContentEditable) {
+        if (!text) {
+          el.textContent = "";
+        } else {
+          let inserted = false;
+          try {
+            const selection = win.getSelection();
+            const range = el.ownerDocument.createRange();
+            range.selectNodeContents(el);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            inserted = el.ownerDocument.execCommand("insertText", false, text);
+          } catch {}
+          if (!inserted) el.textContent = text;
+        }
+        try { el.dispatchEvent(new win.InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text })); }
+        catch { el.dispatchEvent(new win.Event("input", { bubbles: true })); }
       } else {
         const proto = el.tagName === "TEXTAREA" ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
         const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        try { el.dispatchEvent(new win.InputEvent("beforeinput", { bubbles: true, cancelable: true, composed: true, inputType: "insertText", data: text })); } catch {}
         if (setter) setter.call(el, text); else el.value = text;
-        el.dispatchEvent(new win.Event("input", { bubbles: true }));
+        try { el.dispatchEvent(new win.InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text })); }
+        catch { el.dispatchEvent(new win.Event("input", { bubbles: true })); }
         el.dispatchEvent(new win.Event("change", { bubbles: true }));
       }
       if (action.submit) {
         const form = el.form || el.closest?.("form");
         if (form && typeof form.requestSubmit === "function") form.requestSubmit();
+        else if (form && form.querySelector("button[type=submit], input[type=submit]")) form.querySelector("button[type=submit], input[type=submit]").click();
         else agentPressKey(el.ownerDocument, "Enter");
       }
-    } catch (error) { return fail(`Typing failed: ${error.message}`); }
-    detail = `Typed "${text.slice(0, 60)}" into ${item.desc.replace(/^\[\d+\]\s*/, "")}${action.submit ? " and submitted" : ""}`;
+    } catch (error) { return fail(`Filling failed: ${error.message}`); }
+    if (el.tagName === "SELECT") detail = `Selected "${selectedLabel}" in ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
+    else detail = `${type === "fill" ? "Filled" : "Typed"} "${text.slice(0, 60)}" into ${item.desc.replace(/^\[\d+\]\s*/, "")}${action.submit ? " and submitted" : ""}`;
     await agentSettle(tab, before);
   } else if (type === "select") {
     const item = elementAt(action.index);
     if (!item || item.el.tagName !== "SELECT") return fail("That dropdown is not on the page now.");
-    const wanted = String(action.value ?? "").trim().toLowerCase();
-    const option = Array.from(item.el.options).find((entry) => entry.value.toLowerCase() === wanted || (entry.textContent || "").trim().toLowerCase() === wanted || (entry.textContent || "").trim().toLowerCase().includes(wanted));
+    const option = agentSelectOption(item.el, action.value);
     if (!option) return fail("That option is not in the dropdown.");
-    const win = item.el.ownerDocument.defaultView;
-    item.el.value = option.value;
-    item.el.dispatchEvent(new win.Event("input", { bubbles: true }));
-    item.el.dispatchEvent(new win.Event("change", { bubbles: true }));
     detail = `Selected "${(option.textContent || option.value).trim()}" in ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
     await agentSettle(tab, before);
   } else if (type === "press") {

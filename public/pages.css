@@ -445,6 +445,7 @@ body[data-theme=light] .sidebar .tab-item.active .tab-favicon svg { color:curren
 .ai-model-tag { flex:none; padding:1px 6px; border-radius:99px; background:var(--accent-soft); color:var(--ink); font-size:9px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; }
 .ai-vision.is-active { background:var(--accent-soft); border-color:transparent; color:var(--ink); }
 .ai-vision-icon { display:grid; place-items:center; }
+.ai-vision svg { width:18px; height:18px; }
 .ai-page.agent-mode .ai-composer:focus-within { border-color:var(--accent); box-shadow:0 14px 40px color-mix(in srgb, var(--accent) 22%, transparent); }
 .ai-notice { align-self:center; padding:7px 13px; border:1px solid var(--chrome-edge); border-radius:99px; color:var(--muted); font-size:12px; }
 .ai-user-images { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
@@ -634,6 +635,7 @@ body[data-theme=light] :is(.ai-model-maker,.ai-maker-logo)[src$="deepseek-logo.s
   background:var(--chrome-tile); color:var(--ink); transition:background .2s,opacity .2s,transform .2s;
 }
 .ai-action svg { width:17px; height:17px; }
+.ai-action.ai-vision svg { width:18px; height:18px; }
 .ai-action:hover:not(:disabled) { background:var(--chrome-edge); }
 .ai-action:active:not(:disabled) { transform:scale(.94); }
 .ai-action:disabled { opacity:.35; cursor:default; }

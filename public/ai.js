@@ -7,10 +7,11 @@ const AGENT_SYSTEM_PROMPT = `You are Polestar Agent. You control one website tab
 Reply with exactly one JSON object and no other text.
 Allowed actions:
 {"action":"navigate","url":"https://..."} open a URL in the tab.
-{"action":"click","index":12} click an element from the current element list.
+{"action":"click","index":12} click an element from the current element list: buttons, links, checkboxes, tabs, menu items and other clickable elements.
 {"action":"type","index":4,"text":"hello","submit":true} type into a field. submit is optional; true submits the form.
+{"action":"fill","index":4,"text":"hello"} replace the text in a field; use this to fill forms.
 {"action":"select","index":7,"value":"Option text or value"} choose an option in a dropdown.
-{"action":"press","key":"Enter"} press a key.
+{"action":"press","key":"Enter"} press a key: Enter, Tab, Escape, ArrowDown, ArrowUp, Space and so on.
 {"action":"scroll","direction":"down","amount":700} scroll the page.
 {"action":"back"}, {"action":"forward"}, {"action":"reload"}
 {"action":"done","message":"..."} finish the task and answer the user.
@@ -20,7 +21,8 @@ Rules:
 - If an action fails or the reply is unclear, read the page and try another way.
 - Use only element indices from the latest observation.
 - Do one action per reply. Small steps are best: read, click, read again.
-- Close cookie banners or popups first when they block the page.
+- To fill a form: click a field if needed, use fill or type for each field, use select for dropdowns, click checkboxes or radio buttons, then click the submit button or use submit:true.
+- Close cookie banners, sign-in popups and overlays first when they block the page.
 - If the user asks a question, answer with {"action":"done","message":"your answer"} without acting.
 - When the task is complete, send done with a short summary of what you did.`;
 const VISION_CSS = `
@@ -429,7 +431,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
     <div class="ai-thread" aria-live="polite"></div>
     <form class="ai-composer" autocomplete="off">
       <textarea rows="1" maxlength="16000" placeholder="Type a prompt" aria-label="Prompt"></textarea>
-      <button class="ai-action ai-vision" type="button" aria-label="Share screen" title="Share your screen with a Vision model"><span class="ai-vision-icon"></span></button>
+      <button class="ai-action ai-vision" type="button" aria-label="Share screen" aria-pressed="false" title="Share your screen with a Vision model"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg></button>
       <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
   </div>
@@ -453,7 +455,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
     <iframe class="ai-preview-frame" title="Code preview" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe>
   </aside>`;
   page.querySelector(".ai-clear-icon").append(icon("trash"));
-  page.querySelector(".ai-vision-icon").append(icon("monitor"));
   page.querySelector(".ai-agent-icon").append(icon("bot"));
   const modelTrigger = page.querySelector(".ai-model-trigger");
   const modelLogo = page.querySelector(".ai-model-logo");
