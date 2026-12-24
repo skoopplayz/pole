@@ -27,10 +27,12 @@ function escapeText(value) { return String(value).replace(/[&<>"]/g, (character)
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
-const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS" };
+const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS", powermouse: "PowerMouse" };
 const INVISIPROXY_PATH = "/invisiproxy/s";
+const POWERMOUSE_PATH = "/stomp/";
 const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
 let controller; let sapphire; let proxyTransport; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
+let powerMouseController = null; let powerMousePending = null;
 let persistTabs = false;
 let blankCloakDone = false;
 const tabs = [];
@@ -40,6 +42,9 @@ function updateClock() { const now = new Date(); elements.clock.textContent = no
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
 function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
+const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", settings: "Settings" };
+function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
+function internalTitle(internal) { return INTERNAL_TITLES[internal] || internal || ""; }
 function faviconForUrl(url) {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
@@ -150,6 +155,93 @@ function withTimeout(promise, milliseconds, message) {
     new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), milliseconds); })
   ]).finally(() => clearTimeout(timer));
 }
+function powerMouseTransport(wispUrl, transportName) {
+  return transportName === "epoxy"
+    ? { module: "/epoxy/index.mjs", options: [{ wisp: wispUrl }] }
+    : { module: "/libcurl/index.mjs", options: [{ wisp: wispUrl, connections: [500, 400, 200] }] };
+}
+async function ensurePowerMouse(wispUrl = settings.wispUrl, transportName = settings.transport) {
+  if (powerMouseController) return powerMouseController;
+  if (powerMousePending) return powerMousePending;
+  powerMousePending = (async () => {
+    if (!window.isSecureContext || !navigator.serviceWorker) throw new Error("Open Polestar over HTTPS or localhost to enable PowerMouse.");
+    let StompController;
+    try { ({ StompController } = await import("/stomp/controller.mjs")); }
+    catch (error) { console.error("PowerMouse files failed to load", error); throw new Error("PowerMouse files could not load. Restart the server and reload Polestar."); }
+    const registration = StompController.register(POWERMOUSE_PATH);
+    const controller = new StompController({
+      serviceworker: registration,
+      transport: powerMouseTransport(normalizeWispUrl(wispUrl), transportName),
+      directory: POWERMOUSE_PATH,
+      renderMode: "iframe",
+      errorPage: "/powermouse-error.html",
+      // STomp's HTTP cache fails to revalidate cached documents on reload (`Response` with body
+      // and a 304 status), which leaves restored tabs blank. Fetch fresh pages instead.
+      cache: false,
+      onOpen: (url) => { if (/^https?:\/\//i.test(url || "")) createTab(url); },
+      onNavigate: (info, frame) => handlePowerMouseNavigate(frame, info)
+    });
+    await withTimeout(controller.wait(), 30000, "PowerMouse could not start. Check the Wisp connection and retry.");
+    powerMouseController = controller;
+    return controller;
+  })().catch((error) => { powerMousePending = null; throw error; });
+  return powerMousePending;
+}
+function handlePowerMouseNavigate(frame, info) {
+  const tab = tabs.find((item) => item.frame?.element === frame.element);
+  if (!tab) return;
+  let changed = false;
+  const url = /^https?:\/\//i.test(info?.url || "") ? info.url : "";
+  if (url && url !== tab.url) {
+    tab.url = url;
+    rememberPage(url);
+    changed = true;
+  }
+  const title = String(info?.title || "").trim();
+  const nextTitle = tab.gameName || (title && title !== "about:blank" ? title : "") || (url ? labelForUrl(url) : "");
+  if (nextTitle && nextTitle !== tab.title) {
+    tab.title = frame.element.title = nextTitle;
+    changed = true;
+  }
+  if (!changed) return;
+  renderTabs();
+  if (activeTabId === tab.id) syncTabUrlUi(tab);
+}
+function createPowerMouseFrame(tab) {
+  const element = document.createElement("iframe");
+  element.dataset.proxyEngine = "powermouse";
+  element.className = "powermouse-frame";
+  element.title = tab.title || "PowerMouse";
+  element.allow = "autoplay; fullscreen; gamepad; clipboard-read; clipboard-write";
+  const frame = powerMouseController.createFrame(element);
+  const settle = (action, fallback) => { try { const result = action(); if (result && typeof result.catch === "function") result.catch(() => fallback?.()); } catch { fallback?.(); } };
+  const failed = (error) => {
+    element.classList.remove("loading");
+    console.error("PowerMouse navigation failed", error);
+    if (tabs.includes(tab) && tab.frame?.element === element) useFallback(tab);
+  };
+  element.addEventListener("load", () => element.classList.remove("loading"));
+  return {
+    element,
+    go(url) {
+      element.classList.add("loading");
+      try {
+        return Promise.resolve(frame.go(url)).catch(failed);
+      } catch (error) {
+        failed(error);
+        return Promise.resolve();
+      }
+    },
+    back() { settle(() => frame.back()); },
+    forward() { settle(() => frame.forward()); },
+    reload() { element.classList.add("loading"); settle(() => frame.reload(), () => element.classList.remove("loading")); },
+    destroy() {
+      settle(() => frame.stop());
+      const position = powerMouseController?.frames.indexOf(frame) ?? -1;
+      if (position >= 0) powerMouseController.frames.splice(position, 1);
+    }
+  };
+}
 async function initializeEngine() {
   if (engineInitialization) return engineInitialization;
   engineInitialization = startEngine().finally(() => { engineInitialization = null; });
@@ -212,6 +304,10 @@ async function startEngine() {
     try { await withTimeout(connectFallback(transport), 15000, "Ultraviolet transport setup timed out."); }
     catch (error) { console.error("Ultraviolet fallback unavailable", error); toast("Scramjet is ready; Ultraviolet fallback could not initialize."); }
     engineReady = true; window.polestarUtils = utils; checkWisp();
+    if (settings.proxyEngine === "powermouse") {
+      try { await ensurePowerMouse(settings.wispUrl, settings.transport); }
+      catch (error) { console.error("PowerMouse failed to start", error); toast(error.message || "PowerMouse could not start."); showConnectionError(error); }
+    }
     void initializeSapphire().catch(error => console.error("Sapphire initialization failed", error));
     const selected = activeTabId;
     for (const tab of tabs) {
@@ -337,12 +433,14 @@ function renderTabs() {
     button.classList.toggle("active", tab.id === activeTabId);
     button.dataset.newTab = String(Boolean(tab.isNewTab));
     button.querySelector(".tab-title").textContent = tab.title;
-    const aiTab = !tab.internal && !tab.isNewTab && labelForUrl(tab.url) === "peekon.top";
-    const faviconKey = tab.internal ? "internal:" + tab.internal : (aiTab ? "ai" : tab.isNewTab ? "new" : labelForUrl(tab.url));
+    const internal = tab.internal || internalFromUrl(tab.url);
+    if (internal && !tab.internal) tab.internal = internal;
+    const aiTab = !internal && !tab.isNewTab && labelForUrl(tab.url) === "peekon.top";
+    const faviconKey = internal ? "internal:" + internal : (aiTab ? "ai" : tab.isNewTab ? "new" : labelForUrl(tab.url));
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "ai" ? "sparkles" : "settings-2"}"></i>`;
+      if (internal) favicon.innerHTML = `<i data-lucide="${internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : "settings-2"}"></i>`;
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -511,11 +609,12 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
-  if (/^polestar:\/\/(cloud|settings|kyro|ai)\/?$/i.test(url)) {
+  if (internalFromUrl(url)) {
+    const internal = internalFromUrl(url);
     removeTabFrame(tab);
-    tab.url = url.replace(/\/$/, "").replace(/^polestar:\/\/kyro$/i, "polestar://cloud");
-    tab.internal = tab.url.split("/").pop();
-    tab.title = tab.internal === "cloud" ? "Cloud" : tab.internal === "ai" ? "AI" : "Settings";
+    tab.url = "polestar://" + internal;
+    tab.internal = internal;
+    tab.title = internalTitle(internal);
     tab.isNewTab = false;
     tab.blank = false;
     switchTab(tab.id);
@@ -527,6 +626,24 @@ function navigateTab(tab, url) {
   tab.isNewTab = false;
   tab.blank = false;
   rememberPage(url);
+  if (settings.proxyEngine === "powermouse" && tab.proxyEngine !== "ultraviolet") {
+    clearTimeout(tab.fallbackTimer);
+    if (!powerMouseController) {
+      renderTabs();
+      void ensurePowerMouse().then(() => { if (tabs.includes(tab) && tab.url === url && !tab.frame) navigateTab(tab, url); }).catch((error) => { toast(error.message || "PowerMouse could not start."); showConnectionError(error); });
+      return;
+    }
+    if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "powermouse") {
+      removeTabFrame(tab);
+      tab.frame = createPowerMouseFrame(tab);
+      elements.frames.append(tab.frame.element);
+    }
+    tab.proxyEngine = "powermouse";
+    tab.frame.element.classList.add("loading");
+    tab.frame.go(url);
+    switchTab(tab.id);
+    return;
+  }
   if (settings.proxyEngine === "invisiproxy") {
     clearTimeout(tab.fallbackTimer);
     if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "invisiproxy") {
@@ -610,6 +727,11 @@ function useFallback(tab) {
   toast("Retrying this tab with Ultraviolet. Extensions are available in Scramjet tabs only.");
   navigateTab(tab, tab.url);
 }
+window.addEventListener("message", (event) => {
+  if (event.origin !== location.origin || event.data?.type !== "polestar-powermouse-fallback") return;
+  const tab = tabs.find((item) => item.frame?.element?.contentWindow === event.source);
+  if (tab) useFallback(tab);
+});
 function navigateActive(value) {
   const url = resolveInput(value);
   const tab = tabs.find((item) => item.id === activeTabId);
@@ -673,7 +795,21 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
       controller.setTransport(transport);
       await connectFallback(transport);
       proxyTransport = transport;
+      if (powerMouseController) {
+        try { await powerMouseController.setTransport(powerMouseTransport(next.wispUrl, next.transport)); }
+        catch (error) { console.error("PowerMouse transport update failed", error); toast(error.message || "PowerMouse could not change transport."); }
+      }
       tabs.forEach((tab) => tab.frame?.reload());
+    }
+    if (next.proxyEngine === "powermouse" && engineReady && !powerMouseController) {
+      try { await ensurePowerMouse(next.wispUrl, next.transport); }
+      catch (error) {
+        console.error("PowerMouse could not start", error);
+        toast(error.message || "PowerMouse could not start. Your previous settings are unchanged.");
+        const picker = document.querySelector("#proxy-engine");
+        if (picker) picker.value = settings.proxyEngine;
+        return;
+      }
     }
     settings = next;
     localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); if (elements.settings.open) elements.settings.close();
@@ -784,7 +920,9 @@ const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
     if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
-    tabs.push({ id: `tab-${++tabCount}`, url: ["polestar://games", "polestar://kyro"].includes(saved.url) ? "polestar://cloud" : saved.url, title: saved.isNewTab ? "New Tab" : (saved.title || "New Tab"), gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), frame: null });
+    const restoredInternal = internalFromUrl(saved.url);
+    const restoredUrl = restoredInternal ? "polestar://" + restoredInternal : saved.url;
+    tabs.push({ id: `tab-${++tabCount}`, url: restoredUrl, title: restoredInternal ? internalTitle(restoredInternal) : saved.isNewTab ? "New Tab" : (saved.title || "New Tab"), internal: restoredInternal, gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: restoredInternal ? false : Boolean(saved.isNewTab), frame: null });
   }
 }
 if (tabs.length) switchTab((tabs[savedTabs.active] || tabs[0]).id);
@@ -1020,8 +1158,10 @@ async function initializeSapphire() {
       await sapphire.uninstallExtension(extension.id);
     }
   }
-  sapphire.onChange(renderExtensionToolbar);
+  sapphire.onChange(() => { renderExtensionToolbar(); updateCatalogInstallButton(); });
   renderExtensionToolbar();
+  updateCatalogInstallButton();
+  void installDefaultExtensions();
 }
 document.querySelector("#open-web-store").addEventListener("click", () => { document.querySelector("#more-menu").hidden = true; openCatalog(); });
 const engineMenu = document.querySelector("#engine-menu");
@@ -1299,6 +1439,39 @@ function renderInstalledExtensions() {
     list.append(row);
   }
   if (!list.childElementCount) list.textContent = "No extensions installed yet.";
+  updateCatalogInstallButton();
+}
+const UBOL_ID = "ddkjiahejlhfcafbddmgiahcphecmpfh";
+const DEFAULT_EXTENSIONS_KEY = "polestar-default-extensions";
+function isUblockInstalled() {
+  return Boolean(sapphire?.getInstalledExtensions().some((extension) => extension.id === UBOL_ID || /uBlock Origin Lite/i.test(extension.name || "")));
+}
+function updateCatalogInstallButton() {
+  const button = document.querySelector("#install-ublock");
+  if (!button) return;
+  const installed = isUblockInstalled();
+  button.disabled = installed;
+  button.textContent = installed ? "Installed" : "Install";
+}
+async function installDefaultExtensions() {
+  if (!sapphire || !engineReady) return;
+  if (isUblockInstalled()) {
+    localStorage.setItem(DEFAULT_EXTENSIONS_KEY, "done");
+    updateCatalogInstallButton();
+    return;
+  }
+  if (localStorage.getItem(DEFAULT_EXTENSIONS_KEY) === "done") return;
+  try {
+    const response = await fetch("/api/catalog/ublock", { signal: AbortSignal.timeout(90000) });
+    if (!response.ok) return;
+    await sapphire.installExtension(await response.arrayBuffer(), "ublock.zip");
+    localStorage.setItem(DEFAULT_EXTENSIONS_KEY, "done");
+    renderExtensionToolbar();
+    renderInstalledExtensions();
+  } catch (error) {
+    console.error("Default uBlock Origin Lite install failed", error);
+    toast("uBlock Origin Lite could not install by default. Install it from Extensions.");
+  }
 }
 function openCatalog() {
   renderInstalledExtensions();
@@ -1320,7 +1493,7 @@ async function installCatalogEntry(event, id, name) {
     renderExtensionToolbar();
     renderInstalledExtensions();
   } catch (error) { status.textContent = `Install failed: ${error.message}`; }
-  finally { button.disabled = false; }
+  finally { updateCatalogInstallButton(); }
 }
 document.querySelector("#install-ublock").onclick = (event) => installCatalogEntry(event, "ublock", "uBlock Origin Lite");
 

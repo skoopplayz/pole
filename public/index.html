@@ -79,8 +79,8 @@
         <div class="settings-engine-options" id="settings-engine-options" aria-label="Search engine"></div>
         <label>Proxy transport<select id="proxy-transport"><option value="libcurl">Libcurl</option><option value="epoxy">Epoxy</option></select></label>
         <p class="setting-help">Both transports use Wisp. Switching reloads open pages to replace existing network connections.</p>
-        <label>Proxy engine<select id="proxy-engine"><option value="scramjet">Scramjet</option><option value="uv">Ultraviolet (UV)</option><option value="invisiproxy">InvisiProxy LTS</option></select></label>
-        <p class="setting-help" id="proxy-engine-help">Scramjet is the default. UV works for most sites, but extensions run only in Scramjet tabs. InvisiProxy LTS runs inside Polestar tabs through the bundled InvisiProxy engine.</p>
+        <label>Proxy engine<select id="proxy-engine"><option value="scramjet">Scramjet</option><option value="uv">Ultraviolet (UV)</option><option value="invisiproxy">InvisiProxy LTS</option><option value="powermouse">PowerMouse</option></select></label>
+        <p class="setting-help" id="proxy-engine-help">Scramjet is the default. UV works for most sites, but extensions run only in Scramjet tabs. InvisiProxy LTS runs inside Polestar tabs through the bundled InvisiProxy engine. PowerMouse uses the STomp engine inside Polestar tabs and the selected Wisp transport.</p>
         <label class="toggle-row"><span><strong>Search suggestions</strong><small>Show recent searches and fetch suggestions while typing.</small></span><input id="suggestions-toggle" type="checkbox" checked><b></b></label>
         <label class="toggle-row"><span><strong>Restore tabs on startup</strong><small>Reopen your saved tabs when Polestar loads.</small></span><input id="restore-tabs-toggle" type="checkbox" checked><b></b></label>
         <div hidden><input id="wisp-url" type="url" /><button type="button" id="use-hosted-wisp">Use this host’s Wisp</button><button type="button" id="retry-connection">Retry connection</button></div>
@@ -137,7 +137,7 @@
     </dialog>
     <dialog id="catalog-modal" class="settings-modal"><div class="settings-card">
       <div class="settings-heading"><div><h2>Extensions</h2></div><button id="close-catalog" class="icon-button" aria-label="Close">×</button></div>
-      <div class="catalog-entry"><span class="catalog-shield" aria-hidden="true">◆</span><div><strong>uBlock Origin Lite</strong><small>Official Chrome MV3 release from the uBlock Origin team</small></div><button id="install-ublock" class="primary-button">Install</button></div>
+      <div class="catalog-entry"><span class="catalog-shield" aria-hidden="true">◆</span><div><strong>uBlock Origin Lite</strong><small>Official Chrome MV3 release from the uBlock Origin team. Installs by default.</small></div><button id="install-ublock" class="primary-button">Install</button></div>
       <p id="catalog-status" role="status"></p>
       <h3>Installed extensions</h3><div id="catalog-installed"></div>
     </div></dialog>

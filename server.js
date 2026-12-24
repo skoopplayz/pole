@@ -4,7 +4,9 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { resolveMx } from "node:dns/promises";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
+import { stompPath } from "@sysce/stomp/path";
 import { uvPath } from "@titaniumnetwork-dev/ultraviolet";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createBareServer } from "@tomphttp/bare-server-node";
@@ -49,6 +51,7 @@ app.use((request, response, next) => {
 });
 
 app.use("/scram/", express.static(scramjetPath));
+app.use("/stomp/", express.static(stompPath));
 app.use("/uv/", express.static(uvPath));
 app.use("/baremux/", express.static(dirOf("@mercuryworkshop/bare-mux")));
 app.use("/utils/", express.static(dirOf("@mercuryworkshop/scramjet-utils")));
@@ -93,6 +96,29 @@ const kyroMailCode = (text) => {
   const match = String(text || "").match(/\b(\d{6})\b/);
   return match ? match[1] : null;
 };
+// Ocilotx sometimes lists domains that cannot receive mail (no MX record). A signup on such a
+// domain never gets the code, so only pick domains that publish a mail server. Results are
+// cached so the DNS lookup does not run for every signup.
+const ocilotxDomainCache = new Map();
+const OCILOTX_DOMAIN_CACHE_MS = 30 * 60 * 1000;
+async function usableOcilotxDomains(domains) {
+  const checked = await Promise.all(domains.map(async (domain) => {
+    const now = Date.now();
+    const cached = ocilotxDomainCache.get(domain);
+    if (cached && cached.until > now) return cached.usable ? domain : null;
+    let usable = true;
+    try {
+      usable = (await resolveMx(domain)).length > 0;
+    } catch (error) {
+      // Only a clear "no such mail record" answer rejects a domain. Other resolver errors
+      // (offline host, blocked DNS) keep the domain so mail still works on restricted networks.
+      if (["ENODATA", "ENOTFOUND", "ENODOMAIN", "NXDOMAIN"].includes(error && error.code)) usable = false;
+    }
+    ocilotxDomainCache.set(domain, { usable, until: now + OCILOTX_DOMAIN_CACHE_MS });
+    return usable ? domain : null;
+  }));
+  return checked.filter(Boolean);
+}
 async function createOcilotxMail() {
   const response = await fetch(`${KYRO_OCILOTX_API}/domains`, {
     headers: { accept: "application/json", "user-agent": KYRO_MAIL_AGENT },
@@ -100,8 +126,9 @@ async function createOcilotxMail() {
   });
   if (!response.ok) throw new Error("Temporary mail is unavailable.");
   const data = await response.json();
-  const domains = Array.isArray(data && data.domains) ? data.domains.filter((name) => typeof name === "string" && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) : [];
-  if (!domains.length) throw new Error("Temporary mail did not return an address.");
+  const listed = Array.isArray(data && data.domains) ? data.domains.filter((name) => typeof name === "string" && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(name)) : [];
+  const domains = await usableOcilotxDomains(listed);
+  if (!domains.length) throw new Error("Temporary mail did not return a usable address.");
   const domain = domains[Math.floor(Math.random() * domains.length)];
   const local = "kyro" + Math.random().toString(36).slice(2, 10);
   return { address: `${local}@${domain}`, provider: "ocilotx" };

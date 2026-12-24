@@ -643,6 +643,17 @@ body[data-theme=light] .sidebar { background-color:#f5f5f7; border-color:#d7d7dc
 /* about:blank pages opened by hand show an empty page instead of the start page. */
 .start-page.blank-tab { background:var(--chrome-panel); }
 body .start-page.blank-tab { background:#0d0d10; }
+
+/* Tab icons and labels keep strong contrast in every theme, expanded or collapsed.
+   The collapsed sidebar keeps the same active style as the expanded sidebar. */
+.sidebar .tab-item .tab-favicon svg { color:inherit; stroke:currentColor; }
+.sidebar .tab-item.active,
+.sidebar.collapsed .tab-item.active { background:#fff; color:#17171b; }
+.sidebar.collapsed .tab-item:not(.active):hover { background:#ffffff16; color:#f5f4fa; }
+body[data-theme=light] .sidebar .tab-item .tab-favicon svg { color:inherit; stroke:currentColor; }
+body[data-theme=light] .sidebar .tab-item.active,
+body[data-theme=light] .sidebar.collapsed .tab-item.active { background:#dedee5; color:#17171c; }
+body[data-theme=light] .sidebar.collapsed .tab-item:not(.active):hover { background:#e4e4e9; color:#17171c; }
 body[data-theme=light] .start-page.blank-tab { background:#fff; }
 .start-page.blank-tab > * { display:none!important; }
 

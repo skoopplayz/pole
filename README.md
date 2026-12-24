@@ -47,7 +47,7 @@ Astra still handles region selection, queues, authentication, session limits, an
 
 Both address bars use debounced, cancellable search suggestions through Wisp. Known search-result URLs display their query while navigation and bookmarks retain the actual URL.
 
-Open Settings → General → Extension catalog to install the official Chromium release of [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home/releases), the MV3 build from the uBlock Origin team. Classic uBlock Origin uses Manifest V2 background pages, which Sapphire does not run, so the catalog uses uBlock Origin Lite. Extensions run through Sapphire, not native Chrome; compatibility varies. Reload open sites after installation. Restart the server after updating dependencies or routes.
+Open Settings → General → Extension catalog to install the official Chromium release of [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home/releases), the MV3 build from the uBlock Origin team. Polestar installs uBlock Origin Lite automatically on first launch (once per browser profile). If you remove it, install it again from the catalog. Classic uBlock Origin uses Manifest V2 background pages, which Sapphire does not run, so the catalog uses uBlock Origin Lite. Extensions run through Sapphire, not native Chrome; compatibility varies. Reload open sites after installation. Restart the server after updating dependencies or routes.
 
 Drag the sidebar's right edge to resize; click the edge to collapse or expand. Drag a tab near the collapsed edge to expand it. Tabler icons are served locally from the installed package.
 
@@ -163,6 +163,7 @@ Choose **Settings → General → Proxy engine**. The choice is saved in setting
 - **Scramjet** (default) runs the bundled Scramjet controller. Extensions and Kyro Cloud use Scramjet tabs only.
 - **Ultraviolet (UV)** runs the built-in Ultraviolet proxy over the same Wisp transport. Switching reloads open HTTP(S) tabs in the new engine; backend system pages stay open.
 - **InvisiProxy LTS** runs inside normal Polestar tabs through the bundled InvisiProxy LTS assets in `public/invisiproxy/`. Polestar serves those assets at `/invisiproxy/` and routes `/invisiproxy/wisp/` WebSocket upgrades to the same Wisp server. Polestar's tab bar, address bar and back/reload controls drive each InvisiProxy tab. This mode needs no extra service or container on Northflank; the existing Polestar service is enough. These tabs work like normal HTTP(S) tabs and can be favorited. The bundled InvisiProxy LTS files come from the InvisiProxy LTS project and are licensed under AGPL-3.0 (see `public/invisiproxy/LICENSE`).
+- **PowerMouse** runs inside normal Polestar tabs through the bundled [STomp](https://github.com/Fracital/powerMouse) controller (`@sysce/stomp`), served at `/stomp/`. It uses the selected Wisp transport (Libcurl or Epoxy). Polestar's tab bar, address bar and back/forward/reload controls drive each PowerMouse tab, and new-window links open in a new Polestar tab. If a site cannot load, the error page offers **Try again** and **Open with Ultraviolet**. Extensions run only in Scramjet tabs. STomp is licensed under GPL-3.0.
 
 ## Epoxy and Libcurl
 

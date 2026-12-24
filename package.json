@@ -19,6 +19,7 @@
     "@mercuryworkshop/scramjet-controller": "0.0.13",
     "@mercuryworkshop/scramjet-utils": "0.0.3",
     "@mercuryworkshop/wisp-js": "^0.4.1",
+    "@sysce/stomp": "4.2.0-nightly.202612190442.g6f6e23a",
     "@tabler/icons": "^3.61.0",
     "@titaniumnetwork-dev/ultraviolet": "^3.2.10",
     "@tomphttp/bare-server-node": "^2.0.6",
