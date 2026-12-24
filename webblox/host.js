@@ -47,6 +47,17 @@ const say = (text) => {
   status.textContent = text;
 };
 
+// Roblox Error Code 279 means the game-server connection failed. Show a short
+// hint under the engine's error code so the user knows what to try next.
+const errorCodeEl = document.getElementById("loading-error-code");
+if (errorCodeEl) {
+  const explain = () => {
+    if (!/Error Code:\s*279\b/.test(errorCodeEl.textContent) || errorCodeEl.textContent.includes("Could not connect")) return;
+    errorCodeEl.textContent = `${errorCodeEl.textContent} Could not connect to the game server. Try Reload, or pick another game.`;
+  };
+  new MutationObserver(explain).observe(errorCodeEl, { childList: true, characterData: true, subtree: true });
+}
+
 // ---- Theme ------------------------------------------------------------------
 // Follow the Polestar theme through the parent frame or the saved settings.
 
@@ -190,10 +201,10 @@ const savedSession = () => readJar().find((c) => c.name === SESSION)?.value ?? n
 // ---- Requests -----------------------------------------------------------------
 
 // Roblox's game servers are reached over WebTransport at *.qdmux.roblox.com.
-// gamejoin only returns that name (gameFqdn) to the web client; with a native
-// client's user agent it returns the UDMUX relay and a net stack token
-// instead, from which the name is derived. Both rules are taken from a working
-// deployment of this client, not from Roblox documentation.
+// gamejoin returns gameFqdn to the web client. Desktop user agents can be
+// assigned servers without a browser-reachable WebTransport gateway, which
+// causes Error Code 279, so gamejoin sends Roblox/Web. The derive rule below
+// is a fallback for replies that omit gameFqdn.
 function nativeUserAgent(value) {
   return value.replace(/Roblox\/Web\s+\w+\s+Desktop/, "Roblox/WinInet").replace(/\s*Browser\/\S+/, "");
 }
@@ -261,7 +272,7 @@ async function upstream({ url, method, headers, body }) {
   out.set("origin", roblox ? "https://www.roblox.com" : target.origin);
   out.set("referer", roblox ? "https://www.roblox.com/" : `${target.origin}/`);
   if (gameJoin) {
-    out.set("rbx-user-agent", "Roblox/Darwin");
+    out.set("rbx-user-agent", "Roblox/Web");
     body = joinNamedServer(target, body);
   } else if (roblox && out.has("rbx-user-agent")) {
     out.set("rbx-user-agent", nativeUserAgent(out.get("rbx-user-agent")));

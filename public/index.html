@@ -73,8 +73,6 @@
             <form class="start-search" id="start-search-form"><span><i data-lucide="search"></i></span><input id="start-search-input" aria-label="Search or enter URL" placeholder="Search or enter URL" autocomplete="off" /><div class="engine-picker"><button type="button" id="engine-button" aria-expanded="false"></button><div id="engine-menu" hidden></div></div></form><div class="search-suggestions" id="search-suggestions"></div>
             <button type="button" class="last-game-widget" id="last-game-widget" hidden></button>
             <div class="default-apps" id="default-apps" aria-label="Default bookmarks"></div>
-            <div class="quick-access" aria-label="Quick access"><button data-url="https://discord.com/app"><span class="quick-icon discord">☁</span><span>Discord</span></button><button data-url="https://youtube.com"><span class="quick-icon youtube">▶</span><span>YouTube</span></button><button data-url="https://github.com"><span class="quick-icon github">⌘</span><span>GitHub</span></button><button data-url="https://reddit.com"><span class="quick-icon reddit">●</span><span>Reddit</span></button><button data-url="https://google.com"><span class="quick-icon google">G</span><span>Google</span></button></div>
-
             <section class="recent-section" aria-labelledby="recent-heading"><div class="recent-heading"><h2 id="recent-heading">Recently visited</h2><button id="clear-recents">Clear</button></div><div class="recent-grid" id="recent-grid"></div></section>
           </div>
           <div class="status-pill" id="status-pill"><i></i><span>Connecting to Polestar Wisp…</span></div>
@@ -160,14 +158,6 @@
       <label>Website<input type="text" id="pin-url" placeholder="youtube.com" autocomplete="url" required /></label>
       <button class="primary-button" type="submit">+ Add Shortcut</button>
     </form></dialog>
-    <dialog id="shortcut-editor" class="settings-modal">
-      <form id="shortcut-form" class="settings-card">
-        <div class="settings-heading"><div><h2>Edit shortcuts</h2><p>Choose a name and website for each shortcut.</p></div><button type="button" id="close-shortcuts" class="icon-button" aria-label="Close shortcut editor">×</button></div>
-        <div id="shortcut-fields"></div>
-        <button type="button" id="add-shortcut" class="secondary-button">Add shortcut</button>
-        <div class="settings-actions"><button type="button" id="cancel-shortcuts" class="secondary-button">Cancel</button><button class="primary-button">Save shortcuts</button></div>
-      </form>
-    </dialog>
     <script src="/scram/scramjet.js"></script><script src="/controller/controller.api.js"></script><script src="/utils/scramjet-utils.js"></script><script src="/lucide/lucide.min.js"></script><script type="module" src="/app.js"></script>
   </body>
 </html>

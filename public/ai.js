@@ -2,8 +2,8 @@ const THREAD_KEY = "polestar-ai-thread";
 const MODEL_KEY = "polestar-ai-model";
 const VISION_KEY = "polestar-ai-vision-model";
 const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If there is no clear question, describe what is on the screen and tell me what I can do next.";
-const AGENT_MAX_STEPS = 8;
-const AGENT_SYSTEM_PROMPT = `You are Polestar Agent. You control the user's website tab through actions.
+const AGENT_MAX_STEPS = 80;
+const AGENT_SYSTEM_PROMPT = `You are Polestar Agent. You control one website tab that the user picked.
 Reply with exactly one JSON object and no other text.
 Allowed actions:
 {"action":"navigate","url":"https://..."} open a URL in the tab.
@@ -15,6 +15,9 @@ Allowed actions:
 {"action":"back"}, {"action":"forward"}, {"action":"reload"}
 {"action":"done","message":"..."} finish the task and answer the user.
 Rules:
+- Keep controlling the tab until the user's prompt is fully finished. Do not stop early.
+- Do not send done until you checked that the task is complete.
+- If an action fails or the reply is unclear, read the page and try another way.
 - Use only element indices from the latest observation.
 - Do one action per reply. Small steps are best: read, click, read again.
 - Close cookie banners or popups first when they block the page.
@@ -31,8 +34,14 @@ const VISION_CSS = `
 .vision-model { color:#a8a6b3; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:130px; }
 .vision-stop { flex:none; height:26px; padding:0 10px; border-radius:8px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); color:#f6f5fb; font-size:11px; cursor:pointer; }
 .vision-stop:hover { background:rgba(255,255,255,.12); }
-.vision-preview { position:relative; flex:1; min-height:0; border-radius:12px; overflow:hidden; background:#000; border:1px solid rgba(255,255,255,.1); }
-.vision-preview video { width:100%; height:100%; object-fit:contain; display:block; }
+.vision-preview { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px; border-radius:12px; overflow-y:auto; background:#0d0d12; border:1px solid rgba(255,255,255,.1); }
+.vision-capture { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+.vision-screen-icon { display:grid; place-items:center; width:46px; height:46px; flex:none; border-radius:13px; background:rgba(181,160,255,.16); border:1px solid rgba(181,160,255,.32); color:#d9d0ff; }
+.vision-screen-icon svg { width:22px; height:22px; }
+.vision-response { width:100%; color:#f6f5fb; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.vision-response.is-empty { color:#8f8d9a; text-align:center; }
+.vision-response.is-loading { color:#b9b6c6; }
+.vision-response.is-error { color:#ff9b9b; }
 .vision-form { display:flex; gap:6px; align-items:center; flex:none; }
 .vision-input { flex:1; min-width:0; height:36px; padding:0 11px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); color:#f6f5fb; font:inherit; font-size:12.5px; outline:none; }
 .vision-input:focus { border-color:rgba(255,255,255,.35); }
@@ -412,7 +421,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
           <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
           <div class="ai-model-menu" role="listbox" hidden></div>
         </div>
-        <button class="ai-agent-toggle" type="button" aria-pressed="false" title="Let the AI control the active website tab"><span class="ai-agent-icon"></span><span>Agent</span></button>
+        <button class="ai-agent-toggle" type="button" aria-pressed="false" title="Pick a website tab for the Agent to control"><span class="ai-agent-icon"></span><span>Agent</span></button>
       </div>
       <button class="ai-clear" type="button" aria-label="Clear chat"><span class="ai-clear-icon"></span><span>Clear chat</span></button>
     </header>
@@ -423,6 +432,15 @@ export function createAiPage({ icon, onRender, agent = null }) {
       <button class="ai-action ai-vision" type="button" aria-label="Share screen" title="Share your screen with a Vision model"><span class="ai-vision-icon"></span></button>
       <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
+  </div>
+  <div class="ai-agent-picker" hidden>
+    <div class="ai-agent-picker-card" role="dialog" aria-modal="true" aria-labelledby="ai-agent-picker-title">
+      <header class="ai-agent-picker-head">
+        <div><strong id="ai-agent-picker-title">Which tab should the Agent control?</strong><span>Pick a website tab. The Agent keeps working there until it finishes your prompt.</span></div>
+        <button type="button" class="ai-agent-picker-close" aria-label="Close">×</button>
+      </header>
+      <div class="ai-agent-picker-list"></div>
+    </div>
   </div>
   <aside class="ai-preview-pane" hidden>
     <header class="ai-preview-head">
@@ -453,10 +471,13 @@ export function createAiPage({ icon, onRender, agent = null }) {
   const sendButton = page.querySelector(".ai-send");
   const visionButton = page.querySelector(".ai-vision");
   const agentToggle = page.querySelector(".ai-agent-toggle");
+  const agentPicker = page.querySelector(".ai-agent-picker");
+  const agentTabList = page.querySelector(".ai-agent-picker-list");
+  const agentPickerClose = page.querySelector(".ai-agent-picker-close");
   const clearButton = page.querySelector(".ai-clear");
 
   const stateData = { messages: [], models: [], model: "", defaultModel: "", streaming: false, controller: null, runId: 0, agentMode: false };
-  const vision = { active: false, stream: null, pipWindow: null, root: null, video: null, input: null, answer: null, modelEl: null, cleanup: null };
+  const vision = { active: false, stream: null, pipWindow: null, root: null, video: null, input: null, answer: null, modelEl: null, responseEl: null, cleanup: null };
   let loaded = false;
   let loading = null;
   const streamWaiters = [];
@@ -464,6 +485,15 @@ export function createAiPage({ icon, onRender, agent = null }) {
 
   function currentModel() {
     return stateData.models.find((model) => model.id === stateData.model) || stateData.models[0] || null;
+  }
+
+  function modelIcon(model) {
+    return (model && (model.makerLogo || model.logo)) || "";
+  }
+
+  function agentTargetInfo() {
+    if (!agent || typeof agent.target !== "function") return null;
+    try { return agent.target(); } catch { return null; }
   }
 
   function visionModel() {
@@ -581,7 +611,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
     const logo = currentModel();
-    const logoUrl = message.logo || (logo && logo.logo);
+    const logoUrl = message.logo || (logo && modelIcon(logo));
     if (logoUrl) {
       const image = document.createElement("img");
       image.className = "ai-provider-logo";
@@ -655,7 +685,9 @@ export function createAiPage({ icon, onRender, agent = null }) {
     modelTrigger.disabled = stateData.streaming || !stateData.models.length;
     clearButton.disabled = !stateData.messages.length && !stateData.streaming;
     agentToggle.disabled = stateData.streaming;
-    input.placeholder = stateData.agentMode ? "Tell the AI what to do in the website tab…" : "Type a prompt";
+    const target = stateData.agentMode ? agentTargetInfo() : null;
+    const targetTitle = target && target.title ? (target.title.length > 28 ? `${target.title.slice(0, 27)}…` : target.title) : "";
+    input.placeholder = stateData.agentMode ? (targetTitle ? `Tell the Agent what to do in ${targetTitle}…` : "Tell the Agent what to do…") : "Type a prompt";
     page.classList.toggle("agent-mode", stateData.agentMode);
   }
 
@@ -678,10 +710,10 @@ export function createAiPage({ icon, onRender, agent = null }) {
     const model = currentModel();
     if (model) {
       modelLabel.textContent = model.name;
-      const logo = model.logo || model.makerLogo;
+      const logo = modelIcon(model);
       if (logo) {
         modelLogo.src = logo;
-        modelLogo.alt = model.name ? `${model.name} logo` : "";
+        modelLogo.alt = model.maker ? `${model.maker} logo` : (model.name ? `${model.name} logo` : "");
         modelLogo.hidden = false;
       } else {
         modelLogo.hidden = true;
@@ -698,62 +730,89 @@ export function createAiPage({ icon, onRender, agent = null }) {
 
   function buildModelMenu() {
     modelMenu.replaceChildren();
-    const section = document.createElement("div");
-    section.className = "ai-provider-group";
-    const head = document.createElement("div");
-    head.className = "ai-provider-head";
-    const providerLogo = stateData.models.find((model) => model.logo)?.logo;
-    if (providerLogo) {
-      const image = document.createElement("img");
-      image.className = "ai-provider-logo";
-      image.src = providerLogo;
-      image.alt = "";
-      head.append(image);
-    }
-    const providerName = document.createElement("span");
-    providerName.textContent = "Duck AI";
-    head.append(providerName);
-    section.append(head);
+    const providers = [];
+    const byProvider = new Map();
     for (const model of stateData.models) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.model = model.id;
-      button.setAttribute("role", "option");
-      const iconUrl = model.logo || model.makerLogo;
-      if (iconUrl) {
-        const maker = document.createElement("img");
-        maker.className = "ai-maker-logo";
-        maker.src = iconUrl;
-        maker.alt = model.maker ? `${model.maker} logo` : "";
-        maker.title = model.maker || "";
-        button.append(maker);
+      const key = model.provider || model.providerName || "ai";
+      if (!byProvider.has(key)) {
+        const entry = { key, name: model.providerName || key, logo: "", models: [] };
+        byProvider.set(key, entry);
+        providers.push(entry);
       }
-      const label = document.createElement("span");
-      label.className = "ai-model-option";
-      const nameRow = document.createElement("span");
-      nameRow.className = "ai-model-name-row";
-      const strong = document.createElement("strong");
-      strong.textContent = model.name;
-      nameRow.append(strong);
-      if (model.vision) {
-        const tag = document.createElement("span");
-        tag.className = "ai-model-tag";
-        tag.textContent = "Vision";
-        nameRow.append(tag);
-      }
-      label.append(nameRow);
-      button.append(label, icon("check"));
-      button.onclick = () => {
-        stateData.model = model.id;
-        try { localStorage.setItem(MODEL_KEY, model.id); } catch {}
-        if (model.vision) { try { localStorage.setItem(VISION_KEY, model.id); } catch {} }
-        updateTrigger();
-        updateVisionUi();
-        closeModelMenu();
-      };
-      section.append(button);
+      const group = byProvider.get(key);
+      group.models.push(model);
+      if (!group.logo && model.logo) group.logo = model.logo;
     }
-    modelMenu.append(section);
+    const active = currentModel();
+    const activeProvider = active ? active.provider : "";
+    for (const provider of providers) {
+      const details = document.createElement("details");
+      details.className = "ai-provider-group";
+      details.dataset.provider = provider.key;
+      details.open = provider.key === activeProvider;
+      const summary = document.createElement("summary");
+      summary.className = "ai-provider-head";
+      if (provider.logo) {
+        const image = document.createElement("img");
+        image.className = "ai-provider-logo";
+        image.src = provider.logo;
+        image.alt = "";
+        summary.append(image);
+      }
+      const providerName = document.createElement("span");
+      providerName.textContent = provider.name;
+      const count = document.createElement("span");
+      count.className = "ai-provider-count";
+      count.textContent = String(provider.models.length);
+      const chevron = document.createElement("span");
+      chevron.className = "ai-provider-chevron";
+      chevron.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+      summary.append(providerName, count, chevron);
+      details.append(summary);
+      const list = document.createElement("div");
+      list.className = "ai-provider-models";
+      for (const model of provider.models) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.model = model.id;
+        button.setAttribute("role", "option");
+        const iconUrl = modelIcon(model);
+        if (iconUrl) {
+          const maker = document.createElement("img");
+          maker.className = "ai-maker-logo";
+          maker.src = iconUrl;
+          maker.alt = model.maker ? `${model.maker} logo` : "";
+          maker.title = model.maker || "";
+          button.append(maker);
+        }
+        const label = document.createElement("span");
+        label.className = "ai-model-option";
+        const nameRow = document.createElement("span");
+        nameRow.className = "ai-model-name-row";
+        const strong = document.createElement("strong");
+        strong.textContent = model.name;
+        nameRow.append(strong);
+        if (model.vision) {
+          const tag = document.createElement("span");
+          tag.className = "ai-model-tag";
+          tag.textContent = "Vision";
+          nameRow.append(tag);
+        }
+        label.append(nameRow);
+        button.append(label, icon("check"));
+        button.onclick = () => {
+          stateData.model = model.id;
+          try { localStorage.setItem(MODEL_KEY, model.id); } catch {}
+          if (model.vision) { try { localStorage.setItem(VISION_KEY, model.id); } catch {} }
+          updateTrigger();
+          updateVisionUi();
+          closeModelMenu();
+        };
+        list.append(button);
+      }
+      details.append(list);
+      modelMenu.append(details);
+    }
     onRender();
     updateTrigger();
   }
@@ -778,6 +837,10 @@ export function createAiPage({ icon, onRender, agent = null }) {
     } else {
       reply.classList.remove("error");
       reply.innerHTML = renderMarkdown(message.content);
+    }
+    if (message.fromVision && vision.active) {
+      const failed = Boolean(message.error && !message.content);
+      setVisionResponse(failed ? message.error : stripThinking(message.content), { error: failed });
     }
     finishStream();
     scrollToBottom(true);
@@ -826,9 +889,10 @@ export function createAiPage({ icon, onRender, agent = null }) {
       content: "",
       pending: true,
       finished: false,
+      fromVision: Boolean(fromVision),
       model: model.id,
       providerName: model.providerName,
-      logo: model.logo
+      logo: modelIcon(model)
     };
     stateData.messages.push(userMessage, replyMessage);
     const history = stateData.messages
@@ -852,10 +916,11 @@ export function createAiPage({ icon, onRender, agent = null }) {
     replyTurn.className = "ai-turn ai-assistant is-loading";
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
-    if (model.logo) {
+    const metaLogo = modelIcon(model);
+    if (metaLogo) {
       const image = document.createElement("img");
       image.className = "ai-provider-logo";
-      image.src = model.logo;
+      image.src = metaLogo;
       image.alt = "";
       meta.append(image);
     }
@@ -868,6 +933,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
     replyTurn.append(meta, reply);
     thread.append(userTurn, replyTurn);
     stateData.streaming = true;
+    if (fromVision && vision.active) setVisionResponse("Thinking…", { loading: true });
     updateComposer();
     scrollToBottom(true);
     const controller = new AbortController();
@@ -879,8 +945,13 @@ export function createAiPage({ icon, onRender, agent = null }) {
       try { event = JSON.parse(line); } catch { return; }
       if (event.type === "delta" && typeof event.text === "string") {
         replyMessage.content += event.text;
+        if (fromVision && vision.active) {
+          const clean = stripThinking(replyMessage.content);
+          if (clean) setVisionResponse(clean, { loading: true });
+        }
       } else if (event.type === "error") {
         streamError = typeof event.message === "string" ? event.message : "The model returned an error.";
+        if (fromVision && vision.active) setVisionResponse(streamError, { error: true });
       } else if (event.type === "done") replyMessage.finished = true;
     };
     try {
@@ -925,6 +996,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
           const index = stateData.messages.indexOf(replyMessage);
           if (index >= 0) stateData.messages.splice(index, 1);
           replyTurn.remove();
+          if (fromVision && vision.active) setVisionResponse("Stopped.", {});
           finishStream();
           if (!stateData.messages.length) renderEmpty();
         } else {
@@ -993,14 +1065,14 @@ export function createAiPage({ icon, onRender, agent = null }) {
     if (stateData.streaming) return;
     if (!agent) { pushNotice("Agent mode is not available."); return; }
     if (typeof agent.target === "function" && !agent.target()) {
-      pushNotice("Open a website tab first. The agent controls a website tab, not an internal page.");
+      pushNotice("Pick a website tab for the Agent first. Click Agent, then choose a tab.");
       return;
     }
     const model = currentModel();
     if (!model) return;
     const runId = ++stateData.runId;
     const userMessage = { role: "user", content: text };
-    const replyMessage = { role: "assistant", content: "", pending: true, finished: false, model: model.id, providerName: model.providerName, logo: model.logo };
+    const replyMessage = { role: "assistant", content: "", pending: true, finished: false, model: model.id, providerName: model.providerName, logo: modelIcon(model) };
     stateData.messages.push(userMessage, replyMessage);
     input.value = "";
     resizeInput();
@@ -1011,10 +1083,11 @@ export function createAiPage({ icon, onRender, agent = null }) {
     replyTurn.className = "ai-turn ai-assistant is-loading";
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
-    if (model.logo) {
+    const metaLogo = modelIcon(model);
+    if (metaLogo) {
       const image = document.createElement("img");
       image.className = "ai-provider-logo";
-      image.src = model.logo;
+      image.src = metaLogo;
       image.alt = "";
       meta.append(image);
     }
@@ -1047,6 +1120,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
       const taskPrefix = `Task: ${text}`;
       const conversation = [{ role: "user", content: `${taskPrefix}\n\nObservation 1:\n${formatObservation(observation)}` }];
       let step = 0;
+      let invalidReplies = 0;
       while (step < AGENT_MAX_STEPS && runId === stateData.runId) {
         step += 1;
         renderAgent("Thinking…");
@@ -1054,7 +1128,14 @@ export function createAiPage({ icon, onRender, agent = null }) {
         await completeChat({ model, messages: conversation, system: AGENT_SYSTEM_PROMPT, signal: controller.signal, onDelta: (chunk) => { raw += chunk; } });
         if (runId !== stateData.runId) return;
         const action = parseAgentAction(raw);
-        if (!action) { finalText = stripThinking(raw).trim(); break; }
+        if (!action) {
+          invalidReplies += 1;
+          if (invalidReplies >= 3) { finalText = stripThinking(raw).trim() || "I could not decide the next action."; break; }
+          conversation.push({ role: "assistant", content: raw });
+          conversation.push({ role: "user", content: `${taskPrefix}\n\nThat reply was not a valid JSON action. Reply with exactly one JSON object. Keep controlling the tab and do not stop until the task is complete.` });
+          continue;
+        }
+        invalidReplies = 0;
         const verb = String(action.action || "").toLowerCase();
         if (verb === "done") { finalText = String(action.message || "").trim() || "Done."; break; }
         renderAgent("Working…");
@@ -1077,7 +1158,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
           conversation.push({ role: "user", content: `${taskPrefix}\n\nObservation ${step + 1} after your action failed (${detail}):\n${formatObservation(nextObs)}` });
         }
       }
-      if (!finalText && runId === stateData.runId) finalText = `I stopped after ${AGENT_MAX_STEPS} steps. Check the tab to see the result.`;
+      if (!finalText && runId === stateData.runId) finalText = `I reached the step limit (${AGENT_MAX_STEPS} steps) before finishing. Tell me to continue and I will keep going.`;
     } catch (error) {
       if (runId !== stateData.runId) return;
       if (error && error.name === "AbortError") {
@@ -1134,10 +1215,20 @@ export function createAiPage({ icon, onRender, agent = null }) {
     return url;
   }
 
+  function setVisionResponse(text, options = {}) {
+    const element = vision.responseEl;
+    if (!element) return;
+    element.classList.toggle("is-loading", Boolean(options.loading));
+    element.classList.toggle("is-error", Boolean(options.error));
+    element.classList.toggle("is-empty", Boolean(options.empty));
+    element.textContent = text || "";
+    try { element.scrollTop = element.scrollHeight; } catch {}
+  }
+
   function buildVisionRoot(doc) {
     const root = doc.createElement("div");
     root.className = "vision-pip";
-    root.innerHTML = `<div class="vision-head"><div class="vision-title"><span class="vision-dot"></span><span>Vision · live</span></div><div class="vision-head-right"><span class="vision-model"></span><button type="button" class="vision-stop" title="Stop sharing">Stop</button></div></div><div class="vision-preview"><video autoplay muted playsinline></video></div><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
+    root.innerHTML = `<div class="vision-head"><div class="vision-title"><span class="vision-dot"></span><span>Vision · live</span></div><div class="vision-head-right"><span class="vision-model"></span><button type="button" class="vision-stop" title="Stop sharing">Stop</button></div></div><div class="vision-preview"><video class="vision-capture" autoplay muted playsinline></video><div class="vision-screen-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></div><div class="vision-response is-empty" aria-live="polite">Ask about your screen. Answers show here.</div></div><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
     return root;
   }
 
@@ -1152,6 +1243,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
     vision.input = null;
     vision.answer = null;
     vision.modelEl = null;
+    vision.responseEl = null;
     vision.pipWindow = null;
   }
 
@@ -1206,6 +1298,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
     vision.input = root.querySelector(".vision-input");
     vision.answer = root.querySelector(".vision-answer");
     vision.modelEl = root.querySelector(".vision-model");
+    vision.responseEl = root.querySelector(".vision-response");
     vision.cleanup = () => {
       try { root.remove(); } catch {}
       if (pipWindow && !pipWindow.closed) { try { pipWindow.close(); } catch {} }
@@ -1281,6 +1374,7 @@ export function createAiPage({ icon, onRender, agent = null }) {
     const model = currentModel();
     if (!model || !model.vision) ensureVisionModel();
     updateVisionUi();
+    setVisionResponse("Thinking…", { loading: true });
     await sendMessage({ text: custom || DEFAULT_VISION_PROMPT, images: [image], fromVision: true });
   }
 
@@ -1380,13 +1474,81 @@ export function createAiPage({ icon, onRender, agent = null }) {
   page.querySelector(".ai-model").addEventListener("keydown", (event) => { if (event.key === "Escape") { closeModelMenu(); modelTrigger.focus(); } });
   composer.addEventListener("submit", (event) => { event.preventDefault(); void sendMessage(); });
   visionButton.onclick = () => { void startVision(); };
+  function closeAgentPicker() {
+    if (agentPicker) agentPicker.hidden = true;
+  }
+  function chooseAgentTab(tab) {
+    if (!agent || typeof agent.selectTab !== "function") return;
+    if (!agent.selectTab(tab.id)) return;
+    stateData.agentMode = true;
+    agentToggle.setAttribute("aria-pressed", "true");
+    agentToggle.classList.add("is-active");
+    closeAgentPicker();
+    updateComposer();
+    input.focus();
+  }
+  function openAgentPicker() {
+    agentTabList.replaceChildren();
+    const available = agent && typeof agent.tabs === "function" ? agent.tabs() : [];
+    const current = agentTargetInfo();
+    if (!available.length) {
+      const empty = document.createElement("p");
+      empty.className = "ai-agent-picker-empty";
+      empty.textContent = "Open a website tab first. The Agent controls website tabs, not internal pages.";
+      agentTabList.append(empty);
+    } else {
+      for (const tab of available) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ai-agent-tab";
+        button.dataset.tabId = tab.id;
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "ai-agent-tab-icon";
+        iconWrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+        const copy = document.createElement("span");
+        copy.className = "ai-agent-tab-copy";
+        const title = document.createElement("strong");
+        title.textContent = tab.title || "Untitled tab";
+        const url = document.createElement("small");
+        url.textContent = tab.url || "";
+        copy.append(title, url);
+        button.append(iconWrap, copy);
+        if (current && current.id === tab.id) {
+          const mark = document.createElement("span");
+          mark.className = "ai-agent-tab-current";
+          mark.textContent = "Selected";
+          button.append(mark);
+        }
+        button.onclick = () => chooseAgentTab(tab);
+        agentTabList.append(button);
+      }
+    }
+    agentPicker.hidden = false;
+    agentPicker.querySelector(".ai-agent-tab")?.focus();
+  }
   agentToggle.onclick = () => {
-    stateData.agentMode = !stateData.agentMode;
-    agentToggle.setAttribute("aria-pressed", String(stateData.agentMode));
-    agentToggle.classList.toggle("is-active", stateData.agentMode);
+    if (stateData.agentMode) {
+      stateData.agentMode = false;
+      agentToggle.setAttribute("aria-pressed", "false");
+      agentToggle.classList.remove("is-active");
+      closeAgentPicker();
+      updateComposer();
+      input.focus();
+      return;
+    }
+    if (agent && typeof agent.tabs === "function") {
+      openAgentPicker();
+      return;
+    }
+    stateData.agentMode = true;
+    agentToggle.setAttribute("aria-pressed", "true");
+    agentToggle.classList.add("is-active");
     updateComposer();
     input.focus();
   };
+  agentPickerClose.onclick = closeAgentPicker;
+  agentPicker.addEventListener("click", (event) => { if (event.target === agentPicker) closeAgentPicker(); });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !agentPicker.hidden) { closeAgentPicker(); agentToggle.focus(); } });
   clearButton.onclick = clearChat;
   input.addEventListener("input", () => { resizeInput(); updateComposer(); });
   input.addEventListener("keydown", (event) => {

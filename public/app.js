@@ -490,7 +490,13 @@ const cloud = createCloudPage({
 // Agent bridge: lets the AI page read and control the last website tab.
 const AGENT_MAX_ELEMENTS = 70;
 let agentState = { tabId: null, elements: [] };
+let agentChosenTabId = null;
 function agentTargetTab() {
+  if (agentChosenTabId) {
+    const chosen = tabs.find((tab) => tab.id === agentChosenTabId);
+    if (isWebTab(chosen)) return chosen;
+    agentChosenTabId = null;
+  }
   const active = tabs.find((tab) => tab.id === activeTabId);
   if (isWebTab(active)) return active;
   const last = tabs.find((tab) => tab.id === lastWebTabId);
@@ -740,6 +746,15 @@ const agentBridge = {
   target() {
     const tab = agentTargetTab();
     return tab ? { id: tab.id, url: tab.url || "", title: tab.title || "" } : null;
+  },
+  tabs() {
+    return tabs.filter(isWebTab).map((tab) => ({ id: tab.id, title: tab.title || labelForUrl(tab.url || ""), url: tab.url || "" }));
+  },
+  selectTab(id) {
+    const tab = tabs.find((item) => item.id === id && isWebTab(item));
+    if (!tab) return false;
+    agentChosenTabId = tab.id;
+    return true;
   },
   observe: agentObserve,
   act: agentAct
@@ -1692,7 +1707,7 @@ async function bootPreload() {
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));
   recentPages.forEach((page) => addFavicon(page.url));
-  for (const key of ["polestar-pinned", "polestar-start-shortcuts"]) {
+  for (const key of ["polestar-pinned"]) {
     const items = readStored(key, []);
     if (Array.isArray(items)) items.forEach((item) => addFavicon(item?.url));
   }
@@ -1714,13 +1729,9 @@ void bootPreload();
 initializeEngine();
 if (settings.blankNewTab) startBlankLaunch();
 const moreButton = document.querySelector("#more-button");
-const shortcutDialog = document.querySelector("#shortcut-editor");
-const shortcutFields = document.querySelector("#shortcut-fields");
 const shortcutGroups = [
-  { key: "polestar-pinned", container: document.querySelector(".pinned-apps"), title: "Pinned shortcuts" },
-  { key: "polestar-start-shortcuts", container: document.querySelector(".quick-access"), title: "Start page shortcuts" }
+  { key: "polestar-pinned", container: document.querySelector(".pinned-apps"), title: "Pinned shortcuts" }
 ];
-let editingGroup;
 shortcutGroups.forEach((group) => {
   const defaults = [...group.container.querySelectorAll("[data-url]")].map((button) => ({ title: button.title || button.textContent.trim(), url: button.dataset.url }));
   group.items = readStored(group.key, defaults);
@@ -1730,7 +1741,7 @@ function renderShortcuts(group) {
   group.container.replaceChildren();
   group.items.forEach((item) => {
     const button = document.createElement("button");
-    button.className = group.key === "polestar-pinned" ? "app-tile" : "";
+    button.className = "app-tile";
     button.title = item.title;
     button.setAttribute("aria-label", item.title);
     const image = document.createElement("img");
@@ -1739,111 +1750,31 @@ function renderShortcuts(group) {
     image.alt = "";
     image.addEventListener("error", () => { image.replaceWith(Object.assign(document.createElement("span"), { textContent: "✦" })); });
     button.append(image);
-    if (group.key !== "polestar-pinned") button.append(Object.assign(document.createElement("span"), { textContent: item.title }));
     button.addEventListener("click", () => navigateActive(item.url));
-    if (group.key === "polestar-pinned") {
-      const wrapper = document.createElement("div");
-      wrapper.className = "pin-wrap";
-      const remove = document.createElement("button");
-      remove.className = "pin-remove";
-      remove.type = "button";
-      remove.innerHTML = '<i data-lucide="x"></i>';
-      remove.setAttribute("aria-label", `Remove ${item.title}`);
-      remove.onclick = () => {
-        group.items = group.items.filter((entry) => entry !== item);
-        localStorage.setItem(group.key, JSON.stringify(group.items));
-        renderShortcuts(group);
-      };
-      wrapper.append(button, remove);
-      group.container.append(wrapper);
-    } else group.container.append(button);
+    const wrapper = document.createElement("div");
+    wrapper.className = "pin-wrap";
+    const remove = document.createElement("button");
+    remove.className = "pin-remove";
+    remove.type = "button";
+    remove.innerHTML = '<i data-lucide="x"></i>';
+    remove.setAttribute("aria-label", `Remove ${item.title}`);
+    remove.onclick = () => {
+      group.items = group.items.filter((entry) => entry !== item);
+      localStorage.setItem(group.key, JSON.stringify(group.items));
+      renderShortcuts(group);
+    };
+    wrapper.append(button, remove);
+    group.container.append(wrapper);
   });
-  if (group.key === "polestar-pinned") {
-    const add = document.createElement("button");
-    add.className = "app-tile add-tile";
-    add.title = "Add shortcut";
-    add.setAttribute("aria-label", add.title);
-    add.innerHTML = '<i data-lucide="plus"></i>';
-    add.addEventListener("click", () => document.querySelector("#add-pin-modal").showModal());
-    group.container.append(add);
-    renderIcons();
-  }
-  if (group.key === "polestar-start-shortcuts") {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "quick-add";
-    add.title = "Add shortcut";
-    add.setAttribute("aria-label", "Add shortcut");
-    add.innerHTML = '<span class="quick-icon"><i data-lucide="plus"></i></span><span>Add shortcut</span>';
-    add.addEventListener("click", () => { editShortcuts(group); addShortcutFields(); });
-    group.container.append(add);
-    renderIcons();
-  }
+  const add = document.createElement("button");
+  add.className = "app-tile add-tile";
+  add.title = "Add shortcut";
+  add.setAttribute("aria-label", add.title);
+  add.innerHTML = '<i data-lucide="plus"></i>';
+  add.addEventListener("click", () => document.querySelector("#add-pin-modal").showModal());
+  group.container.append(add);
+  renderIcons();
 }
-function addShortcutFields(item = { title: "", url: "" }) {
-  const row = document.createElement("div");
-  row.className = "shortcut-edit-row";
-  const nameLabel = document.createElement("label");
-  nameLabel.textContent = "Name";
-  const name = document.createElement("input");
-  name.name = "shortcut-name";
-  name.required = true;
-  name.maxLength = 50;
-  name.value = item.title;
-  nameLabel.append(name);
-  const urlLabel = document.createElement("label");
-  urlLabel.textContent = "Website";
-  const url = document.createElement("input");
-  url.name = "shortcut-url";
-  url.required = true;
-  url.placeholder = "https://example.com";
-  url.value = item.url;
-  url.addEventListener("input", () => url.setCustomValidity(""));
-  urlLabel.append(url);
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "remove-link";
-  remove.textContent = "×";
-  remove.setAttribute("aria-label", "Remove shortcut");
-  remove.addEventListener("click", () => row.remove());
-  row.append(nameLabel, urlLabel, remove);
-  shortcutFields.append(row);
-}
-function editShortcuts(group) {
-  editingGroup = group;
-  shortcutDialog.querySelector("h2").textContent = group.title;
-  shortcutFields.replaceChildren();
-  group.items.forEach(addShortcutFields);
-  shortcutDialog.showModal();
-}
-const editStart = document.createElement("button");
-editStart.className = "edit-start-shortcuts";
-editStart.textContent = "Edit shortcuts";
-editStart.addEventListener("click", () => editShortcuts(shortcutGroups[1]));
-shortcutGroups[1].container.after(editStart);
-document.querySelector("#add-shortcut").addEventListener("click", () => addShortcutFields());
-["#close-shortcuts", "#cancel-shortcuts"].forEach((selector) => document.querySelector(selector).addEventListener("click", () => shortcutDialog.close()));
-document.querySelector("#shortcut-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const items = [];
-  for (const row of shortcutFields.children) {
-    const urlInput = row.querySelector('[name="shortcut-url"]');
-    try {
-      const value = urlInput.value.trim();
-      const url = new URL(value.includes(":") ? value : `https://${value}`);
-      if (!["http:", "https:"].includes(url.protocol)) throw new Error();
-      items.push({ title: row.querySelector('[name="shortcut-name"]').value.trim() || url.hostname, url: url.href });
-    } catch {
-      urlInput.setCustomValidity("Enter an HTTP or HTTPS website address.");
-      urlInput.reportValidity();
-      return;
-    }
-  }
-  editingGroup.items = items;
-  localStorage.setItem(editingGroup.key, JSON.stringify(items));
-  renderShortcuts(editingGroup);
-  shortcutDialog.close();
-});
 const moreMenu = document.querySelector("#more-menu");
 function closeMoreMenu(restoreFocus = false) {
   moreMenu.hidden = true;
