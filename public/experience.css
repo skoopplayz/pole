@@ -1,0 +1,77 @@
+/* Boot verification screen: quiet, dark, minimal. */
+.boot-screen {
+  position: fixed; inset: 0; z-index: 99999;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #0b0b0c; color: #f4f4f5;
+  font-family: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  transition: opacity .55s ease, filter .55s ease, visibility .55s ease;
+}
+.boot-screen[hidden] { display: none; }
+.boot-core { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; transform: translateY(-2vh); padding: 0 20px; }
+.boot-ring {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid #26262b; border-top-color: #ededf0;
+  display: grid; place-items: center;
+  animation: boot-spin 1.05s linear infinite;
+  transition: background .3s ease, border-color .3s ease, transform .45s cubic-bezier(.34,1.56,.64,1);
+}
+.boot-ring svg { width: 17px; height: 17px; opacity: 0; transform: scale(.5); transition: opacity .25s ease .08s, transform .4s cubic-bezier(.34,1.56,.64,1) .08s; }
+.boot-ring path { fill: none; stroke: #0b0b0c; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.boot-name { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: #f4f4f5; }
+.boot-status { margin: 0; min-height: 1.25em; font-size: 13px; color: #8a8a93; letter-spacing: .005em; transition: color .3s ease; }
+.boot-progress { width: 168px; height: 2px; border-radius: 2px; background: #ffffff14; overflow: hidden; }
+.boot-progress[hidden] { display: none; }
+.boot-progress i { display: block; width: 0; height: 100%; border-radius: 2px; background: #e9e9ec; transition: width .22s ease; }
+.boot-retry {
+  margin-top: 2px; padding: 9px 20px; border-radius: 999px;
+  background: #f4f4f5; color: #0b0b0c; font-size: 12.5px; font-weight: 600;
+  transition: transform .32s cubic-bezier(.34,1.56,.64,1), background .2s ease;
+}
+.boot-retry[hidden] { display: none; }
+.boot-retry:hover { transform: scale(1.05); background: #fff; }
+.boot-retry:active { transform: scale(.94); }
+.boot-foot { position: absolute; left: 0; right: 0; bottom: 26px; margin: 0; text-align: center; font-size: 11px; color: #56565d; letter-spacing: .02em; }
+.boot-screen[data-state="verified"] .boot-ring { animation: none; background: #f4f4f5; border-color: #f4f4f5; transform: scale(1.05); }
+.boot-screen[data-state="verified"] .boot-ring svg { opacity: 1; transform: scale(1); }
+.boot-screen[data-state="verified"] .boot-status { color: #cfcfd4; }
+.boot-screen[data-state="error"] .boot-ring { animation: none; border-color: #3a2224; border-top-color: #ff6b6b; }
+.boot-screen[data-state="error"] .boot-status { color: #ff9a9a; }
+.boot-screen.is-done { opacity: 0; filter: blur(8px); visibility: hidden; pointer-events: none; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+
+/* Tab close button sits a little further left so it is never cut off. */
+.sidebar:not(.collapsed) .tab-item .close-tab { right: 7px; }
+.sidebar:not(.collapsed) .tab-item { padding-right: 34px; }
+
+/* Settings: the page stays still, only the active options pane scrolls. */
+#settings-modal { overflow: hidden; }
+#settings-modal .settings-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#settings-modal #settings-form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#settings-modal .settings-heading,
+#settings-modal .settings-tabs { flex: 0 0 auto; }
+#settings-modal .settings-pane.active { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 6px; }
+
+.internal-panel[data-view="settings"] { overflow: hidden; }
+.internal-panel[data-view="settings"] #settings-form {
+  width: min(760px, calc(100% - 32px));
+  height: calc(100% - clamp(20px, 5vh, 56px));
+  min-height: 0;
+  margin: clamp(10px, 2.5vh, 28px) auto;
+  padding: clamp(16px, 2.4vw, 28px);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.internal-panel[data-view="settings"] .settings-heading,
+.internal-panel[data-view="settings"] .settings-tabs { flex: 0 0 auto; }
+.internal-panel[data-view="settings"] .settings-tabs { margin: 14px 0 12px; }
+.internal-panel[data-view="settings"] .settings-pane { overflow: visible; flex: none; }
+.internal-panel[data-view="settings"] .settings-pane.active {
+  display: block;
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  scrollbar-gutter: stable;
+}
+.internal-panel[data-view="settings"] .settings-pane.active::-webkit-scrollbar { width: 7px; }
+.internal-panel[data-view="settings"] .settings-pane.active::-webkit-scrollbar-thumb { background: #8886; border-radius: 8px; }

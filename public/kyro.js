@@ -76,6 +76,76 @@ function frameDocument(iframe) {
   }
 }
 
+// Restyle Ottaplay's in-game settings modal with the Polestar settings look.
+const SETTINGS_STYLE_ID = "polestar-ottasettings";
+const SETTINGS_STYLE = `
+#videoSetting { position:fixed !important; inset:0 !important; width:100% !important; height:100% !important; z-index:2147483000 !important; color:#f4f3f9; font-family:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+#videoSetting * { box-sizing:border-box; }
+#videoSetting .mask { position:absolute !important; inset:0 !important; width:100% !important; height:100% !important; background:radial-gradient(ellipse at 50% 18%, rgba(148,102,255,.22), transparent 58%), rgba(4,4,7,.62) !important; backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); animation:ps-fade .28s ease both; }
+#videoSetting .main_option { position:absolute !important; top:50% !important; left:50% !important; transform:translate(-50%,-50%); width:min(430px,calc(100vw - 32px)) !important; height:auto !important; max-height:calc(100vh - 40px); overflow:auto; padding:22px 22px 8px !important; border:1px solid rgba(255,255,255,.11) !important; border-radius:22px !important; background:linear-gradient(165deg,#1d1c25,#131219) !important; box-shadow:0 34px 90px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,255,255,.08) !important; color:#f4f3f9 !important; animation:ps-pop .42s cubic-bezier(.22,1.35,.36,1) both; }
+#videoSetting .main_option.isPhone { width:min(430px,calc(100vw - 24px)) !important; height:auto !important; max-height:calc(100vh - 28px); }
+#videoSetting .main_option::before { content:"Game settings"; display:block; margin:0 44px 16px 0; font-size:21px; font-weight:600; letter-spacing:-.035em; color:#f7f6fc; }
+#videoSetting .main_option .setting-close { position:absolute !important; top:16px !important; right:16px !important; width:34px !important; height:34px !important; padding:0 !important; border:1px solid rgba(255,255,255,.09) !important; border-radius:11px !important; background:rgba(255,255,255,.06) !important; color:#b8b5c6 !important; font-size:20px !important; line-height:1 !important; display:grid !important; place-items:center; transition:transform .3s cubic-bezier(.34,1.56,.64,1), background .2s, color .2s !important; }
+#videoSetting .main_option .setting-close:hover { background:rgba(255,255,255,.14) !important; color:#fff !important; transform:scale(1.08) rotate(6deg); }
+#videoSetting .main_option .setting-close:active { transform:scale(.9); }
+#videoSetting .main_option .option_select { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px; margin:0 0 12px !important; padding:14px 15px !important; border:1px solid rgba(255,255,255,.07); border-radius:15px; background:rgba(255,255,255,.035); }
+#videoSetting .option_select .option_tit { display:block !important; width:100% !important; margin:0; font-size:11.5px; font-weight:600; letter-spacing:.035em; text-transform:uppercase; color:#9692a4 !important; }
+#videoSetting .option_select > span { display:inline-flex; align-items:center; min-width:0 !important; max-width:none !important; font-size:13px; font-weight:500; color:#eceaf4 !important; }
+#videoSetting .option_select .el-radio-group { display:flex !important; flex-wrap:wrap; gap:8px; }
+#videoSetting .el-radio-button { margin:0 !important; }
+#videoSetting .el-radio-button__inner { height:auto !important; min-height:36px; padding:8px 14px !important; display:inline-flex !important; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.1) !important; border-radius:11px !important; background:rgba(255,255,255,.055) !important; color:#dcd9e8 !important; font-size:12.5px !important; font-weight:500 !important; line-height:1.1 !important; box-shadow:none !important; cursor:pointer; transition:transform .3s cubic-bezier(.34,1.56,.64,1), background .2s, color .2s, border-color .2s, box-shadow .2s !important; }
+#videoSetting .el-radio-button__inner:hover { background:rgba(255,255,255,.12) !important; color:#fff !important; transform:translateY(-1px) scale(1.04); }
+#videoSetting .el-radio-button__orig-radio:checked + .el-radio-button__inner { background:linear-gradient(145deg,#c1aeff,#8f6bff) !important; border-color:transparent !important; color:#14111d !important; font-weight:600 !important; box-shadow:0 8px 20px rgba(143,107,255,.38) !important; }
+#videoSetting .el-radio-button__orig-radio:focus-visible + .el-radio-button__inner { outline:2px solid #b9a6ff; outline-offset:2px; }
+#videoSetting .option_select a, #videoSetting .option_select a.btn { display:inline-flex !important; align-items:center; justify-content:center; width:auto !important; height:34px !important; margin:0 !important; padding:0 16px !important; border-radius:999px !important; background:linear-gradient(145deg,#c1aeff,#8f6bff) !important; color:#14111d !important; font-size:12px !important; font-weight:600 !important; line-height:1 !important; text-decoration:none !important; box-shadow:0 8px 20px rgba(143,107,255,.3) !important; transition:transform .3s cubic-bezier(.34,1.56,.64,1), box-shadow .2s !important; }
+#videoSetting .option_select a:hover { transform:translateY(-1px) scale(1.04) !important; }
+#videoSetting .footbtn { display:flex !important; justify-content:flex-end; gap:9px; margin:4px 0 0; padding:14px 0 12px !important; border-top:1px solid rgba(255,255,255,.08) !important; }
+#videoSetting .footbtn button { height:40px; margin:0 !important; padding:0 18px !important; border:1px solid rgba(255,255,255,.11) !important; border-radius:12px !important; background:rgba(255,255,255,.06) !important; color:#f1effa !important; font-size:12.5px !important; font-weight:500 !important; line-height:1 !important; cursor:pointer; transition:transform .3s cubic-bezier(.34,1.56,.64,1), background .2s, border-color .2s !important; }
+#videoSetting .footbtn button:hover { background:rgba(255,255,255,.13) !important; transform:translateY(-1px) scale(1.04); }
+#videoSetting .footbtn button:active { transform:scale(.94); }
+#videoSetting .footbtn button:last-child { background:rgba(255,92,92,.12) !important; border-color:rgba(255,92,92,.28) !important; color:#ff9d9d !important; }
+#videoSetting .footbtn button:last-child:hover { background:rgba(255,92,92,.22) !important; color:#ffc2c2 !important; }
+.setting_icon { position:fixed !important; right:14px !important; top:14px !important; z-index:2147483001 !important; width:40px !important; height:40px !important; padding:0 !important; display:grid !important; place-items:center; border:1px solid rgba(255,255,255,.12); border-radius:13px !important; background:rgba(17,16,23,.72) !important; backdrop-filter:blur(14px); box-shadow:0 8px 24px rgba(0,0,0,.35); cursor:pointer; transition:transform .3s cubic-bezier(.34,1.56,.64,1), background .2s !important; }
+.setting_icon:hover { transform:scale(1.09) rotate(12deg); background:rgba(28,26,38,.9) !important; }
+.setting_icon:active { transform:scale(.92); }
+.setting_icon img { width:19px !important; height:19px !important; object-fit:contain; }
+.play_info { position:fixed !important; left:14px !important; top:14px !important; width:auto !important; height:auto !important; display:inline-flex !important; align-items:center; gap:9px; padding:9px 13px !important; border:1px solid rgba(255,255,255,.1); border-radius:999px !important; background:rgba(17,16,23,.62) !important; backdrop-filter:blur(14px); color:#e9e7f3 !important; font:500 11.5px/1 Geist,ui-sans-serif,system-ui,sans-serif !important; letter-spacing:.02em; box-shadow:0 8px 24px rgba(0,0,0,.3); pointer-events:none; }
+.play_info span { display:inline-block; margin:0 !important; }
+html[data-ps-theme="light"] #videoSetting { color:#17171b; }
+html[data-ps-theme="light"] #videoSetting .mask { background:radial-gradient(ellipse at 50% 18%, rgba(148,102,255,.14), transparent 58%), rgba(244,244,247,.72) !important; }
+html[data-ps-theme="light"] #videoSetting .main_option { background:linear-gradient(165deg,#ffffff,#f4f4f7) !important; border-color:rgba(0,0,0,.08) !important; box-shadow:0 30px 80px rgba(20,20,30,.25), inset 0 1px 0 #fff !important; color:#17171b !important; }
+html[data-ps-theme="light"] #videoSetting .main_option::before { color:#17171b; }
+html[data-ps-theme="light"] #videoSetting .main_option .setting-close { background:rgba(0,0,0,.05) !important; border-color:rgba(0,0,0,.08) !important; color:#5a5866 !important; }
+html[data-ps-theme="light"] #videoSetting .option_select { border-color:rgba(0,0,0,.07); background:rgba(0,0,0,.03); }
+html[data-ps-theme="light"] #videoSetting .option_select .option_tit { color:#706e7c !important; }
+html[data-ps-theme="light"] #videoSetting .option_select > span { color:#1c1b22 !important; }
+html[data-ps-theme="light"] #videoSetting .el-radio-button__inner { background:#fff !important; border-color:rgba(0,0,0,.12) !important; color:#2c2b34 !important; }
+html[data-ps-theme="light"] #videoSetting .el-radio-button__inner:hover { background:#f1f1f5 !important; color:#111 !important; }
+html[data-ps-theme="light"] #videoSetting .el-radio-button__orig-radio:checked + .el-radio-button__inner { background:linear-gradient(145deg,#a48bff,#7452f5) !important; color:#fff !important; }
+html[data-ps-theme="light"] #videoSetting .footbtn { border-top-color:rgba(0,0,0,.08) !important; }
+html[data-ps-theme="light"] #videoSetting .footbtn button { background:#fff !important; border-color:rgba(0,0,0,.12) !important; color:#17171b !important; }
+html[data-ps-theme="light"] #videoSetting .footbtn button:hover { background:#f1f1f5 !important; }
+html[data-ps-theme="light"] #videoSetting .footbtn button:last-child { background:rgba(220,50,50,.08) !important; border-color:rgba(220,50,50,.22) !important; color:#c33 !important; }
+html[data-ps-theme="light"] .setting_icon { background:rgba(255,255,255,.86) !important; border-color:rgba(0,0,0,.09); box-shadow:0 8px 24px rgba(20,20,30,.14); }
+html[data-ps-theme="light"] .setting_icon img { filter:brightness(.32); }
+html[data-ps-theme="light"] .play_info { background:rgba(255,255,255,.82) !important; border-color:rgba(0,0,0,.08); color:#17171b !important; box-shadow:0 8px 24px rgba(20,20,30,.12); }
+@keyframes ps-fade { from { opacity:0; } to { opacity:1; } }
+@keyframes ps-pop { 0% { opacity:0; transform:translate(-50%,-46%) scale(.92); } 60% { opacity:1; transform:translate(-50%,-50.5%) scale(1.015,.99); } 100% { opacity:1; transform:translate(-50%,-50%) scale(1); } }
+`;
+
+function injectPlayerTheme(iframe) {
+  const doc = frameDocument(iframe);
+  if (!doc || !doc.documentElement) return;
+  const theme = document.body.dataset.theme === "light" ? "light" : "dark";
+  if (doc.documentElement.getAttribute("data-ps-theme") !== theme) doc.documentElement.setAttribute("data-ps-theme", theme);
+  if (!doc.getElementById(SETTINGS_STYLE_ID)) {
+    const style = doc.createElement("style");
+    style.id = SETTINGS_STYLE_ID;
+    style.textContent = SETTINGS_STYLE;
+    (doc.head || doc.documentElement).append(style);
+  }
+}
+
 function pageError(doc) {
   try {
     return Array.from(doc.querySelectorAll(".erro_msg .box_mes"))
@@ -159,6 +229,8 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   let frame = null;
   let currentFrame = null;
   let pixelTimer = null;
+  let playerThemeTimer = null;
+  let playerThemeObserver = null;
   let busy = false;
   let generation = 0;
   let currentGame = null;
@@ -229,7 +301,23 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     textEl.textContent = "Starting your game…";
   }
 
+  function startPlayerStyling(iframe) {
+    stopPlayerStyling();
+    const apply = () => { if (!liveFrame) return; try { injectPlayerTheme(iframe); } catch {} };
+    apply();
+    playerThemeTimer = setInterval(apply, 900);
+    playerThemeObserver = new MutationObserver(apply);
+    playerThemeObserver.observe(document.body, { attributes: true, attributeFilter: ["data-theme"] });
+  }
+
+  function stopPlayerStyling() {
+    if (playerThemeTimer) { clearInterval(playerThemeTimer); playerThemeTimer = null; }
+    playerThemeObserver?.disconnect();
+    playerThemeObserver = null;
+  }
+
   function detachFrame() {
+    stopPlayerStyling();
     if (pixelTimer) {
       clearInterval(pixelTimer);
       pixelTimer = null;
@@ -956,6 +1044,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     card.hidden = true;
     liveBar.hidden = false;
     liveFrame = iframe;
+    startPlayerStyling(iframe);
     focusGame(iframe);
   }
 

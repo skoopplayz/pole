@@ -7,6 +7,42 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 const waitingRoutes = new Set();
 const articleLoads = new Map();
 
+// Icons, fonts, logos and favicons are kept in Cache Storage and served cache-first.
+const ASSET_CACHE = "polestar-assets-v1";
+function isCachedAsset(url) {
+  if (url.origin !== self.location.origin) return false;
+  const path = url.pathname;
+  if (path.startsWith("/tabler/") || path.startsWith("/fonts/") || path === "/api/favicon") return true;
+  if (path.startsWith("/~/") || path.startsWith("/service/") || path.startsWith("/invisiproxy/") || path.startsWith("/stomp/")) return false;
+  return /\.(?:png|jpe?g|gif|webp|svg|ico|woff2?)$/i.test(path);
+}
+async function trimAssetCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= 520) return;
+    const removable = keys.filter((key) => {
+      const path = new URL(key.url).pathname;
+      return !path.startsWith("/tabler/") && !path.startsWith("/fonts/");
+    });
+    for (const key of removable.slice(0, Math.min(120, keys.length - 500))) await cache.delete(key);
+  } catch {}
+}
+async function assetResponse(request) {
+  let cache = null;
+  try { cache = await caches.open(ASSET_CACHE); } catch {}
+  const cached = cache ? await cache.match(request.url, { ignoreVary: true }).catch(() => null) : null;
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (cache && response.ok && response.type === "basic") {
+      void cache.put(request.url, response.clone()).then(() => trimAssetCache(cache)).catch(() => {});
+    }
+    return response;
+  } catch {
+    return Response.error();
+  }
+}
+
 function repeatedArticleLoad(request, url) {
   if (request.mode !== "navigate" || request.destination !== "iframe") return false;
   const match = url.pathname.match(/^\/~\/sj\/([^/]+\/[^/]+)\/(.+)$/);
@@ -64,6 +100,10 @@ async function routeWhenReady(event) {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
+  if (event.request.method === "GET" && isCachedAsset(url)) {
+    event.respondWith(assetResponse(event.request));
+    return;
+  }
   if (url.origin === self.location.origin && url.pathname.startsWith("/service/")) {
     event.respondWith(ultraviolet.fetch(event));
     return;

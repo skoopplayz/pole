@@ -11,7 +11,7 @@ export function normalizeWispUrl(value, pageUrl = location.href) {
   return url.href;
 }
 
-export function probeWisp(url, timeoutMs = 10000) {
+export function probeWisp(url, timeoutMs = 4000) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";

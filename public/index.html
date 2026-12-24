@@ -15,8 +15,20 @@
     <link rel="stylesheet" href="/polish.css" />
     <link rel="stylesheet" href="/motion.css" />
     <link rel="stylesheet" href="/pages.css" />
+    <link rel="stylesheet" href="/experience.css" />
+    <link rel="stylesheet" href="/jelly.css" />
   </head>
   <body data-theme="aurora">
+    <div class="boot-screen" id="boot-screen" data-state="checking" role="status" aria-live="polite">
+      <div class="boot-core">
+        <div class="boot-ring" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" /></svg></div>
+        <h1 class="boot-name">Polestar</h1>
+        <p class="boot-status" id="boot-status">checking your browser</p>
+        <div class="boot-progress" id="boot-progress" hidden><i id="boot-progress-fill"></i></div>
+        <button type="button" class="boot-retry" id="boot-retry" hidden>Try again</button>
+      </div>
+      <p class="boot-foot">protected by Polestar Wisp</p>
+    </div>
     <main class="browser-shell">
       <aside class="sidebar" id="sidebar">
         <nav class="navigation" aria-label="Browser navigation">
@@ -98,7 +110,7 @@
         </div>
         <label class="toggle-row"><span><strong>Glass effects</strong><small>Use translucent surfaces and background blur.</small></span><input id="glass-toggle" type="checkbox" checked /><b></b></label>
         <label class="toggle-row"><span><strong>Reduced motion</strong><small>Pause ambient aurora movement.</small></span><input id="motion-toggle" type="checkbox" /><b></b></label>
-        <label class="toggle-row"><span><strong>Interface sounds</strong><small>Play subtle clicks for interface actions.</small></span><input id="sound-toggle" type="checkbox" /><b></b></label>
+        <label class="toggle-row"><span><strong>Interface sounds</strong><small>Play interface sounds for actions and alerts.</small></span><input id="sound-toggle" type="checkbox" /><b></b></label>
         <label class="toggle-row"><span><strong>Compact tabs</strong><small>Fit more tabs in the sidebar.</small></span><input id="compact-tabs-toggle" type="checkbox"><b></b></label>
         <label class="toggle-row"><span><strong>Start page clock</strong><small>Show the current time on new tabs.</small></span><input id="clock-toggle" type="checkbox" checked><b></b></label>
         <label class="toggle-row"><span><strong>Start page shortcuts</strong><small>Show your shortcut row on new tabs.</small></span><input id="start-shortcuts-toggle" type="checkbox" checked><b></b></label>

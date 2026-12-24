@@ -1,4 +1,4 @@
-export function bindSuggestions({ input, list, surface, localResults, remoteResults, navigate }) {
+export function bindSuggestions({ input, list, surface, localResults, remoteResults, navigate, askAi }) {
   const ns = "http://www.w3.org/2000/svg";
   const outline = document.createElementNS(ns, "svg");
   outline.classList.add("search-outline");
@@ -52,7 +52,7 @@ export function bindSuggestions({ input, list, surface, localResults, remoteResu
     buttons.forEach((button, index) => button.classList.toggle("suggestion-selected", index === selection));
     if (buttons[selection]) input.setAttribute("aria-activedescendant", buttons[selection].id);
   };
-  function append(label, value) {
+  function append(label, value, action) {
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("role", "option");
@@ -60,11 +60,14 @@ export function bindSuggestions({ input, list, surface, localResults, remoteResu
     button.textContent = label;
     button.onclick = () => {
       close();
-      navigate(value);
+      (action || navigate)(value);
       input.blur();
     };
     list.append(button);
   }
+  const appendAskAi = query => {
+    if (typeof askAi === "function") append("Ask AI “" + query + "”", query, askAi);
+  };
   const show = () => {
     surface.classList.add("suggestions-open");
     list.classList.add("visible");
@@ -80,6 +83,7 @@ export function bindSuggestions({ input, list, surface, localResults, remoteResu
     const results = localResults(query);
     results.forEach(item => append(item.label, item.value));
     append("Search for “" + query + "”", query);
+    appendAskAi(query);
     show();
     if (query.length < 2 || /^(https?:|polestar:)|\.[a-z]{2,}(\/|$)/i.test(query)) return;
     const current = generation;
@@ -93,6 +97,7 @@ export function bindSuggestions({ input, list, surface, localResults, remoteResu
         [...new Set(phrases)].filter(phrase => typeof phrase === "string" && phrase.toLowerCase() !== query.toLowerCase())
           .slice(0, 4).forEach(phrase => append(phrase, phrase));
         append("Search for “" + query + "”", query);
+        appendAskAi(query);
       } catch {}
     }, 200);
   };

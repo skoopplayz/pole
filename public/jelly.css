@@ -1,0 +1,147 @@
+/* Jelly motion: springy, soft, tactile. */
+:root {
+  --jelly: cubic-bezier(.34, 1.56, .64, 1);
+  --jelly-soft: cubic-bezier(.22, 1.25, .36, 1);
+}
+
+button, .tab-item, .app-tile, .theme-card, .cloud-play, .recent-card, .settings-tab,
+.settings-engine-option, .setup-engine, .bookmark, .quick-access button, .icon-button,
+.default-apps button, .engine-picker button, .theme-card > span, .new-tab-row button,
+.sidebar .tab-item, .sidebar .settings-trigger, .sidebar .ai-trigger,
+.settings-card .theme-card, .settings-card .toggle-row, .settings-card select {
+  transition: transform .34s var(--jelly), background .18s ease, color .18s ease, border-color .18s ease, box-shadow .26s ease, opacity .18s ease;
+}
+
+button:active, .icon-button:active, .tab-item:active, .app-tile:active, .theme-card:active,
+.cloud-play:active, .recent-card:active, .settings-tab:active, .settings-engine-option:active,
+.setup-engine:active, .bookmark:active, .quick-access button:active, .default-apps button:active, .engine-picker button:active {
+  transform: scale(.93);
+  transition-duration: .08s;
+}
+
+.icon-button:hover { transform: scale(1.09); }
+.icon-button:active { transform: scale(.9); }
+
+.app-tile:hover, .quick-access button:hover, .default-apps button:hover, .bookmark:hover {
+  transform: translateY(-3px) scale(1.04);
+}
+.app-tile:active, .quick-access button:active, .default-apps button:active, .bookmark:active {
+  transform: translateY(0) scale(.92);
+}
+
+.sidebar .settings-trigger:hover, .sidebar .ai-trigger:hover { transform: translateY(-1px) scale(1.02); }
+.sidebar .settings-trigger:active, .sidebar .ai-trigger:active { transform: scale(.95); }
+
+.tab-item { transform-origin: left center; }
+.tab-item:not(.dragging):hover { transform: translateX(4px) scale(1.015); }
+.tab-item:not(.dragging):active { transform: translateX(1px) scale(.955); }
+.tab-item.active:not(.dragging) { transform: scale(1.01); }
+.tab-item .close-tab { transition: transform .3s var(--jelly), background .18s ease, color .18s ease, opacity .18s ease; }
+.tab-item .close-tab:hover { transform: scale(1.16) rotate(8deg); }
+.tab-item .close-tab:active { transform: scale(.84) rotate(-8deg); }
+.tab-list .tab-item.tab-leaving { animation: tab-jelly-out 210ms cubic-bezier(.34, 1.2, .6, 1) both; }
+@keyframes tab-jelly-out {
+  0% { opacity: 1; transform: translateX(0) scale(1); }
+  45% { opacity: .8; transform: translateX(-6px) scale(1.04, .92); }
+  100% { opacity: 0; transform: translateX(-22px) scale(.8, .96); }
+}
+
+/* Dialogs, panels and menus pop with a soft overshoot. */
+dialog[open] { animation: jelly-pop .44s cubic-bezier(.22, 1.35, .36, 1) both; }
+dialog[open]::backdrop { animation: jelly-fade .28s ease both; }
+@keyframes jelly-pop {
+  0% { opacity: 0; transform: translateY(12px) scale(.9); }
+  55% { opacity: 1; transform: translateY(-3px) scale(1.02, .985); }
+  78% { transform: translateY(0) scale(.993, 1.007); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes jelly-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.internal-panel:not([hidden]) > * { animation: panel-jelly-in .42s cubic-bezier(.22, 1.22, .36, 1) both; }
+@keyframes panel-jelly-in {
+  0% { opacity: 0; transform: translateY(12px) scale(.982); }
+  62% { opacity: 1; transform: translateY(-2px) scale(1.004); }
+  100% { opacity: 1; transform: none; }
+}
+
+.more-menu:not([hidden]), .tab-context-menu, .search-suggestions.visible, #engine-menu:not([hidden]),
+.toolbar-engine-menu:not([hidden]), .settings-engine-menu:not([hidden]), .cloud-filter-menu:not([hidden]),
+.cloud-provider-menu:not([hidden]) {
+  transform-origin: top left;
+  animation: jelly-menu .3s cubic-bezier(.22, 1.4, .36, 1) both;
+}
+@keyframes jelly-menu {
+  0% { opacity: 0; transform: translateY(-7px) scale(.9); }
+  65% { opacity: 1; transform: translateY(1px) scale(1.02, .99); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.toast { animation: toast-jelly .46s cubic-bezier(.22, 1.5, .36, 1) both; }
+@keyframes toast-jelly {
+  0% { opacity: 0; transform: translate(-50%, 16px) scale(.9); }
+  60% { opacity: 1; transform: translate(-50%, -2px) scale(1.03, .98); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* Settings: tabs, panes, theme swatches and switches. */
+.settings-tab:hover { transform: translateY(-1px) scale(1.02); }
+.settings-tab.active { transform: scale(1.035); }
+.settings-tab:active { transform: scale(.95); }
+.settings-pane.active { animation: pane-jelly-in .32s cubic-bezier(.22, 1.3, .36, 1) both; }
+@keyframes pane-jelly-in {
+  from { opacity: 0; transform: translateY(7px) scale(.995); }
+  to { opacity: 1; transform: none; }
+}
+
+.theme-card:hover { transform: translateY(-3px) scale(1.03); }
+.theme-card:active { transform: translateY(0) scale(.94); }
+.theme-card:has(input:checked) { transform: translateY(-2px) scale(1.02); }
+.theme-card:hover > span { transform: scale(1.05); }
+.theme-card input:checked + span { animation: swatch-pop .46s var(--jelly) both; }
+@keyframes swatch-pop {
+  0% { transform: scale(.88); }
+  55% { transform: scale(1.07) rotate(-1.5deg); }
+  100% { transform: scale(1); }
+}
+
+.toggle-row { border-radius: 18px; }
+.toggle-row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.toggle-row b { transition: background .22s ease, box-shadow .22s ease, transform .4s var(--jelly); }
+.toggle-row:hover b { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+.toggle-row:active b { transform: scale(.9); }
+.toggle-row input:checked + b { animation: knob-pop .44s var(--jelly) both; }
+@keyframes knob-pop {
+  0% { transform: scale(.86); }
+  55% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+
+.settings-engine-option:hover, .setup-engine:hover { transform: translateY(-2px) scale(1.02); }
+.settings-engine-option:active, .setup-engine:active { transform: scale(.94); }
+.settings-engine-option[aria-pressed="true"], .setup-engine[aria-checked="true"] { animation: chip-pop .42s var(--jelly) both; }
+@keyframes chip-pop {
+  0% { transform: scale(.93); }
+  55% { transform: scale(1.045); }
+  100% { transform: scale(1); }
+}
+.settings-card select, .settings-card input[type="url"], .settings-card input[type="text"] { transition: border-color .2s ease, background .2s ease, transform .3s var(--jelly), box-shadow .2s ease; }
+.settings-card select:focus, .settings-card input:focus { transform: translateY(-1px) scale(1.008); }
+
+/* Search, cloud cards and sidebar. */
+.start-search { transition: transform .38s var(--jelly), border-color .2s ease, box-shadow .26s ease, background .2s ease; }
+.start-search:focus-within { transform: translateY(-2px) scale(1.012); }
+.search-suggestions button { transition: transform .24s var(--jelly), background .16s ease; }
+.search-suggestions button:hover, .search-suggestions button[aria-selected="true"] { transform: translateX(3px); }
+
+.cloud-play:hover { transform: translateY(-4px) scale(1.025); box-shadow: 0 12px 26px #0004; }
+.cloud-play:active { transform: translateY(0) scale(.95); }
+.cloud-play:hover img { transform: scale(1.07); }
+.cloud-launch-icon { transition: opacity .22s ease, transform .38s var(--jelly); }
+.cloud-play:hover .cloud-launch-icon, .cloud-play:focus-visible .cloud-launch-icon { transform: translate(-50%, -50%) scale(1.08); }
+
+.recent-card:hover, .catalog-entry:hover, .extension-store-card:hover { transform: translateY(-2px) scale(1.015); }
+.recent-card:active, .extension-store-card:active { transform: scale(.96); }
+
+.sidebar { transition: width .38s var(--jelly-soft), flex-basis .38s var(--jelly-soft); }
+.sidebar.collapsed .tab-item:hover { transform: scale(1.08); }
+.sidebar.collapsed .app-tile:hover { transform: scale(1.06); }

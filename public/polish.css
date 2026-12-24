@@ -300,7 +300,7 @@ body[data-theme=light] .settings-engine-menu { background:#fff; }
   border-radius:10px;
   background:var(--chrome-panel);
 }
-.extension-popup-header span { flex:1; }
+.extension-popup-header span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .extension-popup-header .extension-settings { font-size:12px; color:var(--muted); }
 .extension-popup-header button:hover { background:var(--chrome-tile); }
 

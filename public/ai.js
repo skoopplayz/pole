@@ -357,6 +357,8 @@ export function createAiPage({ icon, onRender }) {
   const stateData = { messages: [], models: [], model: "", streaming: false, controller: null, runId: 0 };
   let loaded = false;
   let loading = null;
+  const streamWaiters = [];
+  const releaseStreamWaiters = () => { while (streamWaiters.length) streamWaiters.shift()(); };
 
   function currentModel() {
     return stateData.models.find((model) => model.id === stateData.model) || stateData.models[0] || null;
@@ -571,6 +573,7 @@ export function createAiPage({ icon, onRender }) {
     stateData.controller = null;
     saveThread();
     updateComposer();
+    releaseStreamWaiters();
     if (!input.disabled) input.focus();
   }
 
@@ -598,6 +601,7 @@ export function createAiPage({ icon, onRender }) {
     stateData.controller = null;
     stateData.streaming = false;
     stateData.messages = [];
+    releaseStreamWaiters();
     try { localStorage.removeItem(THREAD_KEY); } catch {}
     renderThread();
     resizeInput();
@@ -809,9 +813,22 @@ export function createAiPage({ icon, onRender }) {
       void sendMessage();
     }
   });
+  // Ask a question from the prompt bar: wait for models and any active reply, then send it.
+  async function ask(text) {
+    const value = String(text || "").trim();
+    if (!value) return;
+    await load();
+    if (stateData.streaming) await new Promise((resolve) => { streamWaiters.push(resolve); });
+    input.value = value;
+    resizeInput();
+    updateComposer();
+    input.focus();
+    if (currentModel()) await sendMessage();
+  }
+
   loadThread();
   renderThread();
   resizeInput();
   updateComposer();
-  return { page, load };
+  return { page, load, ask };
 }

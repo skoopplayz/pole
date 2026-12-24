@@ -7,6 +7,8 @@ import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
 import { engineLogo } from "./engine-logos.js";
+import { initBootScreen, warmAssets } from "./preloader.js";
+import { createSoundKit } from "./sound.js";
 
 const elements = {
   addressForm: document.querySelector("#address-form"), address: document.querySelector("#address-input"), back: document.querySelector("#back-button"), forward: document.querySelector("#forward-button"), reload: document.querySelector("#reload-button"), bookmarkPage: document.querySelector("#bookmark-page"), splitButton: document.querySelector("#split-button"), fullscreenButton: document.querySelector("#fullscreen-button"),
@@ -37,6 +39,18 @@ let persistTabs = false;
 let blankCloakDone = false;
 const tabs = [];
 
+let soundEnabled = readStored("polestar-sounds", true);
+const sound = createSoundKit(() => soundEnabled);
+const boot = initBootScreen({ onRetry: () => { bootEngineDone = false; boot.status("checking your browser"); void initializeEngine(); } });
+let bootEngineDone = false;
+let bootPreloadDone = false;
+let bootFinished = false;
+function finishBootIfReady() {
+  if (bootFinished || !bootEngineDone || !bootPreloadDone) return;
+  bootFinished = true;
+  sound.play("boot");
+  boot.ready();
+}
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
@@ -51,6 +65,7 @@ function faviconForUrl(url) {
     return `/api/favicon?domain=${encodeURIComponent(host)}`;
   } catch { return ""; }
 }
+function isBraveSearchUrl(url) { try { return /(^|\.)search\.brave\.com$/i.test(new URL(url).hostname); } catch { return false; } }
 function updateDocumentCloak() { document.title = settings.cloak ? "New Tab" : "Polestar — Private browsing, beautifully arranged"; }
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; }
@@ -256,9 +271,12 @@ async function startEngine() {
       if (!response.ok) throw new Error("Restart the Polestar server to load its deployment configuration.");
       settings.wispUrl = normalizeWispUrl((await response.json()).wispUrl);
     } else settings.wispUrl = normalizeWispUrl(settings.wispUrl);
+    // Check the Wisp endpoint while the service worker starts, so both waits overlap.
+    const wispProbe = probeWisp(settings.wispUrl);
+    wispProbe.catch(() => {});
     const registration = await withTimeout(
       navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }),
-      20000, "Service worker registration timed out. Check that Polestar is served over HTTPS or localhost."
+      15000, "The browser engine took too long to start. Try again."
     );
     const updatingWorker = registration.installing || registration.waiting;
     if (updatingWorker && updatingWorker.state !== "activated") {
@@ -290,7 +308,7 @@ async function startEngine() {
         check();
       }), 15000, "Service worker did not take control. Reload Polestar once.");
     }
-    await probeWisp(settings.wispUrl, 15000);
+    await wispProbe;
     const transport = await createTransport(settings);
     const api = window.$scramjetController; const utils = window.$scramjetUtils;
     controller = new api.Controller({
@@ -314,10 +332,13 @@ async function startEngine() {
       if (!tab.isNewTab && !tab.frame) tab.restorePending = true;
     }
     switchTab(selected);
-  } catch (error) { engineReady = false; proxyTransport = null; console.error("Polestar engine failed to initialize", error); showConnectionError(error); }
+    bootEngineDone = true;
+    finishBootIfReady();
+  } catch (error) { engineReady = false; proxyTransport = null; console.error("Polestar engine failed to initialize", error); showConnectionError(error); boot.fail("Could not connect. Check your connection, then try again."); }
 }
 
 function showConnectionError(error) {
+  sound.play("error");
   updateStatus(false);
   elements.status.querySelector("span").textContent = "Connection unavailable · open Settings to retry";
   elements.connection.lastChild.textContent = ` ${error.message || error}`;
@@ -626,6 +647,19 @@ function navigateTab(tab, url) {
   tab.isNewTab = false;
   tab.blank = false;
   rememberPage(url);
+  // Brave Search runs in Ultraviolet. Only undo that switch if Brave forced it on this tab.
+  const braveUv = settings.searchEngine === "brave" && isBraveSearchUrl(url);
+  if (tab.braveForcedUv && !braveUv) {
+    tab.braveForcedUv = false;
+    if (tab.proxyEngine === "ultraviolet" && settings.proxyEngine !== "uv") {
+      removeTabFrame(tab);
+      delete tab.proxyEngine;
+    }
+  }
+  if (braveUv && settings.proxyEngine !== "uv" && tab.proxyEngine !== "ultraviolet") {
+    tab.braveForcedUv = true;
+    tab.proxyEngine = "ultraviolet";
+  }
   if (settings.proxyEngine === "powermouse" && tab.proxyEngine !== "ultraviolet") {
     clearTimeout(tab.fallbackTimer);
     if (!powerMouseController) {
@@ -644,7 +678,7 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
-  if (settings.proxyEngine === "invisiproxy") {
+  if (!braveUv && settings.proxyEngine === "invisiproxy") {
     clearTimeout(tab.fallbackTimer);
     if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "invisiproxy") {
       removeTabFrame(tab);
@@ -737,6 +771,7 @@ function navigateActive(value) {
   const tab = tabs.find((item) => item.id === activeTabId);
   if (!url || !tab) return;
   tab.gameName = null;
+  sound.play("navigate");
   navigateTab(tab, url);
 }
 function activeFrameAction(action) { const tab = tabs.find((item) => item.id === activeTabId); if (tab?.frame && typeof tab.frame[action] === "function") tab.frame[action](); }
@@ -816,6 +851,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     if (engineChanged) {
       updateStatus(engineReady);
       switchProxyEngine();
+      sound.play("success");
       toast(`${engineName()} is now the proxy engine.`);
     }
     if (!engineReady) await initializeEngine();
@@ -868,6 +904,7 @@ function toast(message) {
   notice.className = "toast";
   notice.setAttribute("role", "status");
   notice.textContent = message;
+  sound.play(/could not|fail|unavailable|can't|cannot|blocked|timed out/i.test(message) ? "error" : "notify");
   document.body.append(notice);
   setTimeout(() => notice.remove(), 4000);
 }
@@ -929,6 +966,32 @@ if (tabs.length) switchTab((tabs[savedTabs.active] || tabs[0]).id);
 else createTab();
 persistTabs = true;
 renderTabs();
+async function bootPreload() {
+  const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2"];
+  const favicons = [];
+  const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
+  bookmarks.forEach((item) => addFavicon(item.url));
+  recentPages.forEach((page) => addFavicon(page.url));
+  for (const key of ["polestar-pinned", "polestar-start-shortcuts"]) {
+    const items = readStored(key, []);
+    if (Array.isArray(items)) items.forEach((item) => addFavicon(item?.url));
+  }
+  ["https://tiktok.com/", "https://discord.com/app", "https://youtube.com/", "https://google.com/"].forEach(addFavicon);
+  boot.status("loading icons and images");
+  try {
+    const texts = await warmAssets({
+      icons: iconNames, images,
+      onProgress: (done, total) => boot.progress(done, total)
+    });
+    iconNames.forEach((name) => { const svg = texts.get(`/tabler/${name}.svg`); if (svg) iconCache.set(name, Promise.resolve(svg)); });
+    if (favicons.length) void warmAssets({ favicons: [...new Set(favicons)] });
+  } catch (error) { console.warn("Polestar asset preload skipped", error); }
+  bootPreloadDone = true;
+  if (!bootEngineDone) boot.status("starting your browser");
+  finishBootIfReady();
+}
+void bootPreload();
 initializeEngine();
 if (settings.blankNewTab) startBlankLaunch();
 const moreButton = document.querySelector("#more-button");
@@ -1076,33 +1139,28 @@ document.addEventListener("focusin", (event) => {
 
 const engineButton = document.querySelector("#engine-button");
 const soundToggle = document.querySelector("#sound-toggle");
-let soundEnabled = readStored("polestar-sounds", true);
-let audioContext;
 elements.settingsButton.addEventListener("click", () => { soundToggle.checked = soundEnabled; });
 elements.settings.addEventListener("close", () => {
   soundEnabled = soundToggle.checked;
   localStorage.setItem("polestar-sounds", JSON.stringify(soundEnabled));
 });
+// Sounds play everywhere: capture clicks so buttons that stop propagation still make a sound.
 document.addEventListener("click", (event) => {
-  if (!soundEnabled || !event.target.closest("button, .theme-card, .toggle-row")) return;
-  try {
-    audioContext ||= new AudioContext();
-    if (audioContext.state === "suspended") void audioContext.resume();
-    const tone = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    const now = audioContext.currentTime;
-    tone.type = "sine";
-    tone.frequency.setValueAtTime(540, now);
-    tone.frequency.exponentialRampToValueAtTime(360, now + 0.045);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.025, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
-    tone.connect(gain).connect(audioContext.destination);
-    tone.start(now);
-    tone.stop(now + 0.07);
-    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
-  } catch {}
-});
+  const target = event.target.closest?.("button, .theme-card, .tab-item, [role=button], [data-url], .cloud-play, .settings-engine-option");
+  if (!target) return;
+  if (target.closest(".close-tab, .remove-link, .danger-button")) return sound.play("close");
+  if (target.closest(".tab-item, .new-tab-row button")) return sound.play("tab");
+  if (target.closest(".cloud-play, .primary-button, .settings-trigger, .ai-trigger, .setup-start, .setup-next")) return sound.play("press");
+  if (target.closest(".theme-card, .setup-engine")) return sound.play("tap");
+  sound.play("click");
+}, true);
+document.addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.matches("input[type=checkbox]")) sound.play(target.checked ? "toggleOn" : "toggleOff");
+  else if (target.matches("select")) sound.play("tap");
+  else if (target.matches("input[type=radio]") && !target.closest(".theme-card")) sound.play("tap");
+}, true);
 const startPage = document.querySelector("#start-page");
 startPage.addEventListener("pointermove", (event) => {
   const bounds = startPage.getBoundingClientRect();
@@ -1274,6 +1332,7 @@ setupForm.addEventListener("submit", (event) => {
   localStorage.setItem("polestar-setup-complete", "true");
   applyAppearance(); setStartPlaceholder(); renderEnginePicker(); renderToolbarEngine(); renderSettingsEngines();
   elements.searchEngine.value = settings.searchEngine;
+  sound.play("success");
   setupModal.close();
 });
 const pageAddress = document.querySelector("#page-address");
@@ -1305,8 +1364,12 @@ function fitExtensionPopup(panel, frame, anchor, options) {
     try {
       const body = frame.contentDocument?.body;
       if (!body || options) { place(); return; }
-      const height = Math.ceil(Math.max(body.scrollHeight, body.getBoundingClientRect().height));
+      const rect = body.getBoundingClientRect();
+      // Fit the panel to the extension popup content (uBlock Origin Lite uses a fixed 273px body).
+      const width = Math.ceil(Math.max(body.scrollWidth, rect.width));
+      const height = Math.ceil(Math.max(body.scrollHeight, rect.height));
       const headerHeight = panel.querySelector(".extension-popup-header").offsetHeight;
+      if (width > 0) panel.style.width = `${Math.max(200, Math.min(width + 2, 560, innerWidth - 16))}px`;
       if (height > 0) panel.style.height = `min(${height + headerHeight + 2}px, calc(100dvh - 16px))`;
       place();
     } catch { place(); }
@@ -1656,7 +1719,13 @@ const suggestionOptions = {
     const entries = Array.isArray(data?.[1]) ? data[1] : Array.isArray(data) ? data : [];
     return entries.map(item => typeof item === "string" ? item : item?.phrase);
   },
-  navigate: navigateActive
+  navigate: navigateActive,
+  askAi: query => {
+    const question = String(query || "").trim();
+    if (!question) return;
+    openInternal("ai");
+    void ai.ask(question);
+  }
 };
 const startSuggestions = bindSuggestions({
   ...suggestionOptions, input: elements.startSearch, list: elements.suggestions, surface: searchAnchor
@@ -1673,6 +1742,7 @@ switchTab = function(id) {
   originalSwitchTab(id);
   const current = activeTab();
   internalPanel.hidden = !current?.internal;
+  internalPanel.dataset.view = current?.internal || "";
   if (current?.internal) {
     internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : elements.settingsForm);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
@@ -1777,6 +1847,7 @@ closeTab = function(id) {
   const button = elements.tabs.querySelector(`[data-tab-id="${id}"]`);
   if (!button) { originalCloseTab(id); ensureNewTab(); return; }
   if (button.classList.contains("tab-leaving")) return;
+  sound.play("tabClose");
   button.classList.remove("tab-enter");
   button.classList.add("tab-leaving");
   setTimeout(() => { originalCloseTab(id); ensureNewTab(); }, settings.reducedMotion ? 0 : 180);
