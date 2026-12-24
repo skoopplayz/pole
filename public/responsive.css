@@ -226,8 +226,9 @@ body { min-width:0; }
     top:6px; right:6px;
   }
   .extension-sidepanel {
-    top:8px; right:8px; bottom:8px;
-    width:min(420px, calc(100vw - 16px));
+    position:fixed; top:8px; right:8px; bottom:8px; z-index:85; flex:none;
+    width:min(420px, calc(100vw - 16px)); align-self:auto;
+    border:1px solid var(--chrome-edge); border-radius:12px; box-shadow:0 18px 50px #0007;
   }
 
   /* Dialogs and forms */

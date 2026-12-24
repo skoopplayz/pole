@@ -26,29 +26,14 @@ Rules:
 - If the user asks a question, answer with {"action":"done","message":"your answer"} without acting.
 - When the task is complete, send done with a short summary of what you did.`;
 const VISION_CSS = `
-.vision-pip { display:flex; flex-direction:column; height:100%; padding:12px; gap:10px; color:#f6f5fb; font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:radial-gradient(520px 220px at 82% -8%, rgba(143,92,255,.3), transparent 62%), #131218; }
+.vision-pip { display:flex; align-items:center; width:100%; height:100%; padding:10px; color:var(--ink,#f6f5fb); font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--chrome-panel,#15151bf7); }
 .vision-pip * { box-sizing:border-box; }
-.vision-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; flex:none; }
-.vision-title { display:flex; align-items:center; gap:7px; font-weight:600; letter-spacing:.01em; white-space:nowrap; }
-.vision-dot { width:7px; height:7px; border-radius:50%; background:#57e08a; box-shadow:0 0 0 3px rgba(87,224,138,.18); animation:vision-pulse 1.6s ease-in-out infinite; }
-@keyframes vision-pulse { 50% { opacity:.45; } }
-.vision-head-right { display:flex; align-items:center; gap:7px; min-width:0; }
-.vision-model { color:#a8a6b3; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:130px; }
-.vision-stop { flex:none; height:26px; padding:0 10px; border-radius:8px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); color:#f6f5fb; font-size:11px; cursor:pointer; }
-.vision-stop:hover { background:rgba(255,255,255,.12); }
-.vision-preview { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px; border-radius:12px; overflow-y:auto; background:#0d0d12; border:1px solid rgba(255,255,255,.1); }
 .vision-capture { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
-.vision-screen-icon { display:grid; place-items:center; width:46px; height:46px; flex:none; border-radius:13px; background:rgba(181,160,255,.16); border:1px solid rgba(181,160,255,.32); color:#d9d0ff; }
-.vision-screen-icon svg { width:22px; height:22px; }
-.vision-response { width:100%; color:#f6f5fb; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
-.vision-response.is-empty { color:#8f8d9a; text-align:center; }
-.vision-response.is-loading { color:#b9b6c6; }
-.vision-response.is-error { color:#ff9b9b; }
-.vision-form { display:flex; gap:6px; align-items:center; flex:none; }
-.vision-input { flex:1; min-width:0; height:36px; padding:0 11px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); color:#f6f5fb; font:inherit; font-size:12.5px; outline:none; }
-.vision-input:focus { border-color:rgba(255,255,255,.35); }
-.vision-input::placeholder { color:#8f8d9a; }
-.vision-answer { flex:none; height:36px; padding:0 14px; border:0; border-radius:10px; background:#f6f5fb; color:#14131a; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
+.vision-form { display:flex; align-items:center; gap:8px; flex:1; min-width:0; margin:0; }
+.vision-input { flex:1; min-width:0; height:44px; padding:0 15px; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:999px; background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb); font:inherit; font-size:13px; outline:none; }
+.vision-input::placeholder { color:var(--muted,#9795a2); }
+.vision-input:focus { border-color:color-mix(in srgb,var(--ink,#f6f5fb) 30%,transparent); background:var(--chrome-panel,#15151b); }
+.vision-answer { flex:none; height:44px; padding:0 17px; border:0; border-radius:999px; background:var(--ink,#f6f5fb); color:var(--chrome-panel,#15151b); font:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:opacity .18s; }
 .vision-answer:hover { opacity:.86; }
 .vision-answer:disabled { opacity:.45; cursor:default; }
 `;
@@ -1229,10 +1214,9 @@ export function createAiPage({ icon, onRender, agent = null }) {
   function buildVisionRoot(doc) {
     const root = doc.createElement("div");
     root.className = "vision-pip";
-    root.innerHTML = `<div class="vision-head"><div class="vision-title"><span class="vision-dot"></span><span>Vision · live</span></div><div class="vision-head-right"><span class="vision-model"></span><button type="button" class="vision-stop" title="Stop sharing">Stop</button></div></div><div class="vision-preview"><video class="vision-capture" autoplay muted playsinline></video><div class="vision-screen-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></div><div class="vision-response is-empty" aria-live="polite">Ask about your screen. Answers show here.</div></div><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
+    root.innerHTML = `<video class="vision-capture" autoplay muted playsinline></video><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" aria-label="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
     return root;
   }
-
   function closeVisionPip() {
     if (vision.cleanup) {
       const cleanup = vision.cleanup;
@@ -1254,17 +1238,25 @@ export function createAiPage({ icon, onRender, agent = null }) {
     let pipWindow = null;
     try {
       if ("documentPictureInPicture" in window) {
-        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 380, height: 340 });
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 420, height: 88 });
         doc = pipWindow.document;
-        doc.documentElement.style.cssText = "height:100%;background:#111116;color-scheme:dark";
-        doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:#111116";
+        const theme = document.body?.dataset.theme || "";
+        const styles = getComputedStyle(document.body);
+        const htmlStyle = doc.documentElement.style;
+        htmlStyle.height = "100%";
+        htmlStyle.colorScheme = theme === "light" ? "light" : "dark";
+        htmlStyle.background = theme === "light" ? "#fafafc" : "#15151b";
+        for (const name of ["--chrome-panel", "--chrome-tile", "--chrome-edge", "--ink", "--muted", "--accent", "--accent-soft"]) {
+          const value = styles.getPropertyValue(name).trim();
+          if (value) htmlStyle.setProperty(name, value);
+        }
+        doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:transparent";
         const title = doc.createElement("title");
         title.textContent = "Polestar Vision";
         doc.head.append(title);
         const style = doc.createElement("style");
         style.textContent = VISION_CSS;
         doc.head.append(style);
-        pipWindow.addEventListener("pagehide", () => { if (vision.pipWindow === pipWindow) stopVision(); });
       }
     } catch (error) {
       console.warn("Vision PiP failed", error);
@@ -1281,11 +1273,17 @@ export function createAiPage({ icon, onRender, agent = null }) {
       doc = document;
     }
     const root = buildVisionRoot(doc);
+    let closedTimer = null;
     if (pipWindow) {
       root.style.height = "100vh";
       doc.body.append(root);
+      vision.pipWindow = pipWindow;
+      const onClosed = () => { if (vision.pipWindow === pipWindow) stopVision(); };
+      pipWindow.addEventListener("pagehide", onClosed);
+      closedTimer = setInterval(() => { if (pipWindow.closed) onClosed(); }, 250);
     } else {
       root.classList.add("ai-vision-pip");
+      root.style.height = "auto";
       page.append(root);
     }
     const video = root.querySelector("video");
@@ -1293,18 +1291,17 @@ export function createAiPage({ icon, onRender, agent = null }) {
     video.playsInline = true;
     video.srcObject = vision.stream;
     try { await video.play(); } catch {}
-    vision.pipWindow = pipWindow;
     vision.root = root;
     vision.video = video;
     vision.input = root.querySelector(".vision-input");
     vision.answer = root.querySelector(".vision-answer");
-    vision.modelEl = root.querySelector(".vision-model");
-    vision.responseEl = root.querySelector(".vision-response");
+    vision.modelEl = null;
+    vision.responseEl = null;
     vision.cleanup = () => {
+      if (closedTimer) { clearInterval(closedTimer); closedTimer = null; }
       try { root.remove(); } catch {}
       if (pipWindow && !pipWindow.closed) { try { pipWindow.close(); } catch {} }
     };
-    root.querySelector(".vision-stop").onclick = () => stopVision();
     root.querySelector(".vision-form").addEventListener("submit", (event) => {
       event.preventDefault();
       void answerVision();
@@ -1312,7 +1309,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
     updateVisionUi();
     try { vision.input.focus(); } catch {}
   }
-
   function stopVision() {
     if (!vision.active) return;
     vision.active = false;

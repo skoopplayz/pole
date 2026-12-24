@@ -375,7 +375,7 @@ function sessionFromDump(dump) {
     return null;
   }
   for (const cookie of Object.values(cookies ?? {})) {
-    if (cookie?.name !== SESSION || typeof cookie.value !== "string" || !cookie.value) continue;
+    if (String(cookie?.name || "").toLowerCase() !== ".roblosecurity" || typeof cookie.value !== "string" || !cookie.value) continue;
     if (/^\.?(?:[^.]+\.)*roblox\.com$/i.test(String(cookie.domain))) return cookie.value;
   }
   return null;
@@ -421,6 +421,12 @@ function notifyParentSignedIn() {
 async function watchSignedIn() {
   if (signedInNotified) return;
   let last = null;
+  let askedLogin = false;
+  const requestLogin = () => {
+    if (askedLogin) return;
+    askedLogin = true;
+    if (hostWindows().length) notifyHosts({ type: "blox-open-login" });
+  };
   const check = async () => {
     if (signedInNotified) return true;
     try {
@@ -440,7 +446,10 @@ async function watchSignedIn() {
     } catch {}
     return false;
   };
-  void check();
+  void (async () => {
+    const accepted = await check();
+    if (!accepted && !signedInNotified) requestLogin();
+  })();
   const timer = setInterval(() => {
     if (signedInNotified) { clearInterval(timer); return; }
     void check();
@@ -456,7 +465,7 @@ function askForSession(expired) {
     shade.innerHTML = `
       <form novalidate aria-labelledby="session-title">
         <h1 id="session-title"></h1>
-        <p>If this site has a proxy browser, sign in to roblox.com there (choose the email one-time code), then press Sign in here.</p>
+        <p>Sign in on the roblox.com login page in this browser (choose the email one-time code), then press Sign in here.</p>
         <p>Or paste the value of your <code>.ROBLOSECURITY</code> cookie. It stays in this browser and is sent only to Roblox, encrypted end to end.</p>
         <input name="cookie" type="password" autocomplete="off" spellcheck="false" aria-label=".ROBLOSECURITY (optional)" aria-describedby="session-error">
         <p class="error" id="session-error" role="alert"></p>
@@ -512,7 +521,7 @@ function askForSession(expired) {
       const loginButton = document.createElement("button");
       loginButton.type = "button";
       loginButton.className = "secondary blox-open-login";
-      loginButton.textContent = "Open sign in window";
+      loginButton.textContent = "Open sign-in page";
       loginButton.addEventListener("click", requestLogin);
       form.querySelector(".actions").prepend(loginButton);
       requestLogin();

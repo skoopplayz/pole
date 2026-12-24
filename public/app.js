@@ -418,28 +418,17 @@ function launchCloudGame(game) {
 }
 function openRobloxLoginTab() {
   const target = "https://www.roblox.com/login";
-  const existing = tabs.find(tab => tab.url === target);
+  const existing = tabs.find(tab => /^https:\/\/(?:www\.)?roblox\.com\/login(?:[/?#]|$)/i.test(tab.url || ""));
   if (existing) { switchTab(existing.id); return; }
   createTab(target);
 }
-function bloxPlayerUrl(launch = {}) {
-  const url = new URL("/blox/", location.origin);
-  for (const key of ["placeId", "gameInstanceId", "userId"]) {
-    const value = launch[key];
-    if (value) url.searchParams.set(key, String(value));
-  }
-  let wisp = "";
-  try { wisp = normalizeWispUrl(settings.wispUrl || ""); } catch {}
-  if (/^wss?:\/\//i.test(wisp)) url.searchParams.set("wisp", wisp);
-  return url.href;
-}
 function openBloxPlayer(launch = {}) {
-  const url = bloxPlayerUrl(launch);
-  let popup = null;
-  try { popup = window.open(url, "_blank"); } catch (error) { console.error("Roblox tab failed", error); }
-  if (!popup) { toast("Allow pop-ups for this site to open Roblox."); return null; }
-  try { popup.focus(); } catch {}
-  return popup;
+  const url = "polestar://roblox";
+  const existing = tabs.find(tab => tab.url === url);
+  if (existing) switchTab(existing.id);
+  else createTab(url);
+  roblox.ensureOpen(launch);
+  return tabs.find(tab => tab.url === url) || null;
 }
 function bloxId(value) {
   const text = String(value ?? "").trim();
@@ -1088,9 +1077,8 @@ const ai = createAiPage({
   agent: agentBridge
 });
 const roblox = createRobloxPage({
-  openPlayer: () => openBloxPlayer(),
   openProxyLogin: openRobloxLoginTab,
-  getTheme: () => settings.theme
+  getWisp: () => { try { return normalizeWispUrl(settings.wispUrl || ""); } catch { return ""; } }
 });
 const extensions = createExtensionsPage({
   getInstalled: () => sapphire?.getInstalledExtensions() || [],
@@ -2465,8 +2453,8 @@ function fitExtensionPopup(panel, frame, anchor, options) {
       const root = doc?.documentElement;
       if (!body || !root) { place(); return; }
       const bodyRect = body.getBoundingClientRect();
-      const width = Math.ceil(Math.max(body.scrollWidth, root.scrollWidth, bodyRect.width));
-      const height = Math.ceil(Math.max(body.scrollHeight, root.scrollHeight, bodyRect.height));
+      const width = Math.ceil(Math.max(body.scrollWidth, bodyRect.width));
+      const height = Math.ceil(Math.max(body.scrollHeight, bodyRect.height));
       const headerHeight = panel.querySelector(".extension-popup-header")?.offsetHeight || 0;
       if (width > 0) panel.style.width = `${Math.max(180, Math.min(width + 2, 560, innerWidth - 16))}px`;
       if (height > 0) panel.style.height = `${Math.max(60, Math.min(height + headerHeight + 2, innerHeight - 16))}px`;
@@ -2550,7 +2538,7 @@ async function showExtensionSidePanel(id, path, tabId = null) {
   frame.title = `${extension?.name || "Extension"} side panel`;
   frame.allow = "clipboard-read; clipboard-write";
   panel.append(header, frame);
-  document.body.append(panel);
+  (document.querySelector(".browser-shell") || document.body).append(panel);
   const entry = { panel, frame, id, tabId: targetTabId };
   extensionSidePanel = entry;
   close.onclick = closeExtensionSidePanel;
@@ -2971,6 +2959,7 @@ function showInternalView(name) {
 const originalSwitchTab = switchTab;
 switchTab = function(id) {
   closeExtensionPopup();
+  closeExtensionSidePanel();
   startSuggestions.close();
   toolbarSuggestions.close();
   originalSwitchTab(id);
@@ -2981,7 +2970,7 @@ switchTab = function(id) {
     showInternalView(current.internal);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
-    else if (current.internal === "roblox") { renderIcons(); roblox.syncWisp?.(); roblox.applyTheme(settings.theme); }
+    else if (current.internal === "roblox") { renderIcons(); roblox.ensureOpen?.(); roblox.syncWisp?.(); roblox.applyTheme(settings.theme); }
     else if (current.internal === "extensions") { renderIcons(); extensions.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
@@ -3040,7 +3029,6 @@ function startBlankLaunch() {
   document.addEventListener("keydown", retry, true);
 }
 function openInternal(name) {
-  if (name === "roblox") { openBloxPlayer(); return; }
   const url = "polestar://" + name;
   const existing = tabs.find(tab => tab.url === url);
   if (existing) switchTab(existing.id);
