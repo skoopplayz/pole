@@ -13,6 +13,8 @@
 // it); without a place the page is a launcher. With a Scramjet 2 proxy,
 // roblox.com's Play button opens this page (integrations/scramjet/plugin.ts).
 
+import { installProxyShims } from "./shims.js";
+
 const ROOT = new URL("./", import.meta.url);
 const ENGINE_BASE = new URL("engine", ROOT).href;
 const WISP_KEY = "blox.wisp";
@@ -96,6 +98,10 @@ function wispUrl() {
   }
   const stored = localStorage.getItem(WISP_KEY);
   if (stored && /^wss?:\/\//i.test(stored)) return stored;
+  try {
+    const settings = JSON.parse(localStorage.getItem("polestar-settings") || "{}");
+    if (typeof settings.wispUrl === "string" && /^wss?:\/\//i.test(settings.wispUrl)) return settings.wispUrl;
+  } catch {}
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wisp/`;
 }
 
@@ -746,6 +752,7 @@ async function boot() {
   say("Connecting…");
   await controlled();
   await transport;
+  installProxyShims(() => transport);
   const placeId = new URLSearchParams(location.search).get("placeId");
   // The engine only joins experiences: without a place it logs "no startup
   // place id" and exits, so pick one here first.

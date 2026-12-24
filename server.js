@@ -13,6 +13,7 @@ import { createBareServer } from "@tomphttp/bare-server-node";
 import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
 import { createKyroProxy } from "./kyro-proxy.js";
 import { createBloxHandler } from "./blox.js";
+import { createWtWs } from "./wt-relay.mjs";
 import { dynamo } from "dynamo-proxy";
 import { chat as duckChat } from "./lib/duckai.js";
 
@@ -1004,6 +1005,8 @@ const bare = process.env.BARE_TOKEN ? createBareServer("/bare/") : null;
 function bareAuthorized(request) {
   return Boolean(process.env.BARE_TOKEN && request.headers.authorization === `Bearer ${process.env.BARE_TOKEN}`);
 }
+// WebBlox game traffic is tunneled through /wt-ws/ to the WebTransport relay.
+const wtWs = createWtWs();
 const server = http.createServer((request, response) => {
   const requestPath = new URL(request.url || "/", "http://localhost").pathname;
   if (requestPath === "/dynamo" || requestPath.startsWith("/dynamo/")) {
@@ -1046,6 +1049,10 @@ server.on("upgrade", (request, socket, head) => {
   if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {
     request.url = "/wisp/";
     wisp.routeRequest(request, socket, head);
+    return;
+  }
+  if (requestPath === "/wt-ws/" || requestPath.startsWith("/wt-ws/")) {
+    wtWs(request, socket, head);
     return;
   }
   socket.end();

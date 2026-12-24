@@ -20,16 +20,18 @@ export function initBootScreen({ onRetry } = {}) {
       api.status(`loading icons and images ${Math.min(done, total)}/${total}`);
     },
     ready() {
-      if (closed || !screen) return;
+      if (closed || !screen) return Promise.resolve();
       closed = true;
       setState("verified");
       if (statusEl) statusEl.textContent = "verified";
       if (barWrap) barWrap.hidden = true;
       if (retry) retry.hidden = true;
-      setTimeout(() => {
-        screen.classList.add("is-done");
-        setTimeout(() => { screen.hidden = true; screen.remove(); }, 620);
-      }, 640);
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          screen.classList.add("is-done");
+          setTimeout(() => { screen.hidden = true; screen.remove(); resolve(); }, 620);
+        }, 640);
+      });
     },
     fail(message) {
       if (closed || !screen) return;

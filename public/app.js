@@ -77,11 +77,16 @@ const boot = initBootScreen({ onRetry: () => { bootEngineDone = false; boot.stat
 let bootEngineDone = false;
 let bootPreloadDone = false;
 let bootFinished = false;
+let setupPending = !localStorage.getItem("polestar-setup-complete");
 function finishBootIfReady() {
   if (bootFinished || !bootEngineDone || !bootPreloadDone) return;
   bootFinished = true;
   sound.play("boot");
-  boot.ready();
+  const verified = boot.ready();
+  if (setupPending) {
+    setupPending = false;
+    Promise.resolve(verified).then(() => openSetup());
+  }
 }
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
@@ -770,6 +775,7 @@ const ai = createAiPage({
 });
 const roblox = createRobloxPage({
   openProxyLogin: () => { createTab("https://www.roblox.com/login"); },
+  getWispUrl: () => settings.wispUrl || "",
   createLoginFrame: (iframe) => {
     if (!controller || !engineReady) return null;
     const plugins = [];
@@ -2667,7 +2673,7 @@ switchTab = function(id) {
     showInternalView(current.internal);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
-    else if (current.internal === "roblox") { renderIcons(); roblox.applyTheme(settings.theme); }
+    else if (current.internal === "roblox") { renderIcons(); roblox.syncWisp?.(); roblox.applyTheme(settings.theme); }
     else if (current.internal === "extensions") { renderIcons(); extensions.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
@@ -2850,5 +2856,4 @@ initContextPanel({
   }
 });
 window.setInterval(updateTabAudioButtons, 800);
-if (!localStorage.getItem("polestar-setup-complete")) openSetup();
 

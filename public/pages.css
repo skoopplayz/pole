@@ -338,7 +338,8 @@ body[data-theme=light] .kyro-loader { background:#fff; }
 }
 .kyro-loader-card[hidden] { display:none; }
 .kyro-loader-brand { display:flex; align-items:center; justify-content:center; }
-.kyro-loader-brand img { display:block; width:96px; height:96px; border-radius:24px; object-fit:contain; }
+.kyro-loader-brand img { display:block; width:min(320px,70vw); height:auto; max-height:150px; border-radius:0; object-fit:contain; }
+body[data-theme=light] .kyro-loader-brand img { filter:brightness(0); }
 .kyro-loader-spin { display:none; }
 .kyro-loader-title { display:none; }
 .kyro-loader-bar {
@@ -731,6 +732,19 @@ body[data-theme=light] .start-page.blank-tab { background:#fff; }
 /* Settings data actions. */
 .settings-data-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 10px; }
 .settings-data-actions button { flex:1; min-width:120px; height:38px; border-radius:10px; }
+
+/* Sidebar footer: Last played card sits above the dock divider line. */
+.sidebar-footer { margin-top:auto; display:flex; flex-direction:column; min-width:0; }
+.sidebar .last-game-widget { width:100%; margin:0 0 8px; padding:8px; gap:8px; border-radius:11px; background:var(--chrome-tile); border:1px solid var(--chrome-edge); box-shadow:none; }
+.sidebar .last-game-cover { width:34px; height:34px; border-radius:8px; }
+.sidebar .last-game-copy small { font-size:9px; }
+.sidebar .last-game-copy strong { font-size:12px; }
+.sidebar .last-game-play { flex:none; display:grid; place-items:center; width:26px; height:26px; padding:0; border-radius:8px; font-size:0; }
+.sidebar .last-game-play::before { content:"▶"; padding-left:1px; font-size:9px; line-height:1; }
+.sidebar .sidebar-footer .bottom-dock { margin-top:0; }
+body[data-theme=light] .sidebar .last-game-widget { background:#f0f0f0; border-color:var(--chrome-edge); }
+.sidebar.collapsed .last-game-widget { justify-content:center; padding:5px; }
+.sidebar.collapsed .last-game-copy, .sidebar.collapsed .last-game-play { display:none; }
 
 /* AI model dropdown: service groups with collapsible model lists. */
 .ai-provider-group { border-top:1px solid var(--chrome-edge); padding:2px 0; }

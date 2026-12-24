@@ -1,4 +1,4 @@
-export function createRobloxPage({ openProxyLogin, createLoginFrame, getTheme }) {
+export function createRobloxPage({ openProxyLogin, createLoginFrame, getTheme, getWispUrl }) {
   const page = document.createElement("section");
   page.className = "roblox-page";
   page.innerHTML = `<header class="roblox-bar">
@@ -14,7 +14,7 @@ export function createRobloxPage({ openProxyLogin, createLoginFrame, getTheme })
         <button type="button" class="roblox-reload"><i data-lucide="refresh-cw"></i><span>Reload</span></button>
       </div>
     </header>
-    <iframe class="roblox-frame" title="Roblox" src="/blox/" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write"></iframe>
+    <iframe class="roblox-frame" title="Roblox" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write"></iframe>
     <div class="roblox-login" hidden>
       <div class="roblox-login-card" role="dialog" aria-modal="true" aria-labelledby="roblox-login-title">
         <header class="roblox-login-head">
@@ -28,6 +28,19 @@ export function createRobloxPage({ openProxyLogin, createLoginFrame, getTheme })
       </div>
     </div>`;
   const frame = page.querySelector(".roblox-frame");
+  function hostUrl() {
+    let wisp = "";
+    try { wisp = typeof getWispUrl === "function" ? String(getWispUrl() || "") : ""; } catch {}
+    return /^wss?:\/\//i.test(wisp) ? `/blox/?wisp=${encodeURIComponent(wisp)}` : "/blox/";
+  }
+  let currentHostUrl = hostUrl();
+  frame.src = currentHostUrl;
+  function syncWisp() {
+    const next = hostUrl();
+    if (next === currentHostUrl) return;
+    currentHostUrl = next;
+    frame.src = next;
+  }
   const bar = page.querySelector(".roblox-bar");
   const overlay = page.querySelector(".roblox-login");
   const loginFrameElement = page.querySelector(".roblox-login-frame");
@@ -101,8 +114,9 @@ export function createRobloxPage({ openProxyLogin, createLoginFrame, getTheme })
 
   page.querySelector(".roblox-proxy-login").addEventListener("click", openLogin);
   page.querySelector(".roblox-reload").addEventListener("click", () => {
-    try { frame.contentWindow.location.reload(); }
+    currentHostUrl = hostUrl();
+    try { frame.src = currentHostUrl; }
     catch { frame.src = "/blox/"; }
   });
-  return { page, applyTheme, openLogin, closeLogin };
+  return { page, applyTheme, openLogin, closeLogin, syncWisp };
 }

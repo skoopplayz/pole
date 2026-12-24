@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const HOST_FILES = new Set(["index.html", "host.js", "host.css", "sw.js"]);
+const HOST_FILES = new Set(["index.html", "host.js", "host.css", "sw.js", "shims.js"]);
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -50,6 +50,7 @@ export function createBloxHandler({ hostDir, engineDir, epoxyFile }) {
   const hostRoot = path.resolve(hostDir);
   const engineRoot = path.resolve(engineDir);
   const epoxy = path.resolve(epoxyFile);
+  const wtShim = path.resolve(hostRoot, "wt-shim.js");
 
   async function serveFile(request, response, filePath, extraHeaders = {}) {
     let stat;
@@ -113,6 +114,40 @@ export function createBloxHandler({ hostDir, engineDir, epoxyFile }) {
     }
   }
 
+  // WebClient.js runs on the main thread and in every pthread worker, so the
+  // WebTransport tunnel shim must be part of that script. Prepending it here
+  // puts all game traffic on /wt-ws/ instead of a direct QUIC connection.
+  async function serveWebClient(request, response, filePath, relative) {
+    const shim = await fs.promises.readFile(wtShim).catch(() => Buffer.alloc(0));
+    let body = await fs.promises.readFile(filePath).catch(() => null);
+    if (!body) {
+      let source;
+      try {
+        source = JSON.parse(await fs.promises.readFile(path.join(engineRoot, "version.json"), "utf8")).source;
+      } catch {}
+      if (typeof source !== "string" || !source.startsWith("https://setup.rbxcdn.com/webclient/")) return false;
+      try {
+        const upstream = await fetch(`${source}/${encodeURI(relative)}`, {
+          method: request.method,
+          headers: { "User-Agent": "Polestar" },
+          signal: AbortSignal.timeout(30000)
+        });
+        if (!upstream.ok) return false;
+        body = Buffer.from(await upstream.arrayBuffer());
+      } catch {
+        return false;
+      }
+    }
+    const data = Buffer.concat([shim, body]);
+    isolated(response, {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "Content-Length": data.length
+    });
+    response.end(request.method === "HEAD" ? undefined : data);
+    return true;
+  }
+
   return function handleBlox(request, response) {
     (async () => {
       if (request.method !== "GET" && request.method !== "HEAD") {
@@ -146,7 +181,9 @@ export function createBloxHandler({ hostDir, engineDir, epoxyFile }) {
       if (!rest || rest.split("/").some((part) => part === "" || part === "." || part === "..")) return notFound(response);
       const filePath = path.resolve(engineRoot, rest);
       if (!filePath.startsWith(`${engineRoot}${path.sep}`)) return notFound(response);
-      if (/^WebClient\.wasm(?:\.(?:gz|br))?$/i.test(rest)) {
+      if (rest === "WebClient.js") {
+        if (await serveWebClient(request, response, filePath, rest)) return;
+      } else if (/^WebClient\.wasm(?:\.(?:gz|br))?$/i.test(rest)) {
         // The engine asks for WebClient.wasm, .wasm.gz, or .wasm.br. Only the
         // gzip copy is stored locally, so it must answer with Content-Encoding:
         // gzip; sending the compressed bytes raw breaks the wasm compile.
