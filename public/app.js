@@ -659,7 +659,8 @@ const ai = createAiPage({
   onRender: renderIcons
 });
 const roblox = createRobloxPage({
-  getWisp: () => { try { return normalizeWispUrl(settings.wispUrl || ""); } catch { return ""; } }
+  getWisp: () => { try { return normalizeWispUrl(settings.wispUrl || ""); } catch { return ""; } },
+  playSound: (name) => sound.play(name)
 });
 const extensions = createExtensionsPage({
   getInstalled: () => sapphire?.getInstalledExtensions() || [],
@@ -1239,7 +1240,9 @@ window.addEventListener("message", (event) => {
   if (tab) useFallback(tab);
 });
 window.addEventListener("message", (event) => {
-  if (event.origin !== location.origin || event.data?.type !== "blox-open-login") return;
+  if (event.origin !== location.origin) return;
+  if (event.data?.type === "blox-sound") { sound.play(String(event.data.name || "click")); return; }
+  if (event.data?.type !== "blox-open-login") return;
   openRobloxLoginTab();
 });
 function navigateActive(value) {

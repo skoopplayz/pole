@@ -95,6 +95,43 @@ function injectPlayerTheme(iframe) {
   }
 }
 
+function findCloudPlayVm(doc) {
+  try {
+    const app = doc.querySelector("#app");
+    const root = app && app.__vue__;
+    if (!root) return null;
+    const queue = [root];
+    const seen = new Set();
+    while (queue.length) {
+      const vm = queue.shift();
+      if (!vm || seen.has(vm)) continue;
+      seen.add(vm);
+      const name = vm.$options && vm.$options.name;
+      if ((name === "cloudplay" || (vm.display_grade !== undefined && vm.pixels && typeof vm.setDisplayGrade === "function")) &&
+          typeof vm.setDisplayGrade === "function") return vm;
+      for (const child of vm.$children || []) queue.push(child);
+    }
+  } catch {}
+  return null;
+}
+
+// Ottaplay leaves the play route and closes its player after the stream ends
+// (cloud play time used up, quit, game taken over or hang up). Polestar then
+// leaves the live overlay so the Cloud catalog shows again.
+export function cloudPlayEnded(doc) {
+  try {
+    const vm = findCloudPlayVm(doc);
+    if (vm && (vm.has_backed || vm.is_stopping)) return true;
+    const app = doc.querySelector("#app");
+    const root = app && app.__vue__;
+    const route = (vm && vm.$route && vm.$route.name) || (root && root.$route && root.$route.name) || "";
+    if (route && route !== "play") return true;
+    return !doc.querySelector("#remoteVideo");
+  } catch {
+    return false;
+  }
+}
+
 function pageError(doc) {
   try {
     return Array.from(doc.querySelectorAll(".erro_msg .box_mes"))
@@ -171,6 +208,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     <div class="kyro-live-bar" hidden>
       <img class="kyro-live-logo" src="/ottaplay-logo.png" alt="" />
       <span class="kyro-live-title"></span>
+      <span class="kyro-live-hint" role="status" aria-live="polite"></span>
       <button type="button" class="kyro-live-exit">Exit game</button>
     </div>`;
   const bgEl = loader.querySelector(".kyro-loader-bg");
@@ -179,6 +217,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   const retryButton = loader.querySelector(".kyro-loader-retry");
   const liveBar = loader.querySelector(".kyro-live-bar");
   const liveTitle = loader.querySelector(".kyro-live-title");
+  const liveHint = loader.querySelector(".kyro-live-hint");
   const liveExit = loader.querySelector(".kyro-live-exit");
 
   function hostElement() {
@@ -298,7 +337,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function startPlayerStyling(iframe) {
     stopPlayerStyling();
-    const apply = () => { if (!liveFrame) return; try { injectPlayerTheme(iframe); } catch {} };
+    const apply = () => { if (!liveFrame) return; try { injectPlayerTheme(iframe); watchFrameFullscreenKeys(iframe); } catch {} };
     apply();
     playerThemeTimer = setInterval(apply, 900);
     playerThemeObserver = new MutationObserver(apply);
@@ -331,6 +370,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function fail() {
     detachFrame();
+    releaseFullscreenGuard();
     loader.classList.remove("is-live");
     loader.classList.add("has-error");
     liveBar.hidden = true;
@@ -343,6 +383,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   function stop() {
     generation += 1;
     detachFrame();
+    releaseFullscreenGuard();
     loader.hidden = true;
     loader.classList.remove("is-live", "has-error");
     liveBar.hidden = true;
@@ -363,6 +404,83 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   // ---------- keyboard ----------
   let liveFrame = null;
 
+  // Full screen during a live Cloud game needs three Escape presses to leave,
+  // so one accidental press does not drop the game out of full screen. Keyboard
+  // Lock keeps the browser from leaving full screen on the first Escape.
+  const FULLSCREEN_ESC_PRESSES = 3;
+  const FULLSCREEN_ESC_WINDOW_MS = 2500;
+  let fsPresses = 0;
+  let fsPressTimer = 0;
+  let fsLocked = false;
+  let fsFrameDoc = null;
+
+  function fullscreenOn() {
+    try { return Boolean(document.fullscreenElement); } catch { return false; }
+  }
+  function livePlaying() {
+    return !loader.hidden && loader.classList.contains("is-live");
+  }
+  function resetFullscreenPresses() {
+    fsPresses = 0;
+    clearTimeout(fsPressTimer);
+    fsPressTimer = 0;
+    if (liveHint) liveHint.textContent = "";
+  }
+  function lockFullscreenEscape() {
+    if (fsLocked) return;
+    try {
+      const keyboard = navigator.keyboard;
+      if (!keyboard || typeof keyboard.lock !== "function") return;
+      fsLocked = true;
+      Promise.resolve(keyboard.lock(["Escape"])).catch(() => { fsLocked = false; });
+    } catch { fsLocked = false; }
+  }
+  function unlockFullscreenEscape() {
+    try { if (fsLocked && navigator.keyboard && typeof navigator.keyboard.unlock === "function") navigator.keyboard.unlock(); } catch {}
+    fsLocked = false;
+  }
+  function releaseFullscreenGuard() {
+    resetFullscreenPresses();
+    unlockFullscreenEscape();
+  }
+  function syncFullscreenGuard() {
+    if (fullscreenOn() && livePlaying()) {
+      resetFullscreenPresses();
+      lockFullscreenEscape();
+    } else {
+      releaseFullscreenGuard();
+    }
+  }
+  function exitCloudFullscreen() {
+    releaseFullscreenGuard();
+    try { if (document.fullscreenElement) void document.exitFullscreen(); } catch {}
+  }
+  function handleFullscreenEscape(event) {
+    if (event.type !== "keydown" || event.key !== "Escape") return false;
+    if (!fullscreenOn() || !livePlaying()) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return true;
+    fsPresses += 1;
+    clearTimeout(fsPressTimer);
+    if (fsPresses >= FULLSCREEN_ESC_PRESSES) {
+      exitCloudFullscreen();
+      return true;
+    }
+    const left = FULLSCREEN_ESC_PRESSES - fsPresses;
+    if (liveHint) liveHint.textContent = `Press Esc ${left} more time${left === 1 ? "" : "s"} to exit full screen`;
+    fsPressTimer = setTimeout(resetFullscreenPresses, FULLSCREEN_ESC_WINDOW_MS);
+    return true;
+  }
+  function watchFrameFullscreenKeys(iframe) {
+    let doc = null;
+    try { doc = frameDocument(iframe); } catch { return; }
+    if (!doc || doc === fsFrameDoc) return;
+    fsFrameDoc = doc;
+    doc.addEventListener("keydown", handleFullscreenEscape, true);
+  }
+  document.addEventListener("fullscreenchange", syncFullscreenGuard);
+
   function focusGame(iframe) {
     try { iframe.focus({ preventScroll: true }); } catch {}
     try { iframe.contentWindow.focus(); } catch {}
@@ -376,6 +494,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   // Send keys pressed on the Polestar page into the game when the game frame does not hold focus.
   function forwardKey(event) {
+    if (handleFullscreenEscape(event)) return;
     if (!liveFrame || loader.hidden || !loader.classList.contains("is-live")) return;
     if (typingInField()) return;
     if (event.target && event.target.closest && event.target.closest(".kyro-live-exit")) return;
@@ -574,26 +693,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   // Pixels is fixed at Standard (display_grade 7) in the Ottaplay player.
   const STANDARD_PIXELS = 7;
 
-  function findCloudPlayVm(doc) {
-    try {
-      const app = doc.querySelector("#app");
-      const root = app && app.__vue__;
-      if (!root) return null;
-      const queue = [root];
-      const seen = new Set();
-      while (queue.length) {
-        const vm = queue.shift();
-        if (!vm || seen.has(vm)) continue;
-        seen.add(vm);
-        const name = vm.$options && vm.$options.name;
-        if ((name === "cloudplay" || (vm.display_grade !== undefined && vm.pixels && typeof vm.setDisplayGrade === "function")) &&
-            typeof vm.setDisplayGrade === "function") return vm;
-        for (const child of vm.$children || []) queue.push(child);
-      }
-    } catch {}
-    return null;
-  }
-
   function lockStandardPixels(doc, allowSet) {
     const vm = findCloudPlayVm(doc);
     if (!vm) return;
@@ -730,7 +829,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         return;
       }
       const current = frameDocument(iframe);
-      if (!current) return;
+      // A blank frame after the stream started means Ottaplay closed the player.
+      if (!current || cloudPlayEnded(current)) { stop(); return; }
       if (adaptiveQuality()) adaptStreamQuality(current, true);
       else lockStandardPixels(current, true);
     };
@@ -1240,6 +1340,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     liveBar.hidden = false;
     liveFrame = iframe;
     startPlayerStyling(iframe);
+    syncFullscreenGuard();
     focusGame(iframe);
   }
 

@@ -434,7 +434,7 @@ function authError(result, fallback) {
   if (challenge) return challenge;
   const data = responseJson(result);
   const detail = data?.errors?.[0]?.message || (typeof data?.message === "string" ? data.message : "");
-  if (/match your location|same network/i.test(detail)) return "Roblox could not match the login to your network. Quick sign in only works when the Polestar server and your other device are on the same network. Use Username & password, or sign in on the Roblox page.";
+  if (/match your location|same network/i.test(detail)) return "Roblox could not match the login to your network. Quick sign in only works when the Polestar server and your other device are on the same network. The proxy can mask your location, which may trigger Roblox's servers. Use Username & password, or sign in on the Roblox page.";
   if (result.status === 429) return "Roblox is limiting sign-in attempts. Wait a minute, then try again.";
   if (/captcha/i.test(detail)) return "Roblox asked for a security check on this network. Sign in on the Roblox page to finish it.";
   if (/two.?step|2-step|verification/i.test(detail)) return "Roblox asked for 2-step verification. Sign in on the Roblox page to finish it.";
@@ -505,7 +505,9 @@ async function trySession(value, manual) {
 
 let signedInNotified = false;
 let signInButton = null;
+let signInBanner = null;
 function refreshSignInButton() {
+  if (signInBanner) signInBanner.hidden = signedInNotified;
   if (!signInButton) return;
   signInButton.disabled = signedInNotified;
   signInButton.textContent = signedInNotified ? "Signed in" : "Sign in";
@@ -585,13 +587,14 @@ function askForSession(expired) {
           <div class="quick-login">
             <img class="quick-login-qr" alt="Quick sign in QR code" hidden>
             <div class="quick-login-info">
-              <span class="quick-login-label">Code</span>
+              <span class="quick-login-label">Login code</span>
               <output class="quick-login-code" aria-live="polite">…</output>
+              <span class="quick-login-tip">Scan the QR code with the Roblox app, or enter this code on your other device.</span>
             </div>
           </div>
-          <p>On a device where you are already signed in, open <strong>Account Settings → Quick Login</strong> or scan the QR code with the Roblox app, then enter this code.</p>
+          <p>On your other device, open <strong>Account Settings → Quick Login</strong> to get the code, or scan the QR code with the Roblox app.</p>
           <p class="session-status" role="status" aria-live="polite"></p>
-          <p class="session-note">Quick sign in works only when this server and your other device are on the same network. If it fails, use Username &amp; password or Sign in on the Roblox page.</p>
+          <p class="session-note">Quick sign in works only when this server and your other device are on the same network. The proxy can mask your location, which may trigger Roblox's servers and make Quick sign in fail. If it fails, use Username &amp; password or Sign in on the Roblox page.</p>
           <div class="session-actions"><button type="button" class="secondary" data-action="new-code">New code</button></div>
         </section>
         <section class="session-pane" data-pane="password" role="tabpanel" hidden>
@@ -677,6 +680,7 @@ function askForSession(expired) {
       stopQuick(false);
       shade.remove();
       notifyParentSignedIn();
+      notifyHosts({ type: "blox-sound", name: "success" });
       resolve();
     };
 
@@ -1003,13 +1007,11 @@ function showLauncher() {
   const launcher = document.createElement("main");
   launcher.className = "launcher";
   launcher.innerHTML = `
-    <header class="launcher-head">
-      <div class="launcher-brand">
-        <span class="launcher-mark"><img src="/roblox-logo.png" alt=""></span>
-        <span class="launcher-brand-text"><strong>Roblox</strong><small>Play games inside Polestar</small></span>
-      </div>
+    <aside class="launcher-banner" aria-label="Roblox sign in">
+      <span class="launcher-mark"><img src="/roblox-logo.png" alt=""></span>
+      <span class="launcher-banner-text"><strong>Sign in to Roblox</strong><small>Sign in to play games with your account. This banner closes when you are signed in.</small></span>
       <button type="button" class="launcher-signin">Sign in</button>
-    </header>
+    </aside>
     <form role="search">
       <span class="launcher-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
       <input type="search" placeholder="Search games or paste a game link" aria-label="Search games or paste a game link" autocomplete="off" spellcheck="false">
@@ -1020,6 +1022,7 @@ function showLauncher() {
     <ul class="launcher-games"></ul>`;
   const form = launcher.querySelector("form");
   const input = launcher.querySelector("input");
+  signInBanner = launcher.querySelector(".launcher-banner");
   signInButton = launcher.querySelector(".launcher-signin");
   signInButton.addEventListener("click", () => { void askForSession(false); });
   refreshSignInButton();

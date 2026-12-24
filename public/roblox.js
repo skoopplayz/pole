@@ -1,4 +1,7 @@
-export function createRobloxPage({ getWisp }) {
+export function createRobloxPage({ getWisp, playSound }) {
+  const sound = typeof playSound === "function" ? playSound : () => {};
+  const soundDocs = new WeakSet();
+  const playUiSound = (name) => { try { sound(name); } catch {} };
   const page = document.createElement("section");
   page.className = "roblox-page";
   const frame = document.createElement("iframe");
@@ -79,6 +82,27 @@ export function createRobloxPage({ getWisp }) {
     check();
   }
 
+  // Plays Polestar interface sounds for clicks and changes inside the Roblox page.
+  function attachInterfaceSounds(doc) {
+    if (!doc || soundDocs.has(doc)) return;
+    soundDocs.add(doc);
+    doc.addEventListener("click", (event) => {
+      const target = event.target?.closest?.("button, [role=tab], [role=button]");
+      if (!target || target.disabled) return;
+      if (target.closest(".session-tabs [role=tab]")) return playUiSound("tab");
+      if (target.closest("[data-action=\"back\"], #loading-cancel")) return playUiSound("close");
+      if (target.closest(".launcher-games button")) return playUiSound("open");
+      if (target.closest(".launcher-signin, .launcher form button, .session button, #loading-error-leave")) return playUiSound("press");
+      playUiSound("click");
+    }, true);
+    doc.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!target?.matches) return;
+      if (target.matches("input[type=checkbox]")) playUiSound(target.checked ? "toggleOn" : "toggleOff");
+      else if (target.matches("select, input[type=radio]")) playUiSound("tap");
+    }, true);
+  }
+
   function watchLoadTimeout(token) {
     clearLoadTimer();
     loadTimer = setTimeout(() => {
@@ -129,6 +153,7 @@ export function createRobloxPage({ getWisp }) {
       return;
     }
     watchBootError(doc);
+    attachInterfaceSounds(doc);
   }
 
   frame.addEventListener("load", () => {
