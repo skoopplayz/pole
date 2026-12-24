@@ -58,7 +58,7 @@ function applyCloak(key) {
 }
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
-const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS", powermouse: "PowerMouse" };
+const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS", powermouse: "PowerMouse", rammerhead: "Rammerhead" };
 const INVISIPROXY_PATH = "/invisiproxy/s";
 const POWERMOUSE_PATH = "/stomp/";
 const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
@@ -428,6 +428,15 @@ const ai = createAiPage({
 });
 const roblox = createRobloxPage({
   openProxyLogin: () => { createTab("https://www.roblox.com/login"); },
+  createLoginFrame: (iframe) => {
+    if (!controller || !engineReady) return null;
+    const plugins = [];
+    const utils = window.polestarUtils;
+    if (utils?.UrlWatcherPlugin) {
+      plugins.push(new utils.UrlWatcherPlugin(() => {}));
+    }
+    return controller.createFrame(iframe, { plugins });
+  },
   getTheme: () => settings.theme
 });
 const extensions = createExtensionsPage({
@@ -466,7 +475,7 @@ if (robloxButton) robloxButton.onclick = () => openInternal("roblox");
 const extensionsButton = document.querySelector("#extensions-button");
 if (extensionsButton) extensionsButton.onclick = () => openInternal("extensions");
 gamesButton.onclick = () => openInternal("cloud");
-function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if ((engineReady || settings.proxyEngine === "invisiproxy") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
+function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if ((engineReady || settings.proxyEngine === "invisiproxy" || settings.proxyEngine === "rammerhead") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1);   if (tab.frame) removeTabFrame(tab); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
 function renderTabs() {
   if (persistTabs) {
@@ -584,6 +593,82 @@ function createLocalGameFrame(tab, url) {
     forward() { try { element.contentWindow.history.forward(); } catch {} },
     reload() { element.classList.add("loading"); try { element.contentWindow.location.reload(); } catch { element.src = element.src; } },
     destroy() { element.remove(); }
+  };
+}
+function createRammerheadFrame(tab) {
+  const element = document.createElement("iframe");
+  element.dataset.proxyEngine = "rammerhead";
+  element.className = "rammerhead-frame";
+  element.title = tab.title || "Rammerhead";
+  element.allow = "autoplay; fullscreen; gamepad; clipboard-read; clipboard-write";
+  let sessionId = null;
+  let sessionPromise = null;
+  let destroyed = false;
+  let navigating = false;
+  let pending = /^https?:\/\//i.test(tab.url || "") ? tab.url : "";
+  let lastUrl = pending;
+  const ensureSession = () => sessionPromise || (sessionPromise = fetch("/api/rammerhead/session", { cache: "no-store" }).then((response) => {
+    if (!response.ok) throw new Error("Rammerhead is not available.");
+    return response.json();
+  }).then((data) => {
+    if (!data || !data.id) throw new Error("Rammerhead is not available.");
+    sessionId = data.id;
+    return data.id;
+  }));
+  const targetFromFrame = () => {
+    try {
+      if (!sessionId) return "";
+      const path = element.contentWindow.location.pathname || "";
+      const prefix = `/${sessionId}/`;
+      if (!path.startsWith(prefix)) return "";
+      const raw = path.slice(prefix.length);
+      return /^https?:\/\//i.test(raw) ? raw : "";
+    } catch { return ""; }
+  };
+  const sync = () => {
+    if (destroyed) return;
+    const url = targetFromFrame();
+    if (url && url !== lastUrl) {
+      lastUrl = url;
+      tab.url = url;
+      tab.gameName = null;
+      rememberPage(url);
+      if (activeTabId === tab.id) syncTabUrlUi(tab);
+    }
+    try {
+      const title = element.contentDocument?.title?.trim();
+      if (title && title !== "about:blank" && title !== tab.title) { tab.title = title; element.title = title; }
+      if (activeTabId === tab.id) renderTabs();
+    } catch {}
+  };
+  element.addEventListener("load", () => {
+    if (!navigating) return;
+    navigating = false;
+    element.classList.remove("loading");
+    sync();
+  });
+  return {
+    element,
+    go(target) {
+      pending = target;
+      element.classList.add("loading");
+      ensureSession().then(() => {
+        if (destroyed) return;
+        navigating = true;
+        const next = `/${sessionId}/${pending}`;
+        element.src = next;
+      }).catch((error) => {
+        console.error("Rammerhead failed", error);
+        if (destroyed) return;
+        element.classList.remove("loading");
+        toast(error.message || "Rammerhead could not start.");
+        useFallback(tab);
+      });
+    },
+    back() { try { element.contentWindow.history.back(); } catch {} },
+    forward() { try { element.contentWindow.history.forward(); } catch {} },
+    reload() { element.classList.add("loading"); try { element.contentWindow.location.reload(); } catch { element.src = element.src; } },
+    destroy() { destroyed = true; element.remove(); }
   };
 }
 function ensureFrame(tab) {
@@ -786,6 +871,20 @@ function navigateTab(tab, url) {
   const wantUltraviolet = !forcePowerMouse && (forceUltraviolet || settings.proxyEngine === "uv" || tab.uvFallback);
   const wantPowerMouse = forcePowerMouse || (settings.proxyEngine === "powermouse" && !wantUltraviolet);
   const wantInvisiProxy = !forcePowerMouse && !wantUltraviolet && settings.proxyEngine === "invisiproxy";
+  const wantRammerhead = !forcePowerMouse && !wantUltraviolet && settings.proxyEngine === "rammerhead";
+  if (wantRammerhead) {
+    clearTimeout(tab.fallbackTimer);
+    if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "rammerhead") {
+      removeTabFrame(tab);
+      tab.frame = createRammerheadFrame(tab);
+      elements.frames.append(tab.frame.element);
+    }
+    tab.proxyEngine = "rammerhead";
+    tab.frame.element.classList.add("loading");
+    tab.frame.go(url);
+    switchTab(tab.id);
+    return;
+  }
   if (wantPowerMouse) {
     clearTimeout(tab.fallbackTimer);
     if (!powerMouseController) {
@@ -1251,7 +1350,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/ottaplay-logo.png", "/rammerhead-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));
@@ -1541,7 +1640,7 @@ function renderSettingsEngines() {
   container.append(trigger, options);
   renderIcons();
 }
-const PROXY_ENGINES = [["scramjet", "Scramjet"], ["uv", "Ultraviolet (UV)"], ["invisiproxy", "InvisiProxy LTS"], ["powermouse", "PowerMouse"]];
+const PROXY_ENGINES = [["scramjet", "Scramjet"], ["uv", "Ultraviolet (UV)"], ["invisiproxy", "InvisiProxy LTS"], ["powermouse", "PowerMouse"], ["rammerhead", "Rammerhead"]];
 function renderSettingsProxyEngine() {
   const container = document.querySelector("#proxy-engine-options");
   const select = document.querySelector("#proxy-engine");

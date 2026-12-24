@@ -209,6 +209,18 @@ body:has(.launcher) {
   background-attachment: fixed;
 }
 .launcher { width: min(92vw, 900px); margin: 0 auto; padding: clamp(28px, 6vh, 56px) 0 52px; }
+.launcher-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 18px; }
+.launcher-brand { display: flex; align-items: center; gap: 10px; }
+.launcher-brand img { width: 26px; height: 26px; border-radius: 7px; display: block; }
+.launcher-brand span { color: var(--ink); font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.launcher-signin {
+  height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid transparent;
+  background: var(--ink); color: var(--bg, #0b0b10); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: opacity .18s, transform .18s;
+}
+.launcher-signin:hover { opacity: .86; transform: translateY(-1px); }
+.launcher-signin.is-signed-in { background: var(--tile, #1c1c24); color: var(--muted); border-color: var(--edge); cursor: default; }
+.launcher-signin.is-signed-in:hover { opacity: 1; transform: none; }
 .launcher form {
   position: relative; display: flex; align-items: center; gap: 8px;
   height: 52px; padding: 0 8px 0 44px;

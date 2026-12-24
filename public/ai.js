@@ -462,10 +462,28 @@ export function createAiPage({ icon, onRender }) {
     const empty = document.createElement("div");
     empty.className = "ai-empty";
     const title = document.createElement("strong");
-    title.textContent = "Duck AI";
+    title.textContent = "Ask anything";
     const text = document.createElement("p");
-    text.textContent = "Ask anything. Pick a model and type a prompt. No account is needed.";
-    empty.append(title, text);
+    text.textContent = "Pick a model and type a prompt. No account is needed.";
+    const providers = document.createElement("div");
+    providers.className = "ai-providers";
+    const seen = new Set();
+    for (const model of stateData.models) {
+      if (seen.has(model.provider)) continue;
+      seen.add(model.provider);
+      const chip = document.createElement("span");
+      chip.className = "ai-provider-chip";
+      if (model.logo) {
+        const image = document.createElement("img");
+        image.className = "ai-provider-logo";
+        image.src = model.logo;
+        image.alt = "";
+        chip.append(image);
+      }
+      chip.append(document.createTextNode(model.providerName || model.provider));
+      providers.append(chip);
+    }
+    empty.append(title, text, providers);
     thread.append(empty);
   }
 
@@ -499,13 +517,17 @@ export function createAiPage({ icon, onRender }) {
     const model = currentModel();
     if (model) {
       modelLabel.textContent = model.name;
-      modelLogo.hidden = true;
-      const iconUrl = model.makerLogo || model.logo;
-      const iconName = model.maker || model.providerName || "Model";
-      if (iconUrl) {
-        modelMaker.src = iconUrl;
-        modelMaker.alt = `${iconName} logo`;
-        modelMaker.title = iconName;
+      if (model.logo) {
+        modelLogo.src = model.logo;
+        modelLogo.alt = model.providerName ? `${model.providerName} logo` : "";
+        modelLogo.hidden = false;
+      } else {
+        modelLogo.hidden = true;
+      }
+      if (model.makerLogo) {
+        modelMaker.src = model.makerLogo;
+        modelMaker.alt = model.maker ? `${model.maker} logo` : "";
+        modelMaker.title = model.maker || "";
         modelMaker.hidden = false;
       } else {
         modelMaker.hidden = true;

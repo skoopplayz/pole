@@ -371,9 +371,18 @@ async function trySession(value, manual) {
 }
 
 let signedInNotified = false;
+let signInButton = null;
+function refreshSignInButton() {
+  if (!signInButton) return;
+  signInButton.disabled = signedInNotified;
+  signInButton.textContent = signedInNotified ? "Signed in" : "Sign in";
+  signInButton.classList.toggle("is-signed-in", signedInNotified);
+}
 function notifyParentSignedIn() {
+  refreshSignInButton();
   if (signedInNotified) return;
   signedInNotified = true;
+  refreshSignInButton();
   try { if (parent !== window) parent.postMessage({ type: "blox-session", signedIn: true }, location.origin); } catch {}
 }
 
@@ -458,10 +467,36 @@ function askForSession(expired) {
       }
       submit.disabled = false;
       if (!accepted) return fail(pasted ? "Roblox rejected that session." : "The sign-in in this site's proxy browser has expired. Sign in there again.");
+      finish();
+    });
+    let poll = null;
+    const cleanup = () => { if (poll) { clearInterval(poll); poll = null; } };
+    const finish = () => {
+      cleanup();
       shade.remove();
       notifyParentSignedIn();
       resolve();
-    });
+    };
+    if (parent !== window) {
+      const parentWindow = parent;
+      const requestLogin = () => { try { parentWindow.postMessage({ type: "blox-open-login" }, location.origin); } catch {} };
+      const loginButton = document.createElement("button");
+      loginButton.type = "button";
+      loginButton.className = "secondary blox-open-login";
+      loginButton.textContent = "Open sign in window";
+      loginButton.addEventListener("click", requestLogin);
+      form.querySelector(".actions").prepend(loginButton);
+      requestLogin();
+      let lastProxy = null;
+      poll = setInterval(async () => {
+        const value = await proxySession().catch(() => null);
+        if (!value || value === lastProxy) return;
+        lastProxy = value;
+        const accepted = await trySession(value, false).catch(() => false);
+        if (accepted) finish();
+      }, 2500);
+    }
+    back.addEventListener("click", cleanup, { once: true });
     document.body.append(shade);
     input.focus();
   });
@@ -589,6 +624,10 @@ function showLauncher() {
   const launcher = document.createElement("main");
   launcher.className = "launcher";
   launcher.innerHTML = `
+    <header class="launcher-head">
+      <div class="launcher-brand"><img src="/roblox-logo.png" alt=""><span>Roblox</span></div>
+      <button type="button" class="launcher-signin">Sign in</button>
+    </header>
     <form role="search">
       <span class="launcher-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
       <input type="search" placeholder="Search games or paste a game link" aria-label="Search games or paste a game link" autocomplete="off" spellcheck="false">
@@ -599,6 +638,15 @@ function showLauncher() {
     <ul class="launcher-games"></ul>`;
   const form = launcher.querySelector("form");
   const input = launcher.querySelector("input");
+  signInButton = launcher.querySelector(".launcher-signin");
+  signInButton.addEventListener("click", () => {
+    if (parent !== window) {
+      try { parent.postMessage({ type: "blox-open-login" }, location.origin); } catch {}
+      return;
+    }
+    void askForSession(false);
+  });
+  refreshSignInButton();
   const status = launcher.querySelector(".launcher-status");
   const title = launcher.querySelector(".launcher-section-title");
   const list = launcher.querySelector(".launcher-games");
@@ -674,12 +722,8 @@ function loadScript(src) {
 async function ensureRenderer() {
   const url = new URL(location.href);
   if (url.searchParams.has("renderer")) return;
-  let webgpu = false;
-  try {
-    const adapter = navigator.gpu ? await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) : null;
-    webgpu = Boolean(adapter && (adapter.features.has("texture-compression-bc") || adapter.features.has("texture-compression-etc2")));
-  } catch {}
-  if (webgpu) return;
+  // WebGPU starts fail on many machines (no adapter, no BC/ETC2 textures, or a
+  // device that is lost right away). WebGL works on them, so use it by default.
   url.searchParams.set("renderer", "webgl");
   history.replaceState(history.state, "", url);
 }

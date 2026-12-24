@@ -430,3 +430,21 @@ body[data-theme=light] {
 #add-pin-form input { margin:0; min-width:0; }
 #add-pin-form input:focus { border-color:var(--muted); }
 #add-pin-form .primary-button { height:38px; background:var(--ink); color:var(--chrome-panel); }
+
+/* Proxy transport select: same look as the settings engine dropdown. */
+.settings-select { position:relative; display:block; width:100%; }
+.settings-select select {
+  appearance:none; -webkit-appearance:none; width:100%; padding:10px 36px 10px 12px;
+  border:1px solid #9994; border-radius:9px; background:var(--accent-soft); color:var(--ink);
+  font:inherit; font-size:13px; font-weight:500; cursor:pointer; text-align:left;
+  transition:border-color .18s, background .18s;
+}
+.settings-select select:hover { border-color:#9997; background:color-mix(in srgb, var(--accent-soft) 84%, var(--ink) 16%); }
+.settings-select select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.settings-select::after {
+  content:""; position:absolute; right:15px; top:50%; width:7px; height:7px;
+  border-right:1.7px solid var(--muted); border-bottom:1.7px solid var(--muted);
+  transform:translateY(-70%) rotate(45deg); pointer-events:none;
+}
+.settings-select select option { background:var(--panel,#24242b); color:var(--ink); }
+body[data-theme=light] .settings-select select option { background:#fff; color:#17171c; }

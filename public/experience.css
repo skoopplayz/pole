@@ -245,6 +245,32 @@ body.reduce-motion :is(.search-anchor, .toolbar-search-anchor, .tab-item .tab-au
 .roblox-actions button svg { width: 15px; height: 15px; }
 .roblox-actions .roblox-proxy-login { background: var(--accent-soft); border-color: transparent; }
 .roblox-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: #0b0b10; }
+.roblox-login {
+  position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 18px;
+  background: rgba(5, 5, 10, .58); backdrop-filter: blur(10px);
+}
+.roblox-login[hidden] { display: none; }
+.roblox-login-card {
+  display: flex; flex-direction: column; width: min(980px, 96%); height: min(700px, 92%); overflow: hidden;
+  border: 1px solid var(--chrome-edge); border-radius: 20px; background: var(--chrome-panel);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, .55);
+}
+.roblox-login-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+  padding: 14px 16px; border-bottom: 1px solid var(--chrome-edge);
+}
+.roblox-login-head > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.roblox-login-head strong { color: var(--ink); font-size: 14px; font-weight: 600; }
+.roblox-login-head span { color: var(--muted); font-size: 11.5px; }
+.roblox-login-close {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px;
+  border: 1px solid var(--chrome-edge); background: var(--chrome-tile); color: var(--ink);
+  font-size: 20px; line-height: 1; cursor: pointer; transition: background .18s;
+}
+.roblox-login-close:hover { background: color-mix(in srgb, var(--ink) 10%, var(--chrome-tile)); }
+.roblox-login-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: #fff; }
+.roblox-login-frame.loading { opacity: 0; }
+body[data-theme=light] .roblox-login-head span { color: #666; }
 @media (max-width: 720px) {
   .roblox-copy span { display: none; }
   .roblox-actions button span { display: none; }

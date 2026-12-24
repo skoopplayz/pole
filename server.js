@@ -13,6 +13,7 @@ import { createBareServer } from "@tomphttp/bare-server-node";
 import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
 import { createKyroProxy } from "./kyro-proxy.js";
 import { createBloxHandler } from "./blox.js";
+import { ensureRammerhead, isRammerheadPath } from "./rammerhead.js";
 import { chat as duckChat } from "./lib/duckai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,7 +42,9 @@ app.use((request, response, next) => {
   // The Kyro launcher runs in its own browser tab and uses WebRTC, so it must
   // not carry the proxy isolation headers (they would block remote game images).
   const requestPath = request.path;
-  if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
+  if (isRammerheadPath(requestPath)) {
+    response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
+  } else if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
     // These run in a frame inside the isolated Polestar page. Credentialless COEP
     // lets the frame load under that policy and still fetch remote game assets.
     response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
@@ -937,14 +940,34 @@ app.get("/health", (_request, response) => {
   response.json({ name: "Polestar", wisp: "/wisp/", status: "ready" });
 });
 
+app.get("/api/rammerhead/session", async (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  try {
+    const service = await ensureRammerhead();
+    response.json({ id: service.createSession() });
+  } catch (error) {
+    console.error("Polestar Rammerhead start failed:", error && error.message);
+    response.status(503).json({ error: "Rammerhead is not available." });
+  }
+});
+
 const bare = process.env.BARE_TOKEN ? createBareServer("/bare/") : null;
 function bareAuthorized(request) {
   return Boolean(process.env.BARE_TOKEN && request.headers.authorization === `Bearer ${process.env.BARE_TOKEN}`);
 }
 const server = http.createServer((request, response) => {
-  if (new URL(request.url || "/", "http://localhost").pathname.startsWith("/bare/")) {
+  const requestPath = new URL(request.url || "/", "http://localhost").pathname;
+  if (requestPath.startsWith("/bare/")) {
     if (!bare || !bareAuthorized(request)) { response.writeHead(403).end(); return; }
     bare.routeRequest(request, response).catch(() => { if (!response.headersSent) response.writeHead(502); response.end(); });
+    return;
+  }
+  if (isRammerheadPath(requestPath)) {
+    ensureRammerhead().then((service) => service.proxyRequest(request, response)).catch((error) => {
+      console.error("Polestar Rammerhead start failed:", error && error.message);
+      if (!response.headersSent) response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end("Rammerhead is not available.");
+    });
     return;
   }
   app(request, response);
@@ -966,6 +989,10 @@ server.on("upgrade", (request, socket, head) => {
   }
   if (kyroProxy && /^\/otta\/v1\/signal\/[0-9a-f-]{36}$/i.test(requestPath)) {
     kyroProxy.upgrade(request, socket, head);
+    return;
+  }
+  if (isRammerheadPath(requestPath)) {
+    ensureRammerhead().then((service) => service.upgrade(request, socket, head)).catch(() => socket.destroy());
     return;
   }
   if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {

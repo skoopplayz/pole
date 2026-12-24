@@ -281,6 +281,26 @@ function injectPlayerTheme(iframe) {
     style.textContent = SETTINGS_STYLE;
     (doc.head || doc.documentElement).append(style);
   }
+  hideRecharge(doc);
+}
+
+// The Ottaplay in-game settings carry a recharge button. Polestar hides it.
+function hideRecharge(doc) {
+  try {
+    const setting = doc.getElementById("videoSetting");
+    if (!setting) return;
+    const pattern = /recharge|top\s*-?up|充值/i;
+    const rows = setting.querySelectorAll(".option_select, button, a, li, [role=button], .footbtn > *, [class*=recharge], [id*=recharge], [class*=Recharge], [id*=Recharge]");
+    for (const row of rows) {
+      if (row.dataset.psHidden) continue;
+      const marked = /recharge/i.test(String(row.className || "") + " " + String(row.id || ""));
+      const text = (row.textContent || "").replace(/\s+/g, " ").trim();
+      const label = /^.{0,80}$/.test(text) && (marked || pattern.test(text));
+      if (!label) continue;
+      row.dataset.psHidden = "1";
+      row.style.setProperty("display", "none", "important");
+    }
+  } catch {}
 }
 
 function pageError(doc) {
@@ -323,7 +343,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   loader.className = "kyro-loader";
   loader.hidden = true;
   loader.innerHTML = `<div class="kyro-loader-card">
-      <div class="kyro-loader-brand"><img src="/polestar-logo.png" alt="Polestar" /></div>
+      <div class="kyro-loader-brand"><img src="/ottaplay-logo.png" alt="Ottaplay" /></div>
       <div class="kyro-loader-spin" aria-hidden="true"></div>
       <h2 class="kyro-loader-title"></h2>
       <p class="kyro-loader-text"></p>
@@ -377,7 +397,6 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     const step = STEPS.find((entry) => entry.id === id);
     if (!step) return;
     titleEl.textContent = step.title;
-    textEl.textContent = step.text;
     const index = STEPS.indexOf(step);
     stepsEl.querySelectorAll("li").forEach((item, i) => {
       item.classList.toggle("is-done", i < index);
@@ -399,6 +418,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     queueBox.classList.remove("is-turn");
     queuePosEl.textContent = "";
     queueEtaEl.textContent = "";
+    textEl.textContent = "";
     setStep("open");
   }
 
@@ -427,7 +447,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
       if (clock) eta += " (around " + clock + ")";
     }
     queueEtaEl.textContent = eta;
-    textEl.textContent = eta;
+    textEl.textContent = queuePosEl.textContent + " · " + eta;
   }
 
   function queueTurn(tracker) {
@@ -484,7 +504,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
       item.classList.add("is-failed");
     });
     titleEl.textContent = "Could not start the game";
-    textEl.textContent = "Something went wrong. Try again.";
+    textEl.textContent = "Could not start the game. Try again.";
   }
 
   function stop() {
@@ -908,7 +928,6 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
         stopped = true;
         deadline = Math.min(deadline, Date.now() + 8000);
       }
-      textEl.textContent = "Starting the game…";
       // Show the site's own error, but ignore old toasts that are still on the page.
       const toast = launchError(current);
       if (toast && toast !== lastToast) {
@@ -941,7 +960,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
     currentFrame = iframe;
     loader.insertBefore(iframe, loader.firstChild);
-    textEl.textContent = "Preparing your game…";
+    textEl.textContent = "";
     try {
       frame = await createFrame(iframe);
     } catch (error) {
@@ -1173,7 +1192,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
 
   async function run(game, iframe, session) {
     const stale = () => session !== generation;
-    const ui = { onStep: setStep, onText: (text) => { if (text) textEl.textContent = text; } };
+    const ui = { onStep: setStep, onText: () => {} };
     await signUp(frame, iframe, stale, ui);
     await launchGame(game, iframe, stale, ui);
     if (stale()) return;

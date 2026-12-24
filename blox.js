@@ -146,14 +146,20 @@ export function createBloxHandler({ hostDir, engineDir, epoxyFile }) {
       if (!rest || rest.split("/").some((part) => part === "" || part === "." || part === "..")) return notFound(response);
       const filePath = path.resolve(engineRoot, rest);
       if (!filePath.startsWith(`${engineRoot}${path.sep}`)) return notFound(response);
-      if (rest === "WebClient.wasm" && /\bgzip\b/i.test(request.headers["accept-encoding"] || "")) {
-        if (await serveFile(request, response, `${filePath}.gz`, {
-          "Content-Type": "application/wasm",
-          "Content-Encoding": "gzip",
-          "Vary": "Accept-Encoding"
-        })) return;
-      }
-      if (await serveFile(request, response, filePath)) return;
+      if (/^WebClient\.wasm(?:\.(?:gz|br))?$/i.test(rest)) {
+        // The engine asks for WebClient.wasm, .wasm.gz, or .wasm.br. Only the
+        // gzip copy is stored locally, so it must answer with Content-Encoding:
+        // gzip; sending the compressed bytes raw breaks the wasm compile.
+        const encoded = /\.(?:gz|br)$/i.test(rest) || /\bgzip\b/i.test(request.headers["accept-encoding"] || "");
+        if (encoded) {
+          if (await serveFile(request, response, `${engineRoot}/WebClient.wasm.gz`, {
+            "Content-Type": "application/wasm",
+            "Content-Encoding": "gzip",
+            "Vary": "Accept-Encoding"
+          })) return;
+        }
+        if (await serveFile(request, response, `${engineRoot}/WebClient.wasm`)) return;
+      } else if (await serveFile(request, response, filePath)) return;
       if (await fromCdn(request, response, rest)) return;
       notFound(response);
     })().catch((error) => {
