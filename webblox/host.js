@@ -1065,17 +1065,50 @@ function showLauncher() {
 
 // ---- Boot ---------------------------------------------------------------------
 
+const SW_WAIT_MS = 15000;
+// Reloads in a row without a page load. A real reload clears this.
+const SW_RELOADS_KEY = "blox.sw-reloads";
+const MAX_SW_RELOADS = 2;
+
 async function controlled() {
   if (!("serviceWorker" in navigator)) throw new Error("This browser has no service worker support.");
-  await navigator.serviceWorker.register(new URL("sw.js", ROOT), { scope: ROOT.pathname });
-  await navigator.serviceWorker.ready;
-  if (navigator.serviceWorker.controller) return;
-  // First visit: the worker claims this page once it activates.
-  await new Promise((resolve) => {
-    navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true });
-    setTimeout(resolve, 3000);
+  await navigator.serviceWorker.register(new URL("sw.js", ROOT), { scope: ROOT.pathname, updateViaCache: "none" });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The service worker did not finish starting. Reload to try again.")), SW_WAIT_MS);
+    navigator.serviceWorker.ready.then(() => { clearTimeout(timer); resolve(); }, (error) => { clearTimeout(timer); reject(error); });
   });
-  if (!navigator.serviceWorker.controller) throw new Error("The service worker did not take control of this page. Reload to try again.");
+  if (!navigator.serviceWorker.controller) {
+    // First visit: the worker claims this page once it activates. Give a slow
+    // first start time to finish before asking for a reload.
+    await new Promise((resolve) => {
+      let timeout = 0;
+      let poll = 0;
+      const cleanup = () => { clearTimeout(timeout); clearInterval(poll); navigator.serviceWorker.removeEventListener("controllerchange", done); };
+      const done = () => {
+        if (!navigator.serviceWorker.controller) return;
+        cleanup();
+        resolve();
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", done);
+      poll = setInterval(done, 200);
+      timeout = setTimeout(() => { cleanup(); resolve(); }, SW_WAIT_MS);
+      done();
+    });
+  }
+  if (!navigator.serviceWorker.controller) {
+    // A reload of this page is in the worker's scope, so it is controlled at once.
+    // Reload at most twice: if the worker still does not control the page, the
+    // reloads did not help, and more of them would loop forever.
+    let reloads = 0;
+    try { reloads = Number(sessionStorage.getItem(SW_RELOADS_KEY)) || 0; } catch {}
+    if (reloads < MAX_SW_RELOADS) {
+      try { sessionStorage.setItem(SW_RELOADS_KEY, String(reloads + 1)); } catch {}
+      location.reload();
+      return new Promise(() => {});
+    }
+    throw new Error("The service worker did not take control of this page. Reload to try again.");
+  }
+  try { sessionStorage.removeItem(SW_RELOADS_KEY); } catch {}
 }
 
 function loadScript(src) {
@@ -1192,4 +1225,9 @@ function showBootError(error) {
 boot().catch((error) => {
   console.error("[blox]", error);
   showBootError(error);
+});
+// A real reload starts the count again, so a page that loaded fine is not
+// charged for reloads from an earlier failure.
+window.addEventListener("load", () => {
+  try { sessionStorage.removeItem(SW_RELOADS_KEY); } catch {}
 });

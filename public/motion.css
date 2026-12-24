@@ -92,6 +92,10 @@ body.reduce-motion .start-page .aurora { animation:none; }
   position:absolute; inset:0; z-index:4; overflow:auto;
   background:var(--chrome-panel); color:var(--ink);
 }
+/* A game is running: keep the viewport still and in one place, so the fixed
+   loader and the live stream never move when the tab is shown again. */
+.internal-panel[data-view="cloud"]:has(.cloud-page.is-playing) { overflow: hidden; background: #000; }
+.internal-panel[data-view="cloud"]:has(.cloud-page.is-playing) > .cloud-page { position: absolute; inset: 0; min-height: 0; }
 .internal-panel .settings-card {
   width:min(720px, calc(100% - 32px)); height:auto; min-height:0;
   margin:clamp(16px, 4vh, 48px) auto; padding:clamp(16px, 3vw, 32px);

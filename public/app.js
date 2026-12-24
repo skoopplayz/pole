@@ -23,15 +23,17 @@ const elements = {
   clearCache: document.querySelector("#clear-cache"), clearAllData: document.querySelector("#clear-all-data"), blankTabs: document.querySelector("#blank-tabs-toggle")
 };
 
-const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=", bing: "https://www.bing.com/search?q=", startpage: "https://www.startpage.com/sp/search?query=" };
+const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=", bing: "https://www.bing.com/search?q=", qwant: "https://www.qwant.com/?q=" };
 const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: false, cloudAccountPool: false, blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "qwant", wispUrl: "", cloak: false, cloakPreset: "off", theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: false, cloudAccountPool: false, blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
+// Startpage is gone. Saved settings that used it now use Qwant.
+if (!SEARCH_ENGINES[settings.searchEngine]) settings.searchEngine = DEFAULT_SETTINGS.searchEngine;
 if (!settings.cloakPreset && settings.cloak) settings.cloakPreset = "newtab";
 const CLOAK_PRESETS = {
   off: { name: "Off", title: "New Tab", lucide: "eye-off" },
@@ -92,7 +94,7 @@ function finishBootIfReady() {
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
-function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai", "polestar://roblox", "polestar://extensions"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
+function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = internalFromUrl(trimmed); if (internal) return "polestar://" + internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
 const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", extensions: "Extensions", settings: "Settings" };
 function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|extensions|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
@@ -108,10 +110,14 @@ function faviconForUrl(url) {
 function isBraveSearchUrl(url) { try { return /(^|\.)search\.brave\.com$/i.test(new URL(url).hostname); } catch { return false; } }
 function isInstagramUrl(url) { try { return /(^|\.)instagram\.com$/i.test(new URL(url).hostname); } catch { return false; } }
 function isGoogleUrl(url) { try { return /(^|\.)google\.(com|[a-z]{2,3}(\.[a-z]{2})?)$/i.test(new URL(url).hostname); } catch { return false; } }
+function isQwantUrl(url) { try { return /(^|\.)qwant\.com$/i.test(new URL(url).hostname); } catch { return false; } }
+function isQwantHost(url) {
+  try { return /^https?:\/\//i.test(url) && /(^|\.)qwant\.com$/i.test(new URL(url).hostname); } catch { return false; }
+}
 function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
-const SEARCH_ENGINE_NAMES = { duckduckgo: "DuckDuckGo", google: "Google", brave: "Brave", bing: "Bing", startpage: "Startpage" };
+const SEARCH_ENGINE_NAMES = { duckduckgo: "DuckDuckGo", google: "Google", brave: "Brave", bing: "Bing", qwant: "Qwant" };
 function setStartPlaceholder() { const name = SEARCH_ENGINE_NAMES[settings.searchEngine] || "DuckDuckGo"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
 const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", camera:"camera", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
@@ -370,6 +376,9 @@ async function startEngine() {
     if (settings.proxyEngine === "powermouse") {
       try { await ensurePowerMouse(settings.wispUrl, settings.transport); }
       catch (error) { console.error("PowerMouse failed to start", error); toast(error.message || "PowerMouse could not start."); showConnectionError(error); }
+    } else if (settings.searchEngine === "qwant" || isQwantHost(activeTab()?.url || "")) {
+      // Qwant uses PowerMouse for searches, even when another engine is set.
+      void ensurePowerMouse(settings.wispUrl, settings.transport).catch((error) => console.error("PowerMouse failed to start", error));
     }
     void initializeSapphire().catch(error => console.error("Sapphire initialization failed", error));
     const selected = activeTabId;
@@ -428,6 +437,7 @@ function openRobloxLoginTab() {
 function openBloxPlayer(launch = {}) {
   const url = "polestar://roblox";
   const existing = tabs.find(tab => tab.url === url);
+  roblox.setLaunch?.(launch);
   if (existing) switchTab(existing.id);
   else createTab(url);
   roblox.ensureOpen(launch);
@@ -1070,11 +1080,11 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
-  // Instagram and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
+  // Instagram, Qwant and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
   // Only undo a forced engine when the tab moves to a URL that does not need it.
   const bypass = tab.forceBypass === url;
   if (bypass) tab.forceBypass = null;
-  const forcePowerMouse = !bypass && (isInstagramUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
+  const forcePowerMouse = !bypass && (isInstagramUrl(url) || isQwantUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
   const forceUltraviolet = !bypass && !forcePowerMouse && settings.searchEngine === "brave" && isBraveSearchUrl(url);
   const forced = forcePowerMouse ? "powermouse" : forceUltraviolet ? "ultraviolet" : null;
   if (tab.forcedEngine !== forced) {
@@ -1107,13 +1117,16 @@ function navigateTab(tab, url) {
   }
   if (wantPowerMouse) {
     clearTimeout(tab.fallbackTimer);
+    const useFallback = (error) => {
+      toast(error.message || "PowerMouse could not start.");
+      if (settings.proxyEngine === "powermouse") showConnectionError(error);
+      else { tab.forcedEngine = null; tab.forceBypass = url; navigateTab(tab, url); }
+    };
     if (!powerMouseController) {
       renderTabs();
       void ensurePowerMouse().then(() => { if (tabs.includes(tab) && tab.url === url && !tab.frame) navigateTab(tab, url); }).catch((error) => {
         console.error("PowerMouse failed to start", error);
-        toast(error.message || "PowerMouse could not start.");
-        if (settings.proxyEngine === "powermouse") showConnectionError(error);
-        else { tab.forcedEngine = null; tab.forceBypass = url; navigateTab(tab, url); }
+        if (tabs.includes(tab) && tab.url === url) useFallback(error);
       });
       return;
     }
@@ -1579,7 +1592,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/ottaplay-logo.png", "/dynamo-logo.png", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/bing-logo.svg", "/startpage-logo.svg", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/ottaplay-logo.png", "/dynamo-logo.png", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/bing-logo.svg", "/qwant-logo.png", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));
@@ -1764,7 +1777,7 @@ async function initializeSapphire() {
 }
 document.querySelector("#open-web-store").addEventListener("click", () => { document.querySelector("#more-menu").hidden = true; openInternal("extensions"); });
 const engineMenu = document.querySelector("#engine-menu");
-const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"], bing: ["Bing", "bing.com"], startpage: ["Startpage", "startpage.com"] };
+const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"], bing: ["Bing", "bing.com"], qwant: ["Qwant", "qwant.com"] };
 function renderSettingsEngines() {
   const container = document.querySelector("#settings-engine-options");
   container.replaceChildren();
@@ -2558,6 +2571,9 @@ const internalPanel = document.createElement("section");
 internalPanel.className = "internal-panel";
 internalPanel.hidden = true;
 document.querySelector("#viewport").append(internalPanel);
+// Show and start a system tab restored as the active tab before the engine finishes.
+const bootInternalTab = activeTab();
+if (bootInternalTab?.internal) switchTab(bootInternalTab.id);
 function launchBlankCloak() {
   if (!settings.blankNewTab || window.self !== window.top || blankCloakDone) return false;
   let newWindow = null;
