@@ -2,29 +2,6 @@ const THREAD_KEY = "polestar-ai-thread";
 const MODEL_KEY = "polestar-ai-model";
 const VISION_KEY = "polestar-ai-vision-model";
 const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If there is no clear question, describe what is on the screen and tell me what I can do next.";
-const AGENT_MAX_STEPS = 80;
-const AGENT_SYSTEM_PROMPT = `You are Polestar Agent. You control one website tab that the user picked.
-Reply with exactly one JSON object and no other text.
-Allowed actions:
-{"action":"navigate","url":"https://..."} open a URL in the tab.
-{"action":"click","index":12} click an element from the current element list: buttons, links, checkboxes, tabs, menu items and other clickable elements.
-{"action":"type","index":4,"text":"hello","submit":true} type into a field. submit is optional; true submits the form.
-{"action":"fill","index":4,"text":"hello"} replace the text in a field; use this to fill forms.
-{"action":"select","index":7,"value":"Option text or value"} choose an option in a dropdown.
-{"action":"press","key":"Enter"} press a key: Enter, Tab, Escape, ArrowDown, ArrowUp, Space and so on.
-{"action":"scroll","direction":"down","amount":700} scroll the page.
-{"action":"back"}, {"action":"forward"}, {"action":"reload"}
-{"action":"done","message":"..."} finish the task and answer the user.
-Rules:
-- Keep controlling the tab until the user's prompt is fully finished. Do not stop early.
-- Do not send done until you checked that the task is complete.
-- If an action fails or the reply is unclear, read the page and try another way.
-- Use only element indices from the latest observation.
-- Do one action per reply. Small steps are best: read, click, read again.
-- To fill a form: click a field if needed, use fill or type for each field, use select for dropdowns, click checkboxes or radio buttons, then click the submit button or use submit:true.
-- Close cookie banners, sign-in popups and overlays first when they block the page.
-- If the user asks a question, answer with {"action":"done","message":"your answer"} without acting.
-- When the task is complete, send done with a short summary of what you did.`;
 const VISION_CSS = `
 .vision-pip { display:flex; align-items:center; width:100%; height:100%; padding:10px; color:var(--ink,#f6f5fb); font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--chrome-panel,#15151bf7); }
 .vision-pip * { box-sizing:border-box; }
@@ -37,43 +14,6 @@ const VISION_CSS = `
 .vision-answer:hover { opacity:.86; }
 .vision-answer:disabled { opacity:.45; cursor:default; }
 `;
-
-function parseAgentAction(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return null;
-  const candidates = [];
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  if (fence) candidates.push(fence[1].trim());
-  candidates.push(text);
-  const start = text.indexOf("{");
-  if (start >= 0) {
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let i = start; i < text.length; i += 1) {
-      const character = text[i];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (character === "\\") escaped = true;
-        else if (character === '"') inString = false;
-        continue;
-      }
-      if (character === '"') inString = true;
-      else if (character === "{") depth += 1;
-      else if (character === "}") {
-        depth -= 1;
-        if (depth === 0) { candidates.push(text.slice(start, i + 1)); break; }
-      }
-    }
-  }
-  for (const candidate of candidates) {
-    try {
-      const value = JSON.parse(candidate);
-      if (value && typeof value === "object" && !Array.isArray(value) && typeof value.action === "string") return value;
-    } catch {}
-  }
-  return null;
-}
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
@@ -398,7 +338,7 @@ function makeSkeleton() {
   return skeleton;
 }
 
-export function createAiPage({ icon, onRender, agent = null }) {
+export function createAiPage({ icon, onRender }) {
   const page = document.createElement("section");
   page.className = "ai-page";
   page.innerHTML = `<div class="ai-main">
@@ -408,7 +348,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
           <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
           <div class="ai-model-menu" role="listbox" hidden></div>
         </div>
-        <button class="ai-agent-toggle" type="button" aria-pressed="false" title="Pick a website tab for the Agent to control"><span class="ai-agent-icon"></span><span>Agent</span></button>
       </div>
       <button class="ai-clear" type="button" aria-label="Clear chat"><span class="ai-clear-icon"></span><span>Clear chat</span></button>
     </header>
@@ -419,15 +358,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
       <button class="ai-action ai-vision" type="button" aria-label="Share screen" aria-pressed="false" title="Share your screen with a Vision model"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg></button>
       <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
-  </div>
-  <div class="ai-agent-picker" hidden>
-    <div class="ai-agent-picker-card" role="dialog" aria-modal="true" aria-labelledby="ai-agent-picker-title">
-      <header class="ai-agent-picker-head">
-        <div><strong id="ai-agent-picker-title">Which tab should the Agent control?</strong><span>Pick a website tab. The Agent keeps working there until it finishes your prompt.</span></div>
-        <button type="button" class="ai-agent-picker-close" aria-label="Close">×</button>
-      </header>
-      <div class="ai-agent-picker-list"></div>
-    </div>
   </div>
   <aside class="ai-preview-pane" hidden>
     <header class="ai-preview-head">
@@ -440,7 +370,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
     <iframe class="ai-preview-frame" title="Code preview" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe>
   </aside>`;
   page.querySelector(".ai-clear-icon").append(icon("trash"));
-  page.querySelector(".ai-agent-icon").append(icon("bot"));
   const modelTrigger = page.querySelector(".ai-model-trigger");
   const modelLogo = page.querySelector(".ai-model-logo");
   const modelLabel = page.querySelector(".ai-model-label");
@@ -456,13 +385,9 @@ export function createAiPage({ icon, onRender, agent = null }) {
   const input = page.querySelector("textarea");
   const sendButton = page.querySelector(".ai-send");
   const visionButton = page.querySelector(".ai-vision");
-  const agentToggle = page.querySelector(".ai-agent-toggle");
-  const agentPicker = page.querySelector(".ai-agent-picker");
-  const agentTabList = page.querySelector(".ai-agent-picker-list");
-  const agentPickerClose = page.querySelector(".ai-agent-picker-close");
   const clearButton = page.querySelector(".ai-clear");
 
-  const stateData = { messages: [], models: [], model: "", defaultModel: "", streaming: false, controller: null, runId: 0, agentMode: false };
+  const stateData = { messages: [], models: [], model: "", defaultModel: "", streaming: false, controller: null, runId: 0 };
   const vision = { active: false, stream: null, pipWindow: null, root: null, video: null, input: null, answer: null, modelEl: null, responseEl: null, cleanup: null };
   let loaded = false;
   let loading = null;
@@ -475,11 +400,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
 
   function modelIcon(model) {
     return (model && (model.makerLogo || model.logo)) || "";
-  }
-
-  function agentTargetInfo() {
-    if (!agent || typeof agent.target !== "function") return null;
-    try { return agent.target(); } catch { return null; }
   }
 
   function visionModel() {
@@ -505,18 +425,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
     try { localStorage.setItem(MODEL_KEY, next.id); localStorage.setItem(VISION_KEY, next.id); } catch {}
     updateTrigger();
     return next;
-  }
-
-  function formatObservation(observation) {
-    const lines = [];
-    lines.push(`URL: ${observation.url || "(unknown)"}`);
-    lines.push(`Title: ${observation.title || "(none)"}`);
-    if (observation.scroll) lines.push(`Page: ${observation.scroll}`);
-    lines.push("", "Interactive elements:");
-    if (observation.elements && observation.elements.length) lines.push(...observation.elements);
-    else lines.push("(none found)");
-    lines.push("", "Page text:", observation.text || "(empty)");
-    return lines.join("\n");
   }
 
   function pushNotice(text) {
@@ -670,11 +578,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
     input.disabled = stateData.streaming;
     modelTrigger.disabled = stateData.streaming || !stateData.models.length;
     clearButton.disabled = !stateData.messages.length && !stateData.streaming;
-    agentToggle.disabled = stateData.streaming;
-    const target = stateData.agentMode ? agentTargetInfo() : null;
-    const targetTitle = target && target.title ? (target.title.length > 28 ? `${target.title.slice(0, 27)}…` : target.title) : "";
-    input.placeholder = stateData.agentMode ? (targetTitle ? `Tell the Agent what to do in ${targetTitle}…` : "Tell the Agent what to do…") : "Type a prompt";
-    page.classList.toggle("agent-mode", stateData.agentMode);
   }
 
   function updateVisionUi() {
@@ -853,7 +756,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
     const text = String(options.text ?? input.value).trim();
     const images = Array.isArray(options.images) ? options.images.filter((value) => typeof value === "string" && value).slice(0, 2) : [];
     if (!text && !images.length) return;
-    if (stateData.agentMode && !fromVision && !images.length) return runAgent(text);
     let model = currentModel();
     if (!model) return;
     if (images.length) {
@@ -1002,173 +904,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
       else replyMessage.content += `\n\nError: ${streamError}`;
     }
     if (!replyMessage.error && !stripThinking(replyMessage.content)) replyMessage.error = "No reply was received.";
-    replyMessage.pending = false;
-    replyMessage.finished = true;
-    finalizeReply(replyMessage, replyTurn, reply);
-  }
-
-  async function completeChat({ model, messages, system, signal, onDelta }) {
-    const response = await fetch("/api/ai/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: model.id, messages, ...(system ? { system } : {}) }),
-      signal
-    });
-    if (!response.ok) {
-      let message = `Request failed (${response.status}).`;
-      try { const data = await response.json(); if (data && typeof data.error === "string") message = data.error; } catch {}
-      throw new Error(message);
-    }
-    if (!response.body) throw new Error("This browser cannot read the reply stream.");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let errorText = "";
-    const handleLine = (line) => {
-      if (!line) return;
-      let event;
-      try { event = JSON.parse(line); } catch { return; }
-      if (event.type === "delta" && typeof event.text === "string") { if (onDelta) onDelta(event.text); }
-      else if (event.type === "error") errorText = typeof event.message === "string" ? event.message : "The model returned an error.";
-    };
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let newline = buffer.indexOf("\n");
-      while (newline >= 0) {
-        handleLine(buffer.slice(0, newline).trim());
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf("\n");
-      }
-    }
-    buffer += decoder.decode();
-    if (buffer.trim()) handleLine(buffer.trim());
-    if (errorText) throw new Error(errorText);
-  }
-
-  async function runAgent(text) {
-    if (stateData.streaming) return;
-    if (!agent) { pushNotice("Agent mode is not available."); return; }
-    if (typeof agent.target === "function" && !agent.target()) {
-      pushNotice("Pick a website tab for the Agent first. Click Agent, then choose a tab.");
-      return;
-    }
-    const model = currentModel();
-    if (!model) return;
-    const runId = ++stateData.runId;
-    const userMessage = { role: "user", content: text };
-    const replyMessage = { role: "assistant", content: "", pending: true, finished: false, model: model.id, providerName: model.providerName, logo: modelIcon(model) };
-    stateData.messages.push(userMessage, replyMessage);
-    input.value = "";
-    resizeInput();
-    const empty = thread.querySelector(".ai-empty");
-    if (empty) empty.remove();
-    const userTurn = createTurn(userMessage);
-    const replyTurn = document.createElement("div");
-    replyTurn.className = "ai-turn ai-assistant is-loading";
-    const meta = document.createElement("div");
-    meta.className = "ai-turn-meta";
-    const metaLogo = modelIcon(model);
-    if (metaLogo) {
-      const image = document.createElement("img");
-      image.className = "ai-provider-logo";
-      image.src = metaLogo;
-      image.alt = "";
-      meta.append(image);
-    }
-    const metaName = document.createElement("span");
-    metaName.textContent = `Agent · ${model.providerName || "AI"}`;
-    meta.append(metaName);
-    const reply = document.createElement("div");
-    reply.className = "ai-reply";
-    replyTurn.append(meta, reply);
-    thread.append(userTurn, replyTurn);
-    stateData.streaming = true;
-    updateComposer();
-    scrollToBottom(true);
-    const controller = new AbortController();
-    stateData.controller = controller;
-    const steps = [];
-    let finalText = "";
-    const renderAgent = (status) => {
-      const parts = [];
-      if (steps.length) parts.push(steps.map((line) => `- ${line}`).join("\n"));
-      if (status) parts.push(status);
-      reply.innerHTML = renderMarkdown(parts.join("\n\n") || "Working…");
-      scrollToBottom();
-    };
-    renderAgent("Reading the website tab…");
-    try {
-      let observation = await agent.observe();
-      if (runId !== stateData.runId) return;
-      if (!observation || !observation.ok) throw new Error((observation && observation.error) || "Could not read the website tab.");
-      const taskPrefix = `Task: ${text}`;
-      const conversation = [{ role: "user", content: `${taskPrefix}\n\nObservation 1:\n${formatObservation(observation)}` }];
-      let step = 0;
-      let invalidReplies = 0;
-      while (step < AGENT_MAX_STEPS && runId === stateData.runId) {
-        step += 1;
-        renderAgent("Thinking…");
-        let raw = "";
-        await completeChat({ model, messages: conversation, system: AGENT_SYSTEM_PROMPT, signal: controller.signal, onDelta: (chunk) => { raw += chunk; } });
-        if (runId !== stateData.runId) return;
-        const action = parseAgentAction(raw);
-        if (!action) {
-          invalidReplies += 1;
-          if (invalidReplies >= 3) { finalText = stripThinking(raw).trim() || "I could not decide the next action."; break; }
-          conversation.push({ role: "assistant", content: raw });
-          conversation.push({ role: "user", content: `${taskPrefix}\n\nThat reply was not a valid JSON action. Reply with exactly one JSON object. Keep controlling the tab and do not stop until the task is complete.` });
-          continue;
-        }
-        invalidReplies = 0;
-        const verb = String(action.action || "").toLowerCase();
-        if (verb === "done") { finalText = String(action.message || "").trim() || "Done."; break; }
-        renderAgent("Working…");
-        const result = await agent.act(action);
-        if (runId !== stateData.runId) return;
-        if (result && result.ok) {
-          steps.push(result.detail || "Step done");
-          renderAgent("Reading the page…");
-          const nextObs = result.observation && result.observation.ok ? result.observation : await agent.observe();
-          if (!nextObs || !nextObs.ok) throw new Error((nextObs && nextObs.error) || "The website tab is not readable now.");
-          conversation.push({ role: "assistant", content: raw });
-          conversation.push({ role: "user", content: `${taskPrefix}\n\nObservation ${step + 1} after your action:\n${formatObservation(nextObs)}` });
-        } else {
-          const detail = (result && result.detail) || "The action failed.";
-          steps.push(`Could not: ${detail}`);
-          renderAgent("Reading the page…");
-          const nextObs = result && result.observation && result.observation.ok ? result.observation : await agent.observe();
-          if (!nextObs || !nextObs.ok) throw new Error((nextObs && nextObs.error) || "The website tab is not readable now.");
-          conversation.push({ role: "assistant", content: raw });
-          conversation.push({ role: "user", content: `${taskPrefix}\n\nObservation ${step + 1} after your action failed (${detail}):\n${formatObservation(nextObs)}` });
-        }
-      }
-      if (!finalText && runId === stateData.runId) finalText = `I reached the step limit (${AGENT_MAX_STEPS} steps) before finishing. Tell me to continue and I will keep going.`;
-    } catch (error) {
-      if (runId !== stateData.runId) return;
-      if (error && error.name === "AbortError") {
-        if (!steps.length) {
-          const index = stateData.messages.indexOf(replyMessage);
-          if (index >= 0) stateData.messages.splice(index, 1);
-          replyTurn.remove();
-          finishStream();
-          if (!stateData.messages.length) renderEmpty();
-          return;
-        }
-        finalText = "Stopped.";
-      } else {
-        const message = error && error.message ? error.message : "Something went wrong.";
-        if (steps.length) finalText = `Stopped: ${message}`;
-        else replyMessage.error = message;
-      }
-    }
-    if (runId !== stateData.runId) return;
-    if (!replyMessage.error) {
-      const stepMarkdown = steps.length ? steps.map((line) => `- ${String(line).replace(/[`*_]/g, "")}`).join("\n") : "";
-      replyMessage.content = [stepMarkdown, finalText].filter(Boolean).join("\n\n");
-      if (!replyMessage.content) replyMessage.error = "No reply was received.";
-    }
     replyMessage.pending = false;
     replyMessage.finished = true;
     finalizeReply(replyMessage, replyTurn, reply);
@@ -1471,81 +1206,6 @@ export function createAiPage({ icon, onRender, agent = null }) {
   page.querySelector(".ai-model").addEventListener("keydown", (event) => { if (event.key === "Escape") { closeModelMenu(); modelTrigger.focus(); } });
   composer.addEventListener("submit", (event) => { event.preventDefault(); void sendMessage(); });
   visionButton.onclick = () => { void startVision(); };
-  function closeAgentPicker() {
-    if (agentPicker) agentPicker.hidden = true;
-  }
-  function chooseAgentTab(tab) {
-    if (!agent || typeof agent.selectTab !== "function") return;
-    if (!agent.selectTab(tab.id)) return;
-    stateData.agentMode = true;
-    agentToggle.setAttribute("aria-pressed", "true");
-    agentToggle.classList.add("is-active");
-    closeAgentPicker();
-    updateComposer();
-    input.focus();
-  }
-  function openAgentPicker() {
-    agentTabList.replaceChildren();
-    const available = agent && typeof agent.tabs === "function" ? agent.tabs() : [];
-    const current = agentTargetInfo();
-    if (!available.length) {
-      const empty = document.createElement("p");
-      empty.className = "ai-agent-picker-empty";
-      empty.textContent = "Open a website tab first. The Agent controls website tabs, not internal pages.";
-      agentTabList.append(empty);
-    } else {
-      for (const tab of available) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "ai-agent-tab";
-        button.dataset.tabId = tab.id;
-        const iconWrap = document.createElement("span");
-        iconWrap.className = "ai-agent-tab-icon";
-        iconWrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
-        const copy = document.createElement("span");
-        copy.className = "ai-agent-tab-copy";
-        const title = document.createElement("strong");
-        title.textContent = tab.title || "Untitled tab";
-        const url = document.createElement("small");
-        url.textContent = tab.url || "";
-        copy.append(title, url);
-        button.append(iconWrap, copy);
-        if (current && current.id === tab.id) {
-          const mark = document.createElement("span");
-          mark.className = "ai-agent-tab-current";
-          mark.textContent = "Selected";
-          button.append(mark);
-        }
-        button.onclick = () => chooseAgentTab(tab);
-        agentTabList.append(button);
-      }
-    }
-    agentPicker.hidden = false;
-    agentPicker.querySelector(".ai-agent-tab")?.focus();
-  }
-  agentToggle.onclick = () => {
-    if (stateData.agentMode) {
-      stateData.agentMode = false;
-      agentToggle.setAttribute("aria-pressed", "false");
-      agentToggle.classList.remove("is-active");
-      closeAgentPicker();
-      updateComposer();
-      input.focus();
-      return;
-    }
-    if (agent && typeof agent.tabs === "function") {
-      openAgentPicker();
-      return;
-    }
-    stateData.agentMode = true;
-    agentToggle.setAttribute("aria-pressed", "true");
-    agentToggle.classList.add("is-active");
-    updateComposer();
-    input.focus();
-  };
-  agentPickerClose.onclick = closeAgentPicker;
-  agentPicker.addEventListener("click", (event) => { if (event.target === agentPicker) closeAgentPicker(); });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !agentPicker.hidden) { closeAgentPicker(); agentToggle.focus(); } });
   clearButton.onclick = clearChat;
   input.addEventListener("input", () => { resizeInput(); updateComposer(); });
   input.addEventListener("keydown", (event) => {
@@ -1555,11 +1215,17 @@ export function createAiPage({ icon, onRender, agent = null }) {
     }
   });
   // Ask a question from the prompt bar: wait for models and any active reply, then send it.
-  async function ask(text) {
+  // An image (for example a right-click screenshot) uses the Vision model.
+  async function ask(text, images = []) {
     const value = String(text || "").trim();
-    if (!value) return;
+    const shots = Array.isArray(images) ? images.filter((item) => typeof item === "string" && item) : [];
+    if (!value && !shots.length) return;
     await load();
     if (stateData.streaming) await new Promise((resolve) => { streamWaiters.push(resolve); });
+    if (shots.length) {
+      if (currentModel()) await sendMessage({ text: value || DEFAULT_VISION_PROMPT, images: shots });
+      return;
+    }
     input.value = value;
     resizeInput();
     updateComposer();

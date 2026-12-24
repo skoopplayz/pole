@@ -10,6 +10,7 @@ export function createRobloxPage({ getWisp }) {
 
   let launch = {};
   let loadedWisp = "";
+  let theme = "";
 
   const currentWisp = () => {
     try { return typeof getWisp === "function" ? String(getWisp() || "") : ""; } catch { return ""; }
@@ -53,8 +54,17 @@ export function createRobloxPage({ getWisp }) {
     open(launch);
   }
 
-  function applyTheme(theme) {
-    page.dataset.theme = theme || "";
+  function postTheme() {
+    if (!theme) return;
+    try { frame.contentWindow?.postMessage({ type: "polestar-theme", theme }, location.origin); } catch {}
+  }
+
+  frame.addEventListener("load", postTheme);
+
+  function applyTheme(next) {
+    theme = next || "";
+    page.dataset.theme = theme;
+    postTheme();
   }
 
   return {

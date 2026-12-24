@@ -411,9 +411,9 @@ async function postJson(url, payload, allowRetry = true) {
 function challengeMessage(result) {
   const type = String(headerValue(result, "rblx-challenge-type") || "").toLowerCase();
   if (!type && !headerValue(result, "rblx-challenge-id")) return null;
-  if (/two.?step|2step/.test(type)) return "Roblox asked for 2-step verification. Use Quick sign in instead.";
-  if (/captcha/.test(type)) return "Roblox asked for a CAPTCHA on this network. Use Quick sign in instead.";
-  return "Roblox asked for an extra security check. Use Quick sign in instead.";
+  if (/two.?step|2step/.test(type)) return "Roblox asked for 2-step verification. Sign in on the Roblox page to finish it.";
+  if (/captcha/.test(type)) return "Roblox asked for a security check on this network. Sign in on the Roblox page to finish it.";
+  return "Roblox asked for an extra security check. Sign in on the Roblox page to finish it.";
 }
 
 function authError(result, fallback) {
@@ -421,9 +421,10 @@ function authError(result, fallback) {
   if (challenge) return challenge;
   const data = responseJson(result);
   const detail = data?.errors?.[0]?.message || (typeof data?.message === "string" ? data.message : "");
+  if (/match your location|same network/i.test(detail)) return "Roblox could not match the login to your network. Quick sign in only works when the Polestar server and your other device are on the same network. Use Username & password, or sign in on the Roblox page.";
   if (result.status === 429) return "Roblox is limiting sign-in attempts. Wait a minute, then try again.";
-  if (/captcha/i.test(detail)) return "Roblox asked for a CAPTCHA on this network. Use Quick sign in instead.";
-  if (/two.?step|2-step|verification/i.test(detail)) return "Roblox asked for 2-step verification. Use Quick sign in instead.";
+  if (/captcha/i.test(detail)) return "Roblox asked for a security check on this network. Sign in on the Roblox page to finish it.";
+  if (/two.?step|2-step|verification/i.test(detail)) return "Roblox asked for 2-step verification. Sign in on the Roblox page to finish it.";
   if (/csrf|xsrf/i.test(detail)) return "Roblox refused the sign-in request. Try again.";
   return detail || fallback;
 }
@@ -577,6 +578,7 @@ function askForSession(expired) {
           </div>
           <p>On a device where you are already signed in, open <strong>Account Settings → Quick Login</strong> or scan the QR code with the Roblox app, then enter this code.</p>
           <p class="session-status" role="status" aria-live="polite"></p>
+          <p class="session-note">Quick sign in works only when this server and your other device are on the same network. If it fails, use Username &amp; password or Sign in on the Roblox page.</p>
           <div class="session-actions"><button type="button" class="secondary" data-action="new-code">New code</button></div>
         </section>
         <section class="session-pane" data-pane="password" role="tabpanel" hidden>
@@ -598,7 +600,10 @@ function askForSession(expired) {
         <p class="error session-error" role="alert"></p>
         <footer class="session-foot">
           <span class="session-note">Sign-in details go only to Roblox.</span>
-          <button type="button" class="secondary" data-action="back">Back</button>
+          <span class="session-foot-actions">
+            <button type="button" class="secondary" data-action="roblox-page" hidden>Sign in on the Roblox page</button>
+            <button type="button" class="secondary" data-action="back">Back</button>
+          </span>
         </footer>
       </section>`;
     const panel = shade.querySelector(".session-panel");
@@ -619,10 +624,29 @@ function askForSession(expired) {
     const cookieInput = cookieForm.querySelector("input");
     const cookieError = cookieForm.querySelector(".error");
     const cookieSubmit = cookieForm.querySelector('button[type="submit"]');
+    const robloxPageButton = shade.querySelector('[data-action="roblox-page"]');
     titleEl.textContent = expired ? "Your Roblox session expired" : "Sign in to Roblox";
     let method = "quick";
     let quick = null;
     let done = false;
+    const embedded = hostWindows().length > 0;
+    if (embedded) robloxPageButton.hidden = false;
+    robloxPageButton.addEventListener("click", () => {
+      notifyHosts({ type: "blox-open-login" });
+    });
+    // A sign-in on the proxied Roblox login page lands in the Scramjet cookie
+    // jar on this origin. Watch it so the panel closes when that sign-in works.
+    let jarTimer = null;
+    if (embedded) {
+      jarTimer = setInterval(async () => {
+        if (done) return;
+        try {
+          const proxied = await proxySession();
+          if (!proxied) return;
+          if (await trySession(proxied, false)) finish();
+        } catch {}
+      }, 2000);
+    }
 
     const stopQuick = (cancel) => {
       if (!quick) return;
@@ -636,6 +660,7 @@ function askForSession(expired) {
     const finish = () => {
       if (done) return;
       done = true;
+      if (jarTimer) { clearInterval(jarTimer); jarTimer = null; }
       stopQuick(false);
       shade.remove();
       notifyParentSignedIn();
@@ -831,6 +856,7 @@ function askForSession(expired) {
     });
 
     shade.querySelector('[data-action="back"]').addEventListener("click", () => {
+      if (jarTimer) { clearInterval(jarTimer); jarTimer = null; }
       stopQuick(true);
       if (targetPlaceId) { location.assign(ROOT.href); return; }
       shade.remove();

@@ -121,9 +121,7 @@ export function initContextPanel({ actions, onRender }) {
       const src = image.currentSrc || image.src || "";
       if (src) {
         items.push(
-          { icon: "external-link", label: "Open image in new tab", action: () => actions.openTab(src) },
           { icon: "download", label: "Save image", action: () => actions.download(src, cleanText(image.alt, 60)) },
-          { icon: "copy", label: "Copy image address", action: () => actions.copy(src, "Image address copied.") },
           "divider"
         );
       }
@@ -155,6 +153,12 @@ export function initContextPanel({ actions, onRender }) {
       items.push(
         { icon: "copy", label: "Copy page address", action: () => actions.copy(address, "Page address copied.") },
         { icon: "star", label: actions.isFavorite?.(tab) ? "Remove from favorites" : "Favorite page", action: () => actions.favorite(), disabled: page && !actions.canFavorite?.(tab) },
+        "divider"
+      );
+    }
+    if (typeof actions.screenshotAi === "function") {
+      items.push(
+        { icon: "camera", label: "Screenshot an area for AI", action: () => actions.screenshotAi() },
         "divider"
       );
     }

@@ -9,6 +9,7 @@ import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
 import { initContextPanel } from "./contextpanel.js";
+import { captureRegion } from "./screenshot.js";
 import { engineLogo, proxyEngineLogo } from "./engine-logos.js";
 import { initBootScreen, warmAssets } from "./preloader.js";
 import { createSoundKit } from "./sound.js";
@@ -68,7 +69,6 @@ let persistTabs = false;
 let lastWebTabId = null;
 function isWebTab(tab) { return Boolean(tab && !tab.internal && !tab.isNewTab && /^https?:\/\//i.test(tab.url || "")); }
 let blankCloakDone = false;
-let agentTabLock = null;
 const tabs = [];
 
 let soundEnabled = readStored("polestar-sounds", true);
@@ -113,7 +113,7 @@ function applyAppearance() { document.body.dataset.theme = settings.theme; docum
 const SEARCH_ENGINE_NAMES = { duckduckgo: "DuckDuckGo", google: "Google", brave: "Brave", bing: "Bing", startpage: "Startpage" };
 function setStartPlaceholder() { const name = SEARCH_ENGINE_NAMES[settings.searchEngine] || "DuckDuckGo"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
-const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
+const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", camera:"camera", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
 const iconCache = new Map();
 function renderIcons() {
   document.querySelectorAll("i[data-lucide]").forEach((element) => {
@@ -398,6 +398,7 @@ gamesButton.innerHTML = '<i data-lucide="cloud"></i><span>Cloud</span>';
 elements.settingsButton.before(gamesButton);
 const kyro = createKyroLauncher({
   getHost: () => cloud.page,
+  request: cloudRequest,
   createFrame: async iframe => {
     if (!engineReady) await initializeEngine();
     return controller.createFrame(iframe, { plugins: [] });
@@ -415,6 +416,12 @@ function launchCloudGame(game) {
   const tab = createTab();
   tab.gameName = game.name;
   navigateTab(tab, target.startsWith("/") ? location.origin + target : target);
+}
+function openRobloxLoginTab() {
+  const target = "https://www.roblox.com/login";
+  const existing = tabs.find(tab => /^https:\/\/(?:www\.)?roblox\.com\/login(?:[/?#]|$)/i.test(tab.url || ""));
+  if (existing) { switchTab(existing.id); return; }
+  createTab(target);
 }
 function openBloxPlayer(launch = {}) {
   const url = "polestar://roblox";
@@ -609,15 +616,16 @@ function createRobloxLaunchPlugin(utils, onLaunch) {
   }
   return new RobloxLaunchPlugin();
 }
+async function cloudRequest(url) {
+  if (!engineReady) await initializeEngine();
+  if (!proxyTransport) throw new Error("Proxy unavailable. Check the connection and retry.");
+  const signal = AbortSignal.timeout(15000);
+  const response = await proxyTransport.request(new URL(url), "GET", null, [], signal);
+  return new Response(response.body, { status: response.status, headers: response.headers });
+}
 const cloud = createCloudPage({
   onRender: renderIcons,
-  request: async url => {
-    if (!engineReady) await initializeEngine();
-    if (!proxyTransport) throw new Error("Proxy unavailable. Check the connection and retry.");
-    const signal = AbortSignal.timeout(15000);
-    const response = await proxyTransport.request(new URL(url), "GET", null, [], signal);
-    return new Response(response.body, { status: response.status, headers: response.headers });
-  },
+  request: cloudRequest,
   icon: name => {
     const element = document.createElement("i");
     element.dataset.lucide = name;
@@ -626,441 +634,13 @@ const cloud = createCloudPage({
   launch: game => { launchCloudGame(game); },
   startKyro: game => { launchCloudGame(game); }
 });
-// Agent bridge: lets the AI page read and control the last website tab.
-const AGENT_MAX_ELEMENTS = 160;
-let agentState = { tabId: null, elements: [] };
-let agentChosenTabId = null;
-function agentTargetTab() {
-  if (agentChosenTabId) {
-    const chosen = tabs.find((tab) => tab.id === agentChosenTabId);
-    if (isWebTab(chosen)) return chosen;
-    agentChosenTabId = null;
-  }
-  const active = tabs.find((tab) => tab.id === activeTabId);
-  if (isWebTab(active)) return active;
-  const last = tabs.find((tab) => tab.id === lastWebTabId);
-  if (isWebTab(last)) return last;
-  for (let i = tabs.length - 1; i >= 0; i -= 1) if (isWebTab(tabs[i])) return tabs[i];
-  return null;
-}
-function agentDocOf(tab) {
-  try {
-    const doc = tab?.frame?.element?.contentDocument;
-    if (!doc || !doc.body || !doc.location || doc.location.href === "about:blank") return null;
-    return doc;
-  } catch { return null; }
-}
-function agentSleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
-function agentLabel(el) {
-  const tag = el.tagName.toLowerCase();
-  const type = String(el.getAttribute("type") || "").toLowerCase();
-  const clean = (value) => String(value || "").replace(/\s+/g, " ").trim();
-  let labelledby = "";
-  const ids = el.getAttribute("aria-labelledby");
-  if (ids) {
-    try {
-      labelledby = ids.split(/\s+/).map((id) => el.ownerDocument.getElementById(id)?.textContent || "").join(" ");
-    } catch {}
-  }
-  let labels = "";
-  try {
-    if (el.labels && el.labels.length) labels = Array.from(el.labels).map((label) => label.innerText || label.textContent || "").join(" ");
-  } catch {}
-  const text = clean(el.getAttribute("aria-label") || labelledby || labels);
-  const visible = clean(el.innerText || el.textContent || "");
-  const placeholder = el.getAttribute("placeholder") || "";
-  const title = el.getAttribute("title") || "";
-  const value = (tag === "input" || tag === "button") && ["submit", "button", "reset"].includes(type) ? el.value : "";
-  const raw = text || visible || value || placeholder || title || el.getAttribute("name") || el.getAttribute("alt") || "";
-  return clean(raw).slice(0, 100);
-}
-function agentVisible(el) {
-  try {
-    let node = el;
-    while (node && node.nodeType === 1) {
-      if (node.hidden) return false;
-      const style = node.ownerDocument.defaultView.getComputedStyle(node);
-      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") return false;
-      const root = node.getRootNode?.();
-      node = node.parentElement || (root && root.host) || null;
-    }
-    return true;
-  } catch { return false; }
-}
-function agentRoots(doc) {
-  const roots = [];
-  const queue = [doc];
-  while (queue.length && roots.length < 40) {
-    const root = queue.shift();
-    roots.push(root);
-    let all = [];
-    try { all = Array.from(root.querySelectorAll("*")); } catch {}
-    for (const el of all) if (el.shadowRoot) queue.push(el.shadowRoot);
-  }
-  return roots;
-}
-function agentTextOf(root) {
-  let out = "";
-  const walk = (node) => {
-    if (!node) return;
-    if (node.nodeType === 3) {
-      const value = node.nodeValue || "";
-      if (value.trim()) out += value + " ";
-      return;
-    }
-    if (node.nodeType !== 11 && node.nodeType !== 1) return;
-    if (node.nodeType === 1) {
-      const tag = node.tagName.toLowerCase();
-      if (["script", "style", "noscript", "template"].includes(tag)) return;
-      if (node.shadowRoot) walk(node.shadowRoot);
-    }
-    for (const child of node.childNodes || []) walk(child);
-  };
-  walk(root);
-  return out.replace(/\s+/g, " ").trim();
-}
-function agentDeepActive(doc) {
-  let active = doc?.activeElement || null;
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-  return active;
-}
-function agentClickElement(el) {
-  const win = el.ownerDocument.defaultView;
-  try { el.scrollIntoView({ block: "center", inline: "center" }); } catch {}
-  try { if (typeof el.focus === "function") el.focus({ preventScroll: true }); } catch {}
-  let rect = { left: 0, top: 0, width: 0, height: 0 };
-  try { rect = el.getBoundingClientRect(); } catch {}
-  const clientX = Math.round(rect.left + rect.width / 2);
-  const clientY = Math.round(rect.top + rect.height / 2);
-  const base = { bubbles: true, cancelable: true, composed: true, view: win, clientX, clientY, screenX: clientX, screenY: clientY, button: 0, detail: 1 };
-  const pointer = (name, buttons) => { try { el.dispatchEvent(new win.PointerEvent(name, { ...base, buttons, pointerId: 1, pointerType: "mouse", isPrimary: true })); } catch {} };
-  const mouse = (name, buttons) => { try { el.dispatchEvent(new win.MouseEvent(name, { ...base, buttons })); } catch {} };
-  pointer("pointerover", 0); mouse("mouseover", 0); pointer("pointerenter", 0); mouse("mouseenter", 0);
-  pointer("pointerdown", 1); mouse("mousedown", 1);
-  pointer("pointerup", 0); mouse("mouseup", 0);
-  try {
-    if (typeof el.click === "function") el.click();
-    else el.dispatchEvent(new win.MouseEvent("click", { ...base, buttons: 0 }));
-  } catch {
-    el.dispatchEvent(new win.MouseEvent("click", { ...base, buttons: 0 }));
-  }
-}
-function agentSelectOption(el, wantedValue) {
-  const wanted = String(wantedValue ?? "").trim().toLowerCase();
-  if (!wanted) return null;
-  const options = Array.from(el.options || []);
-  const option = options.find((entry) => entry.value.toLowerCase() === wanted)
-    || options.find((entry) => (entry.textContent || "").trim().toLowerCase() === wanted)
-    || options.find((entry) => (entry.textContent || "").trim().toLowerCase().includes(wanted));
-  if (!option) return null;
-  const win = el.ownerDocument.defaultView;
-  try { if (typeof el.focus === "function") el.focus({ preventScroll: true }); } catch {}
-  el.value = option.value;
-  try { el.dispatchEvent(new win.Event("input", { bubbles: true, composed: true })); } catch { el.dispatchEvent(new win.Event("input", { bubbles: true })); }
-  try { el.dispatchEvent(new win.Event("change", { bubbles: true, composed: true })); } catch { el.dispatchEvent(new win.Event("change", { bubbles: true })); }
-  return option;
-}
-function agentDocs(tab) {
-  const docs = [];
-  const seen = new Set();
-  const walk = (doc, depth) => {
-    if (!doc || seen.has(doc) || depth > 2) return;
-    seen.add(doc);
-    docs.push(doc);
-    try {
-      for (const frame of doc.querySelectorAll("iframe")) {
-        let child = null;
-        try { child = frame.contentDocument; } catch {}
-        if (child) walk(child, depth + 1);
-      }
-    } catch {}
-  };
-  walk(tab.frame?.element?.contentDocument, 0);
-  return docs;
-}
-async function agentObserve() {
-  const tab = agentTargetTab();
-  if (!tab) return { ok: false, error: "No website tab is open. Open a website in another tab, then try again." };
-  if (!tab.frame?.element) return { ok: false, error: "The website tab is not ready yet. Open the page again and try." };
-  let doc = agentDocOf(tab);
-  if (!doc) { await agentSleep(800); doc = agentDocOf(tab); }
-  if (!doc) return { ok: false, error: "The website tab has no readable page yet. Wait for it to load and try again." };
-  const docs = agentDocs(tab);
-  const elements = [];
-  const selector = [
-    "a[href]", "button", "input", "textarea", "select", "summary",
-    "[role=button]", "[role=link]", "[role=textbox]", "[role=searchbox]", "[role=combobox]",
-    "[role=menuitem]", "[role=menuitemcheckbox]", "[role=menuitemradio]", "[role=option]",
-    "[role=tab]", "[role=checkbox]", "[role=radio]", "[role=switch]", "[role=slider]",
-    "[contenteditable=true]", "[contenteditable='']", "[onclick]"
-  ].join(", ");
-  for (const d of docs) {
-    for (const root of agentRoots(d)) {
-      let nodes = [];
-      try { nodes = Array.from(root.querySelectorAll(selector)); } catch {}
-      for (const el of nodes) {
-        if (elements.length >= AGENT_MAX_ELEMENTS) break;
-        if (!agentVisible(el)) continue;
-        const tag = el.tagName.toLowerCase();
-        const type = String(el.getAttribute("type") || "").toLowerCase();
-        const role = el.getAttribute("role") || "";
-        if (tag === "input" && type === "hidden") continue;
-        const label = agentLabel(el);
-        if (!label && tag !== "input" && tag !== "textarea" && tag !== "select" && !role) continue;
-        const kind = role ? `[role=${role}]` : (type ? `[type=${type}]` : "");
-        const parts = [`[${elements.length}] ${tag}${kind} "${label || role || type || tag}"`];
-        if (el.disabled || el.getAttribute("aria-disabled") === "true") parts.push("(disabled)");
-        if (el.getAttribute("aria-expanded") !== null) parts.push(`(expanded=${el.getAttribute("aria-expanded")})`);
-        if (el.getAttribute("aria-checked") !== null) parts.push(`(checked=${el.getAttribute("aria-checked")})`);
-        if (tag === "input" && (type === "checkbox" || type === "radio")) parts.push(el.checked ? "(checked)" : "(not checked)");
-        if (el.getAttribute("aria-selected") !== null) parts.push(`(selected=${el.getAttribute("aria-selected")})`);
-        if (el.required || el.getAttribute("aria-required") === "true") parts.push("(required)");
-        if (tag === "a" && el.getAttribute("href")) parts.push(`-> ${String(el.getAttribute("href")).slice(0, 100)}`);
-        if (tag === "input" || tag === "textarea") {
-          const current = String(el.value || "").slice(0, 60);
-          if (type === "password" && current) parts.push("(filled)");
-          else if (current) parts.push(`(value="${current.replace(/\s+/g, " ")}")`);
-        }
-        if (tag === "select") {
-          const chosen = el.selectedOptions && el.selectedOptions[0];
-          if (chosen) parts.push(`(selected="${String(chosen.textContent || chosen.value || "").trim().slice(0, 50)}")`);
-        }
-        elements.push({ el, desc: parts.join(" ") });
-      }
-      if (elements.length >= AGENT_MAX_ELEMENTS) break;
-    }
-    if (elements.length >= AGENT_MAX_ELEMENTS) break;
-  }
-  agentState = { tabId: tab.id, elements };
-  const text = docs.map((d) => {
-    let out = "";
-    try { out = d.body?.innerText || ""; } catch {}
-    try {
-      for (const root of agentRoots(d)) {
-        if (root === d) continue;
-        const shadowText = agentTextOf(root);
-        if (shadowText) out += `\n${shadowText}`;
-      }
-    } catch {}
-    return out;
-  }).join("\n")
-    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 7000);
-  let scroll = "";
-  try {
-    const win = doc.defaultView;
-    scroll = `scroll ${Math.round(win.scrollY)} of ${Math.round(Math.max(win.scrollY + win.innerHeight, doc.documentElement?.scrollHeight || 0))}`;
-  } catch {}
-  let url = tab.url || "";
-  try { url = url || doc.location.href; } catch {}
-  return { ok: true, tabId: tab.id, url, title: tab.title || doc.title || "", text, elements: elements.map((item) => item.desc), scroll };
-}
-async function agentSettle(tab, beforeUrl) {
-  await agentSleep(900);
-  for (let i = 0; i < 40; i += 1) {
-    const frame = tab.frame?.element;
-    const loading = frame?.classList.contains("loading");
-    let ready = "complete";
-    try { ready = frame?.contentDocument?.readyState || "complete"; } catch {}
-    if (!loading && ready !== "loading") break;
-    if (tab.url !== beforeUrl && !loading && ready === "complete" && i > 2) break;
-    await agentSleep(250);
-  }
-  await agentSleep(450);
-}
-async function agentWaitForNavigation(tab, timeout = 14000) {
-  const started = Date.now();
-  await agentSleep(300);
-  while (Date.now() - started < timeout) {
-    const frame = tab.frame?.element;
-    const loading = frame?.classList.contains("loading");
-    let ready = "complete";
-    try { ready = frame?.contentDocument?.readyState || "complete"; } catch {}
-    if (!loading && ready !== "loading") { await agentSleep(500); return; }
-    await agentSleep(250);
-  }
-}
-function agentPressKey(doc, key) {
-  const win = doc.defaultView;
-  const target = agentDeepActive(doc) || doc.body;
-  try {
-    if (key === "Tab") {
-      const focusables = [];
-      for (const root of agentRoots(doc)) {
-        let nodes = [];
-        try { nodes = Array.from(root.querySelectorAll("a[href], button, input, textarea, select, [tabindex]:not([tabindex='-1']), [contenteditable=true]")); } catch {}
-        for (const el of nodes) if (!el.disabled && agentVisible(el)) focusables.push(el);
-      }
-      const index = focusables.indexOf(target);
-      const next = focusables[(index + 1 + focusables.length) % focusables.length] || focusables[0];
-      if (next) next.focus();
-      return;
-    }
-    const down = new win.KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, composed: true });
-    const allowed = target.dispatchEvent(down);
-    if (key === "Enter" && allowed) {
-      const form = target.form || target.closest?.("form");
-      if (form && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
-        if (typeof form.requestSubmit === "function") form.requestSubmit();
-        else if (form.querySelector("button[type=submit], input[type=submit]")) form.querySelector("button[type=submit], input[type=submit]").click();
-      }
-    }
-    target.dispatchEvent(new win.KeyboardEvent("keypress", { key, code: key, bubbles: true, cancelable: true, composed: true }));
-    target.dispatchEvent(new win.KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true, composed: true }));
-  } catch {}
-}
-async function agentActRaw(rawAction) {
-  const action = rawAction && typeof rawAction === "object" ? rawAction : {};
-  const type = String(action.action || "").toLowerCase();
-  const tab = agentTargetTab();
-  if (!tab) return { ok: false, detail: "No website tab is open.", observation: null };
-  const fail = async (detail) => ({ ok: false, detail, observation: await agentObserve() });
-  const state = agentState.tabId === tab.id ? agentState : null;
-  const elementAt = (index) => {
-    const n = Number(index);
-    if (!state || !Number.isInteger(n)) return null;
-    const item = state.elements[n];
-    return item && item.el.isConnected ? item : null;
-  };
-  const before = tab.url;
-  let detail = "";
-  if (type === "navigate") {
-    let url = String(action.url || "").trim();
-    if (!url) return fail("No URL given.");
-    if (!/^https?:\/\//i.test(url)) {
-      if (/^[\w-]+(\.[\w-]+)+(?:[/:?#].*)?$/.test(url)) url = `https://${url}`;
-      else return fail("The URL must start with http:// or https://.");
-    }
-    navigateTab(tab, url);
-    detail = `Opened ${url}`;
-    await agentWaitForNavigation(tab);
-  } else if (type === "click") {
-    const item = elementAt(action.index);
-    if (!item) return fail("That element is not on the page now.");
-    if (item.el.disabled || item.el.getAttribute("aria-disabled") === "true") return fail("That element is disabled.");
-    try {
-      agentClickElement(item.el);
-    } catch (error) { return fail(`Click failed: ${error.message}`); }
-    detail = `Clicked ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
-    await agentSettle(tab, before);
-  } else if (type === "type" || type === "fill") {
-    const item = elementAt(action.index);
-    if (!item) return fail("That field is not on the page now.");
-    const text = String(action.text ?? action.value ?? "");
-    const el = item.el;
-    let selectedLabel = "";
-    try {
-      el.scrollIntoView({ block: "center", inline: "center" });
-      if (typeof el.focus === "function") el.focus({ preventScroll: true });
-      const win = el.ownerDocument.defaultView;
-      if (el.tagName === "SELECT") {
-        const option = agentSelectOption(el, text);
-        if (!option) return fail("That option is not in the dropdown.");
-        selectedLabel = String(option.textContent || option.value || "").trim();
-      } else if (el.isContentEditable) {
-        if (!text) {
-          el.textContent = "";
-        } else {
-          let inserted = false;
-          try {
-            const selection = win.getSelection();
-            const range = el.ownerDocument.createRange();
-            range.selectNodeContents(el);
-            selection.removeAllRanges();
-            selection.addRange(range);
-            inserted = el.ownerDocument.execCommand("insertText", false, text);
-          } catch {}
-          if (!inserted) el.textContent = text;
-        }
-        try { el.dispatchEvent(new win.InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text })); }
-        catch { el.dispatchEvent(new win.Event("input", { bubbles: true })); }
-      } else {
-        const proto = el.tagName === "TEXTAREA" ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-        try { el.dispatchEvent(new win.InputEvent("beforeinput", { bubbles: true, cancelable: true, composed: true, inputType: "insertText", data: text })); } catch {}
-        if (setter) setter.call(el, text); else el.value = text;
-        try { el.dispatchEvent(new win.InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text })); }
-        catch { el.dispatchEvent(new win.Event("input", { bubbles: true })); }
-        el.dispatchEvent(new win.Event("change", { bubbles: true }));
-      }
-      if (action.submit) {
-        const form = el.form || el.closest?.("form");
-        if (form && typeof form.requestSubmit === "function") form.requestSubmit();
-        else if (form && form.querySelector("button[type=submit], input[type=submit]")) form.querySelector("button[type=submit], input[type=submit]").click();
-        else agentPressKey(el.ownerDocument, "Enter");
-      }
-    } catch (error) { return fail(`Filling failed: ${error.message}`); }
-    if (el.tagName === "SELECT") detail = `Selected "${selectedLabel}" in ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
-    else detail = `${type === "fill" ? "Filled" : "Typed"} "${text.slice(0, 60)}" into ${item.desc.replace(/^\[\d+\]\s*/, "")}${action.submit ? " and submitted" : ""}`;
-    await agentSettle(tab, before);
-  } else if (type === "select") {
-    const item = elementAt(action.index);
-    if (!item || item.el.tagName !== "SELECT") return fail("That dropdown is not on the page now.");
-    const option = agentSelectOption(item.el, action.value);
-    if (!option) return fail("That option is not in the dropdown.");
-    detail = `Selected "${(option.textContent || option.value).trim()}" in ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
-    await agentSettle(tab, before);
-  } else if (type === "press") {
-    const doc = agentDocOf(tab);
-    if (!doc) return fail("The page is not ready.");
-    const key = String(action.key || "Enter");
-    agentPressKey(doc, key);
-    detail = `Pressed ${key}`;
-    await agentSettle(tab, before);
-  } else if (type === "scroll") {
-    const doc = agentDocOf(tab);
-    if (!doc) return fail("The page is not ready.");
-    const direction = String(action.direction || "down").toLowerCase() === "up" ? -1 : 1;
-    const amount = Math.min(2500, Math.max(150, Number(action.amount) || 700));
-    try { doc.defaultView.scrollBy(0, direction * amount); } catch {}
-    detail = `Scrolled ${direction > 0 ? "down" : "up"}`;
-    await agentSleep(700);
-  } else if (type === "back" || type === "forward") {
-    try { tab.frame?.[type]?.(); } catch {}
-    detail = type === "back" ? "Went back" : "Went forward";
-    await agentSettle(tab, before);
-  } else if (type === "reload") {
-    try { tab.frame?.reload?.(); } catch {}
-    detail = "Reloaded the page";
-    await agentSettle(tab, before);
-  } else {
-    return fail(`Unknown action: ${type || "(none)"}`);
-  }
-  return { ok: true, detail, observation: await agentObserve() };
-}
-async function agentAct(rawAction) {
-  const returnTab = activeTabId;
-  agentTabLock = returnTab;
-  try { return await agentActRaw(rawAction); }
-  finally {
-    agentTabLock = null;
-    if (returnTab && activeTabId !== returnTab && tabs.some((tab) => tab.id === returnTab)) switchTab(returnTab);
-  }
-}
-const agentBridge = {
-  target() {
-    const tab = agentTargetTab();
-    return tab ? { id: tab.id, url: tab.url || "", title: tab.title || "" } : null;
-  },
-  tabs() {
-    return tabs.filter(isWebTab).map((tab) => ({ id: tab.id, title: tab.title || labelForUrl(tab.url || ""), url: tab.url || "" }));
-  },
-  selectTab(id) {
-    const tab = tabs.find((item) => item.id === id && isWebTab(item));
-    if (!tab) return false;
-    agentChosenTabId = tab.id;
-    return true;
-  },
-  observe: agentObserve,
-  act: agentAct
-};
 const ai = createAiPage({
   icon: name => {
     const element = document.createElement("i");
     element.dataset.lucide = name;
     return element;
   },
-  onRender: renderIcons,
-  agent: agentBridge
+  onRender: renderIcons
 });
 const roblox = createRobloxPage({
   getWisp: () => { try { return normalizeWispUrl(settings.wispUrl || ""); } catch { return ""; } }
@@ -1639,6 +1219,10 @@ window.addEventListener("message", (event) => {
   const tab = tabs.find((item) => item.frame?.element?.contentWindow === event.source);
   if (tab) useFallback(tab);
 });
+window.addEventListener("message", (event) => {
+  if (event.origin !== location.origin || event.data?.type !== "blox-open-login") return;
+  openRobloxLoginTab();
+});
 function navigateActive(value) {
   const url = resolveInput(value);
   const tab = tabs.find((item) => item.id === activeTabId);
@@ -2149,7 +1733,7 @@ async function initializeSapphire() {
       return info(tab).id;
     },
     closeTab: (id) => { const tab = findTab(id); if (tab) closeTab(tab.id); },
-    activateTab: (id) => { if (agentTabLock) return; const tab = findTab(id); if (tab) switchTab(tab.id); },
+    activateTab: (id) => { const tab = findTab(id); if (tab) switchTab(tab.id); },
     reloadTab: (id) => findTab(id)?.frame?.reload(),
     goBack: (id) => findTab(id)?.frame?.back(),
     goForward: (id) => findTab(id)?.frame?.forward(),
@@ -3104,6 +2688,19 @@ function contextDownload(url, name) {
   link.click();
   link.remove();
 }
+async function contextScreenshotAi() {
+  let image = "";
+  try {
+    image = await captureRegion();
+  } catch (error) {
+    if (error && ["AbortError", "NotAllowedError"].includes(error.name)) return;
+    toast(error?.message || "Could not take a screenshot.");
+    return;
+  }
+  if (!image) return;
+  openInternal("ai");
+  void ai.ask("Look at this screenshot. Describe what it shows, read any text in it, and answer any question you can see.", [image]);
+}
 function contextSearchWeb() {
   const tab = activeTab();
   if (tab?.isNewTab && !tab.blank) {
@@ -3127,6 +2724,7 @@ initContextPanel({
     openTab: (url) => { createTab(url); },
     copy: contextCopy,
     download: contextDownload,
+    screenshotAi: () => { void contextScreenshotAi(); },
     openExtensions: () => openInternal("extensions"),
     openSearch: contextSearchWeb,
     searchUrl: (query) => `${SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.duckduckgo}${encodeURIComponent(query)}`,

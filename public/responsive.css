@@ -151,7 +151,7 @@ body { min-width:0; }
   .ai-preview-head { height:44px; padding:0 8px 0 12px; }
   .ai-toolbar { flex-wrap:wrap; gap:6px; padding:6px 0 10px; }
   .ai-toolbar-left { flex-wrap:wrap; gap:6px; }
-  .ai-agent-toggle, .ai-model-trigger, .ai-clear { height:36px; padding:0 10px; font-size:12px; }
+  .ai-model-trigger, .ai-clear { height:36px; padding:0 10px; font-size:12px; }
   .ai-model-menu { width:min(320px, calc(100vw - 20px)); max-height:min(60dvh, 420px); }
   .ai-thread { gap:16px; padding:16px 2px; }
   .ai-empty { padding:20px 8px; }
@@ -281,7 +281,7 @@ body { min-width:0; }
   .quick-access button, .quick-access .quick-add { width:54px; padding:7px 2px; font-size:9px; }
   .quick-icon { width:24px; height:24px; font-size:13px; }
   #start-search-form { padding:0 6px 0 12px; gap:6px; }
-  .ai-model-trigger, .ai-agent-toggle, .ai-clear { padding:0 8px; }
+  .ai-model-trigger, .ai-clear { padding:0 8px; }
   .cloud-page { padding:8px 8px 20px; }
   .games-page { padding:8px; }
   .games-page .games-grid { grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); }

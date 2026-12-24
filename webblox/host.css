@@ -222,7 +222,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .session .error { min-height: 1.2em; margin: 0; color: #ff8a8a; font-size: 12px; }
 :root[data-theme=light] .session .error { color: #c0392b; }
 .session-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.session-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.session-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.session-foot-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .session-note { color: var(--muted); font-size: 11.5px; }
 .session button.secondary { background: var(--tile); color: var(--ink); border: 1px solid var(--edge); }
 .session button.secondary:hover { background: var(--raised); }
