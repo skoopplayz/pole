@@ -1,4 +1,4 @@
-export function createRobloxPage({ openProxyLogin, getWisp }) {
+export function createRobloxPage({ getWisp }) {
   const page = document.createElement("section");
   page.className = "roblox-page";
   const frame = document.createElement("iframe");
@@ -63,8 +63,6 @@ export function createRobloxPage({ openProxyLogin, getWisp }) {
     open,
     ensureOpen,
     syncWisp,
-    applyTheme,
-    openLogin() { if (typeof openProxyLogin === "function") openProxyLogin(); },
-    closeLogin() {}
+    applyTheme
   };
 }

@@ -4,8 +4,9 @@
 // 1. Answers sw.js: every cross-origin request the engine makes arrives here
 //    and goes out over Wisp through epoxy, which runs TLS in this page, so the
 //    Wisp server never sees the session. Cookies live in a jar in localStorage.
-// 2. Takes the Roblox session (.ROBLOSECURITY) from a Scramjet 2 browser on
-//    this origin, if you signed in to roblox.com there, or asks for it.
+// 2. Signs in through Roblox's sign-in APIs with Quick sign in (a code
+//    approved on a device that is already signed in) or a username and
+//    password. A session from a Scramjet 2 browser on this origin works too.
 // 3. Boots WasmPlayer.js the way Roblox's WasmLoader.js does, pointed at the
 //    engine on this server.
 //
@@ -32,6 +33,12 @@ const followUserId = /^[1-9]\d{0,18}$/.test(String(launchParams.get("userId") ||
 const SESSION = ".ROBLOSECURITY";
 const SESSION_PREFIX = "_|WARNING:-DO-NOT-SHARE-THIS.";
 const SESSION_CHECK = "https://users.roblox.com/v1/users/authenticated";
+const LOGIN_URL = "https://auth.roblox.com/v2/login";
+const QUICK_LOGIN_CREATE = "https://apis.roblox.com/auth-token-service/v1/login/create";
+const QUICK_LOGIN_STATUS = "https://apis.roblox.com/auth-token-service/v1/login/status";
+const QUICK_LOGIN_CANCEL = "https://apis.roblox.com/auth-token-service/v1/login/cancel";
+const QUICK_LOGIN_QR = "https://apis.roblox.com/auth-token-service/v1/login/qr-code-image";
+const csrfTokens = new Map();
 const ROBLOX_HOST = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com)$/i;
 // Dropped from what the engine sent: the browser's own values describe this
 // page, not www.roblox.com, and epoxy sets length and host itself.
@@ -201,6 +208,7 @@ function storeSession(value, manual) {
 
 function forgetSession() {
   writeJar(readJar().filter((c) => c.name !== SESSION));
+  csrfTokens.clear();
 }
 
 const savedSession = () => readJar().find((c) => c.name === SESSION)?.value ?? null;
@@ -367,8 +375,69 @@ navigator.serviceWorker.startMessages();
 // ---- Session ------------------------------------------------------------------
 
 async function sessionAccepted() {
-  const result = await upstream({ url: SESSION_CHECK, method: "GET", headers: [], body: null });
+  const result = await upstream({ url: SESSION_CHECK, method: "GET", headers: [["accept", "application/json"]], body: null });
   return result.status === 200;
+}
+
+function headerValue(result, name) {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of result.headers || []) if (String(key).toLowerCase() === wanted) return value;
+  return null;
+}
+
+function responseJson(result) {
+  try { return JSON.parse(new TextDecoder().decode(result.body)); } catch { return null; }
+}
+
+// Roblox answers a state-changing POST without its XSRF token with 403 and a
+// fresh x-csrf-token header. Remember the token for that host and retry once.
+async function postJson(url, payload, allowRetry = true) {
+  const host = new URL(url).hostname;
+  const headers = [["accept", "application/json"], ["content-type", "application/json"], ["user-agent", navigator.userAgent]];
+  const previous = csrfTokens.get(host) || null;
+  if (previous) headers.push(["x-csrf-token", previous]);
+  const result = await upstream({
+    url,
+    method: "POST",
+    headers,
+    body: new TextEncoder().encode(JSON.stringify(payload ?? {})).buffer,
+  });
+  const token = headerValue(result, "x-csrf-token");
+  if (token) csrfTokens.set(host, token);
+  if (result.status === 403 && token && token !== previous && allowRetry) return postJson(url, payload, false);
+  return result;
+}
+
+function challengeMessage(result) {
+  const type = String(headerValue(result, "rblx-challenge-type") || "").toLowerCase();
+  if (!type && !headerValue(result, "rblx-challenge-id")) return null;
+  if (/two.?step|2step/.test(type)) return "Roblox asked for 2-step verification. Use Quick sign in instead.";
+  if (/captcha/.test(type)) return "Roblox asked for a CAPTCHA on this network. Use Quick sign in instead.";
+  return "Roblox asked for an extra security check. Use Quick sign in instead.";
+}
+
+function authError(result, fallback) {
+  const challenge = challengeMessage(result);
+  if (challenge) return challenge;
+  const data = responseJson(result);
+  const detail = data?.errors?.[0]?.message || (typeof data?.message === "string" ? data.message : "");
+  if (result.status === 429) return "Roblox is limiting sign-in attempts. Wait a minute, then try again.";
+  if (/captcha/i.test(detail)) return "Roblox asked for a CAPTCHA on this network. Use Quick sign in instead.";
+  if (/two.?step|2-step|verification/i.test(detail)) return "Roblox asked for 2-step verification. Use Quick sign in instead.";
+  if (/csrf|xsrf/i.test(detail)) return "Roblox refused the sign-in request. Try again.";
+  return detail || fallback;
+}
+
+function formatQuickCode(code) {
+  const text = String(code || "");
+  return /^[A-Za-z0-9]{6}$/.test(text) ? `${text.slice(0, 3)} ${text.slice(3)}` : text;
+}
+
+function quickQrUrl(data) {
+  const path = typeof data?.imagePath === "string" ? data.imagePath.trim() : "";
+  if (/^https:\/\/apis\.roblox\.com\//i.test(path)) return path;
+  if (path) return `https://apis.roblox.com/auth-token-service${path.startsWith("/") ? "" : "/"}${path}`;
+  return `${QUICK_LOGIN_QR}?key=${encodeURIComponent(data.privateKey)}&code=${encodeURIComponent(data.code)}`;
 }
 
 // A Scramjet 2 browser on this origin (its controller) keeps its cookie jar in
@@ -447,17 +516,11 @@ function notifyParentSignedIn() {
   notifyHosts({ type: "blox-session", signedIn: true });
 }
 
-// On the launcher, watch the proxy browser cookie jar. When the user finishes
-// signing in there, tell the parent so the sign-in banner closes.
+// On the launcher, watch the saved session and the proxy browser cookie jar.
+// When a sign-in is found, tell the parent so the sign-in banner closes.
 async function watchSignedIn() {
   if (signedInNotified) return;
   let last = null;
-  let askedLogin = false;
-  const requestLogin = () => {
-    if (askedLogin) return;
-    askedLogin = true;
-    if (hostWindows().length) notifyHosts({ type: "blox-open-login" });
-  };
   const check = async () => {
     if (signedInNotified) return true;
     try {
@@ -477,10 +540,7 @@ async function watchSignedIn() {
     } catch {}
     return false;
   };
-  void (async () => {
-    const accepted = await check();
-    if (!accepted && !signedInNotified) requestLogin();
-  })();
+  void check();
   const timer = setInterval(() => {
     if (signedInNotified) { clearInterval(timer); return; }
     void check();
@@ -494,86 +554,297 @@ function askForSession(expired) {
     const shade = document.createElement("div");
     shade.className = "session";
     shade.innerHTML = `
-      <form novalidate aria-labelledby="session-title">
-        <h1 id="session-title"></h1>
-        <p>Sign in on the roblox.com login page in this browser (choose the email one-time code), then press Sign in here.</p>
-        <p>Or paste the value of your <code>.ROBLOSECURITY</code> cookie. It stays in this browser and is sent only to Roblox, encrypted end to end.</p>
-        <input name="cookie" type="password" autocomplete="off" spellcheck="false" aria-label=".ROBLOSECURITY (optional)" aria-describedby="session-error">
-        <p class="error" id="session-error" role="alert"></p>
-        <div class="actions">
-          <button type="button" class="secondary">Back</button>
-          <button type="submit">Sign in</button>
+      <section class="session-panel" role="dialog" aria-modal="true" aria-labelledby="session-title">
+        <header class="session-head">
+          <img src="/roblox-logo.png" alt="">
+          <div>
+            <h1 id="session-title"></h1>
+            <p class="session-sub">Sign in inside Polestar. Use Quick sign in with a device you are already signed in on, or type your username and password.</p>
+          </div>
+        </header>
+        <div class="session-tabs" role="tablist" aria-label="Sign-in method">
+          <button type="button" role="tab" data-method="quick" aria-selected="true">Quick sign in</button>
+          <button type="button" role="tab" data-method="password" aria-selected="false">Username &amp; password</button>
+          <button type="button" role="tab" data-method="cookie" aria-selected="false">Cookie</button>
         </div>
-      </form>`;
-    const form = shade.querySelector("form");
-    const input = form.querySelector("input");
-    const error = form.querySelector(".error");
-    const [back, submit] = form.querySelectorAll("button");
-    form.querySelector("h1").textContent = expired ? "Your Roblox session expired" : "Sign in to Roblox";
-    const fail = (text) => {
-      error.textContent = text;
-      input.setAttribute("aria-invalid", "true");
-      input.focus();
+        <section class="session-pane" data-pane="quick" role="tabpanel">
+          <div class="quick-login">
+            <img class="quick-login-qr" alt="Quick sign in QR code" hidden>
+            <div class="quick-login-info">
+              <span class="quick-login-label">Code</span>
+              <output class="quick-login-code" aria-live="polite">…</output>
+            </div>
+          </div>
+          <p>On a device where you are already signed in, open <strong>Account Settings → Quick Login</strong> or scan the QR code with the Roblox app, then enter this code.</p>
+          <p class="session-status" role="status" aria-live="polite"></p>
+          <div class="session-actions"><button type="button" class="secondary" data-action="new-code">New code</button></div>
+        </section>
+        <section class="session-pane" data-pane="password" role="tabpanel" hidden>
+          <form class="password-form" novalidate>
+            <label>Username<input name="username" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password"></label>
+            <p class="error" role="alert"></p>
+            <div class="session-actions"><button type="submit">Sign in</button></div>
+          </form>
+        </section>
+        <section class="session-pane" data-pane="cookie" role="tabpanel" hidden>
+          <form class="cookie-form" novalidate>
+            <p>Paste your <code>.ROBLOSECURITY</code> cookie value. It stays in this browser and is sent only to Roblox.</p>
+            <input name="cookie" type="password" autocomplete="off" spellcheck="false" aria-label=".ROBLOSECURITY cookie">
+            <p class="error" role="alert"></p>
+            <div class="session-actions"><button type="submit">Sign in</button></div>
+          </form>
+        </section>
+        <p class="error session-error" role="alert"></p>
+        <footer class="session-foot">
+          <span class="session-note">Sign-in details go only to Roblox.</span>
+          <button type="button" class="secondary" data-action="back">Back</button>
+        </footer>
+      </section>`;
+    const panel = shade.querySelector(".session-panel");
+    const titleEl = shade.querySelector("#session-title");
+    const errorEl = shade.querySelector(".session-error");
+    const tabs = [...shade.querySelectorAll(".session-tabs [data-method]")];
+    const panes = [...shade.querySelectorAll("[data-pane]")];
+    const quickPane = shade.querySelector('[data-pane="quick"]');
+    const codeEl = quickPane.querySelector(".quick-login-code");
+    const qrEl = quickPane.querySelector(".quick-login-qr");
+    const statusEl = quickPane.querySelector(".session-status");
+    const newCodeBtn = quickPane.querySelector('[data-action="new-code"]');
+    const passwordForm = shade.querySelector(".password-form");
+    const [userInput, passInput] = passwordForm.querySelectorAll("input");
+    const passError = passwordForm.querySelector(".error");
+    const passSubmit = passwordForm.querySelector('button[type="submit"]');
+    const cookieForm = shade.querySelector(".cookie-form");
+    const cookieInput = cookieForm.querySelector("input");
+    const cookieError = cookieForm.querySelector(".error");
+    const cookieSubmit = cookieForm.querySelector('button[type="submit"]');
+    titleEl.textContent = expired ? "Your Roblox session expired" : "Sign in to Roblox";
+    let method = "quick";
+    let quick = null;
+    let done = false;
+
+    const stopQuick = (cancel) => {
+      if (!quick) return;
+      const current = quick;
+      quick = null;
+      if (current.timer) clearInterval(current.timer);
+      if (current.blobUrl) URL.revokeObjectURL(current.blobUrl);
+      if (cancel && current.code) void postJson(QUICK_LOGIN_CANCEL, { code: current.code }, false).catch(() => {});
     };
-    input.addEventListener("input", () => {
-      error.textContent = "";
-      input.removeAttribute("aria-invalid");
-    });
-    back.addEventListener("click", () => location.assign(ROOT.href));
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const pasted = input.value.trim().replace(/^\.ROBLOSECURITY=/, "");
-      if (pasted && !pasted.startsWith(SESSION_PREFIX)) return fail("That isn't a .ROBLOSECURITY value.");
-      const value = pasted || (await proxySession());
-      if (!value) return fail("No Roblox sign-in found in this site's proxy browser. Paste your .ROBLOSECURITY instead.");
-      submit.disabled = true;
-      let accepted = false;
-      try {
-        accepted = await trySession(value, Boolean(pasted));
-      } catch (err) {
-        forgetSession();
-        submit.disabled = false;
-        return fail(`Couldn't reach Roblox: ${err.message || err}`);
-      }
-      submit.disabled = false;
-      if (!accepted) return fail(pasted ? "Roblox rejected that session." : "The sign-in in this site's proxy browser has expired. Sign in there again.");
-      finish();
-    });
-    let poll = null;
-    const cleanup = () => { if (poll) { clearInterval(poll); poll = null; } };
+
     const finish = () => {
-      cleanup();
+      if (done) return;
+      done = true;
+      stopQuick(false);
       shade.remove();
       notifyParentSignedIn();
       resolve();
     };
-    if (hostWindows().length) {
-      const requestLogin = () => notifyHosts({ type: "blox-open-login" });
-      const loginButton = document.createElement("button");
-      loginButton.type = "button";
-      loginButton.className = "secondary blox-open-login";
-      loginButton.textContent = "Open sign-in page";
-      loginButton.addEventListener("click", requestLogin);
-      form.querySelector(".actions").prepend(loginButton);
-      requestLogin();
-      let lastProxy = null;
-      poll = setInterval(async () => {
-        const value = await proxySession().catch(() => null);
-        if (!value || value === lastProxy) return;
-        lastProxy = value;
-        const accepted = await trySession(value, false).catch(() => false);
-        if (accepted) finish();
-      }, 2500);
+
+    async function loadQuickQr(run) {
+      try {
+        const result = await upstream({ url: run.qrUrl, method: "GET", headers: [["accept", "image/*"]], body: null });
+        if (quick !== run || result.status !== 200 || !result.body?.byteLength) return;
+        const type = headerValue(result, "content-type") || "image/png";
+        run.blobUrl = URL.createObjectURL(new Blob([result.body], { type }));
+        qrEl.src = run.blobUrl;
+        qrEl.hidden = false;
+      } catch {}
     }
-    back.addEventListener("click", cleanup, { once: true });
+
+    async function redeemQuick(run) {
+      try {
+        const result = await postJson(LOGIN_URL, { ctype: "AuthToken", cvalue: run.code, password: run.privateKey });
+        if (quick !== run) return;
+        if (result.status === 200) {
+          const saved = savedSession();
+          if (saved && await trySession(saved, true)) { finish(); return; }
+        }
+        const data = responseJson(result);
+        if (result.status === 200 && data?.twoStepVerificationData) {
+          errorEl.textContent = "Roblox asked for 2-step verification. Press New code and try again.";
+        } else {
+          errorEl.textContent = authError(result, "Roblox did not finish the sign in. Press New code and try again.");
+        }
+        statusEl.textContent = "";
+        newCodeBtn.disabled = false;
+      } catch (error) {
+        if (quick === run) errorEl.textContent = `Could not reach Roblox: ${error?.message || error}`;
+      }
+    }
+
+    async function pollQuick(run) {
+      if (quick !== run || run.busy || !run.code) return;
+      run.busy = true;
+      try {
+        const result = await postJson(QUICK_LOGIN_STATUS, { code: run.code, privateKey: run.privateKey });
+        if (quick !== run) return;
+        if (result.status === 400) {
+          stopQuick(false);
+          statusEl.textContent = "This code expired. Press New code.";
+          newCodeBtn.disabled = false;
+          return;
+        }
+        if (result.status !== 200) {
+          errorEl.textContent = authError(result, "Roblox could not check the code. Try again.");
+          return;
+        }
+        const data = responseJson(result) || {};
+        const state = String(data.status || "");
+        if (state === "Validated") {
+          if (run.timer) { clearInterval(run.timer); run.timer = null; }
+          statusEl.textContent = "Approved. Signing you in…";
+          errorEl.textContent = "";
+          await redeemQuick(run);
+        } else if (state === "UserLinked") {
+          statusEl.textContent = `Code entered${data.accountName ? ` for ${data.accountName}` : ""}. Approve the sign in on your device.`;
+        } else if (state === "Cancelled" || state === "CodeInvalid" || state === "Expired") {
+          stopQuick(false);
+          statusEl.textContent = "The Quick sign in was cancelled. Press New code.";
+          newCodeBtn.disabled = false;
+        }
+      } catch (error) {
+        if (quick === run) errorEl.textContent = `Could not reach Roblox: ${error?.message || error}`;
+      } finally {
+        run.busy = false;
+      }
+    }
+
+    async function startQuickLogin() {
+      stopQuick(true);
+      const run = { code: "", privateKey: "", timer: null, blobUrl: "", qrUrl: "", busy: false };
+      quick = run;
+      codeEl.textContent = "…";
+      qrEl.hidden = true;
+      qrEl.removeAttribute("src");
+      statusEl.textContent = "Creating a sign-in code…";
+      errorEl.textContent = "";
+      newCodeBtn.disabled = true;
+      try {
+        forgetSession();
+        const created = await postJson(QUICK_LOGIN_CREATE, {});
+        const data = responseJson(created);
+        if (quick !== run) {
+          if (created.status === 200 && data?.code) void postJson(QUICK_LOGIN_CANCEL, { code: String(data.code) }, false).catch(() => {});
+          return;
+        }
+        if (created.status !== 200 || !data?.code || !data?.privateKey) {
+          throw new Error(authError(created, "Roblox could not start Quick sign in."));
+        }
+        run.code = String(data.code);
+        run.privateKey = String(data.privateKey);
+        run.qrUrl = quickQrUrl(data);
+        codeEl.textContent = formatQuickCode(run.code);
+        statusEl.textContent = "Waiting for you to enter the code on your other device…";
+        newCodeBtn.disabled = false;
+        void loadQuickQr(run);
+        run.timer = setInterval(() => { void pollQuick(run); }, 3000);
+      } catch (error) {
+        if (quick !== run) return;
+        quick = null;
+        codeEl.textContent = "—";
+        statusEl.textContent = "";
+        errorEl.textContent = error?.message || String(error);
+        newCodeBtn.disabled = false;
+      }
+    }
+
+    const showMethod = (next) => {
+      if (next === method) return;
+      method = next;
+      for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.method === next));
+      for (const pane of panes) pane.hidden = pane.dataset.pane !== next;
+      errorEl.textContent = "";
+      if (next === "quick") void startQuickLogin();
+      else stopQuick(true);
+      if (next === "password") userInput.focus();
+      if (next === "cookie") cookieInput.focus();
+    };
+    for (const tab of tabs) tab.addEventListener("click", () => showMethod(tab.dataset.method));
+    newCodeBtn.addEventListener("click", () => { void startQuickLogin(); });
+
+    passwordForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const username = userInput.value.trim();
+      const password = passInput.value;
+      passError.textContent = "";
+      if (!username || !password) {
+        passError.textContent = "Type your username and password.";
+        (username ? passInput : userInput).focus();
+        return;
+      }
+      passSubmit.disabled = true;
+      try {
+        forgetSession();
+        const result = await postJson(LOGIN_URL, { ctype: "Username", cvalue: username, password });
+        const data = responseJson(result);
+        if (result.status === 200) {
+          const saved = savedSession();
+          if (saved && await trySession(saved, true)) { finish(); return; }
+          if (data?.twoStepVerificationData) {
+            passError.textContent = "Roblox asked for 2-step verification. Use Quick sign in instead.";
+            passInput.value = "";
+            passInput.focus();
+            return;
+          }
+        }
+        passError.textContent = authError(result, "Roblox did not sign you in.");
+        passInput.value = "";
+        passInput.focus();
+      } catch (error) {
+        passError.textContent = `Could not reach Roblox: ${error?.message || error}`;
+      } finally {
+        passSubmit.disabled = false;
+      }
+    });
+
+    cookieInput.addEventListener("input", () => {
+      cookieError.textContent = "";
+      cookieInput.removeAttribute("aria-invalid");
+    });
+    cookieForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      cookieError.textContent = "";
+      const pasted = cookieInput.value.trim().replace(/^\.ROBLOSECURITY=/, "");
+      if (!pasted) {
+        cookieError.textContent = "Paste your .ROBLOSECURITY cookie value.";
+        cookieInput.focus();
+        return;
+      }
+      if (!pasted.startsWith(SESSION_PREFIX)) {
+        cookieError.textContent = "That isn't a .ROBLOSECURITY value.";
+        cookieInput.setAttribute("aria-invalid", "true");
+        cookieInput.focus();
+        return;
+      }
+      cookieSubmit.disabled = true;
+      try {
+        if (await trySession(pasted, true)) { finish(); return; }
+        cookieError.textContent = "Roblox rejected that session.";
+      } catch (error) {
+        forgetSession();
+        cookieError.textContent = `Could not reach Roblox: ${error?.message || error}`;
+      } finally {
+        cookieSubmit.disabled = false;
+      }
+    });
+
+    shade.querySelector('[data-action="back"]').addEventListener("click", () => {
+      stopQuick(true);
+      if (targetPlaceId) { location.assign(ROOT.href); return; }
+      shade.remove();
+      resolve();
+    });
+
     document.body.append(shade);
-    input.focus();
+    panel.scrollTop = 0;
+    void startQuickLogin();
   });
 }
 
-// Signing in on roblox.com in the Scramjet browser is the usual way in, so that
-// session wins (an account switched there follows here), unless one was
-// pasted here on purpose. The other is the fallback.
+// Use the session from the last sign in here first, then one left in the
+// Scramjet browser. Asking for a session is the fallback.
 async function ensureSession() {
   const saved = savedSession();
   const manual = localStorage.getItem(MANUAL_KEY) === "1";
@@ -708,13 +979,7 @@ function showLauncher() {
   const form = launcher.querySelector("form");
   const input = launcher.querySelector("input");
   signInButton = launcher.querySelector(".launcher-signin");
-  signInButton.addEventListener("click", () => {
-    if (hostWindows().length) {
-      notifyHosts({ type: "blox-open-login" });
-      return;
-    }
-    void askForSession(false);
-  });
+  signInButton.addEventListener("click", () => { void askForSession(false); });
   refreshSignInButton();
   const status = launcher.querySelector(".launcher-status");
   const title = launcher.querySelector(".launcher-section-title");
