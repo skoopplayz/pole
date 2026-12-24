@@ -18,9 +18,15 @@ const RELAY_TIMEOUT_MS = 120_000;
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// Only Roblox's own hosts go through the relay. Other hosts (fonts, third-party
+// scripts) are handled by the browser and service worker normally.
+const ROBLOX_HOST = /(^|\.)(roblox\.com|rbxcdn\.com)$/i;
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (!/^https?:/.test(request.url) || new URL(request.url).origin === self.location.origin) return;
+  if (!/^https?:/.test(request.url)) return;
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin || !ROBLOX_HOST.test(url.hostname)) return;
   event.respondWith(crossOrigin(request, event.clientId));
 });
 

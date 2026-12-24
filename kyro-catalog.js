@@ -24,6 +24,7 @@ export function createOttaplayCatalog() {
       for (const row of rows) {
         const id = String(row.id ?? "");
         if (!validId(id) || seen.has(id) || typeof row.game_name !== "string") continue;
+        if (Number(row.is_vip) === 1) continue;
         seen.add(id);
         let cover = null;
         try {

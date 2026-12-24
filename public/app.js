@@ -397,6 +397,7 @@ gamesButton.className = "ai-trigger";
 gamesButton.innerHTML = '<i data-lucide="cloud"></i><span>Cloud</span>';
 elements.settingsButton.before(gamesButton);
 const kyro = createKyroLauncher({
+  getHost: () => cloud.page,
   createFrame: async iframe => {
     if (!engineReady) await initializeEngine();
     return controller.createFrame(iframe, { plugins: [] });
@@ -406,39 +407,8 @@ const kyro = createKyroLauncher({
     if (position >= 0) controller.frames.splice(position, 1);
   }
 });
-const searchGameCache = [];
-let searchGamesLoading = null;
-function loadSearchGames() {
-  if (searchGamesLoading) return searchGamesLoading;
-  searchGamesLoading = Promise.allSettled([
-    fetch("/api/ottaplay/games").then(response => response.ok ? response.json() : null),
-    fetch("/api/catalogs/wasmrip").then(response => response.ok ? response.json() : null),
-    fetch("/api/catalogs/gmshelf").then(response => response.ok ? response.json() : null)
-  ]).then(results => {
-    const seen = new Set();
-    for (const [provider, result] of [["ottaplay", results[0]], ["wasmrip", results[1]], ["gmshelf", results[2]]]) {
-      if (result.status !== "fulfilled" || !result.value) continue;
-      const list = Array.isArray(result.value.games) ? result.value.games : [];
-      for (const game of list) {
-        if (!game || typeof game.name !== "string" || !game.name.trim()) continue;
-        const key = provider + ":" + (game.id || game.name);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        searchGameCache.push({ ...game, provider });
-      }
-    }
-  }).catch(() => {});
-  return searchGamesLoading;
-}
-void loadSearchGames();
-function lastGameRecord() {
-  try { const game = JSON.parse(localStorage.getItem("polestar-last-game") || "null"); return game && typeof game.name === "string" && game.name ? game : null; } catch { return null; }
-}
 function launchCloudGame(game) {
   if (!game) return;
-  const record = { id: game.id, name: game.name, provider: game.provider || "ottaplay", url: game.url || "", cover: game.cover || "", at: Date.now() };
-  try { localStorage.setItem("polestar-last-game", JSON.stringify(record)); } catch {}
-  renderLastGame();
   if ((game.provider || "ottaplay") === "ottaplay") { void kyro.start(game); return; }
   const target = String(game.url || "");
   if (!target) return;
@@ -446,34 +416,223 @@ function launchCloudGame(game) {
   tab.gameName = game.name;
   navigateTab(tab, target.startsWith("/") ? location.origin + target : target);
 }
-function renderLastGame() {
-  const widget = document.querySelector("#last-game-widget");
-  if (!widget) return;
-  const game = lastGameRecord();
-  widget.hidden = !game;
-  if (!game) return;
-  widget.replaceChildren();
-  const cover = document.createElement("span");
-  cover.className = "last-game-cover";
-  if (game.cover) {
-    const image = document.createElement("img");
-    image.alt = "";
-    image.src = game.cover;
-    image.onerror = () => image.remove();
-    cover.append(image);
+function openRobloxLoginTab() {
+  const target = "https://www.roblox.com/login";
+  const existing = tabs.find(tab => tab.url === target);
+  if (existing) { switchTab(existing.id); return; }
+  createTab(target);
+}
+function bloxPlayerUrl(launch = {}) {
+  const url = new URL("/blox/", location.origin);
+  for (const key of ["placeId", "gameInstanceId", "userId"]) {
+    const value = launch[key];
+    if (value) url.searchParams.set(key, String(value));
   }
-  const copy = document.createElement("span");
-  copy.className = "last-game-copy";
-  const label = document.createElement("small");
-  label.textContent = "Last played";
-  const name = document.createElement("strong");
-  name.textContent = game.name;
-  copy.append(label, name);
-  const play = document.createElement("span");
-  play.className = "last-game-play";
-  play.textContent = "Play again";
-  widget.append(cover, copy, play);
-  widget.onclick = () => launchCloudGame(game);
+  let wisp = "";
+  try { wisp = normalizeWispUrl(settings.wispUrl || ""); } catch {}
+  if (/^wss?:\/\//i.test(wisp)) url.searchParams.set("wisp", wisp);
+  return url.href;
+}
+function openBloxPlayer(launch = {}) {
+  const url = bloxPlayerUrl(launch);
+  let popup = null;
+  try { popup = window.open(url, "_blank"); } catch (error) { console.error("Roblox tab failed", error); }
+  if (!popup) { toast("Allow pop-ups for this site to open Roblox."); return null; }
+  try { popup.focus(); } catch {}
+  return popup;
+}
+function bloxId(value) {
+  const text = String(value ?? "").trim();
+  return /^[1-9]\d{0,18}$/.test(text) ? text : null;
+}
+function bloxServerId(value) {
+  const text = String(value ?? "").trim();
+  return /^[A-Za-z0-9-]{1,64}$/.test(text) ? text : null;
+}
+function parseRobloxLaunch(value) {
+  if (value == null) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  let placeId = null;
+  let serverId = null;
+  let userId = null;
+  let follow = false;
+  const readParams = (query) => {
+    const params = new URLSearchParams(String(query || "").replace(/^\?/, ""));
+    placeId = bloxId(params.get("placeId") || params.get("placeid") || params.get("place_id"));
+    serverId = bloxServerId(params.get("gameInstanceId") || params.get("gameinstanceid") || params.get("game_instance_id") || params.get("serverId") || params.get("serverid"));
+    userId = bloxId(params.get("userId") || params.get("userid") || params.get("user_id"));
+    const mode = (params.get("launchmode") || params.get("launchMode") || "").toLowerCase();
+    if (/follow/.test(mode)) follow = true;
+  };
+  if (/^roblox-player:/i.test(text)) {
+    const body = text.slice(text.indexOf(":") + 1).replace(/^\/\//, "");
+    const fields = {};
+    for (const part of body.split("+")) {
+      if (!part) continue;
+      const at = part.indexOf(":");
+      const key = (at < 0 ? part : part.slice(0, at)).trim().toLowerCase();
+      let val = at < 0 ? "" : part.slice(at + 1);
+      try { val = decodeURIComponent(val); } catch {}
+      fields[key] = val;
+    }
+    follow = /follow/.test(fields.launchmode || fields.launch_mode || "") || /requestfollow/i.test(text);
+    placeId = bloxId(fields.placeid ?? fields.place_id);
+    serverId = bloxServerId(fields.gameinstanceid ?? fields.game_instance_id ?? fields.serverid ?? fields.jobid);
+    userId = bloxId(fields.userid ?? fields.user_id);
+    if (!placeId && fields.placelauncherurl) {
+      try {
+        const url = new URL(fields.placelauncherurl);
+        if (/(^|\.)roblox\.com$/i.test(url.hostname)) {
+          placeId = bloxId(url.searchParams.get("placeId"));
+          serverId = serverId || bloxServerId(url.searchParams.get("gameInstanceId"));
+        }
+      } catch {}
+    }
+  } else if (/^roblox:/i.test(text)) {
+    const body = text.slice(text.indexOf(":") + 1).replace(/^\/\//, "");
+    const query = body.includes("?") ? body.slice(body.indexOf("?") + 1) : body;
+    readParams(query);
+    if (/(?:^|\/)follow(?:\/|$|\?)/i.test(text)) follow = true;
+  } else {
+    let url = null;
+    try { url = new URL(text, "https://www.roblox.com"); } catch {}
+    if (!url || !/(^|\.)roblox\.com$/i.test(url.hostname)) return null;
+    if (!/(?:^|\/)games\/start\/?$/i.test(url.pathname)) return null;
+    placeId = bloxId(url.searchParams.get("placeId") || url.searchParams.get("placeid"));
+    serverId = bloxServerId(url.searchParams.get("gameInstanceId") || url.searchParams.get("gameinstanceid") || url.searchParams.get("serverId"));
+  }
+  if (follow && userId) return { userId };
+  if (placeId) return serverId ? { placeId, gameInstanceId: serverId } : { placeId };
+  if (userId) return { userId };
+  return null;
+}
+function createRobloxLaunchPlugin(utils, onLaunch) {
+  if (!utils?.ManagedPlugin) return null;
+  const hooked = new WeakSet();
+  let lastKey = "";
+  let lastAt = 0;
+  const emit = (launch) => {
+    const key = JSON.stringify(launch);
+    const now = Date.now();
+    if (key === lastKey && now - lastAt < 1500) return;
+    lastKey = key;
+    lastAt = now;
+    try { onLaunch(launch); } catch (error) { console.error("[blox-plugin]", error); }
+  };
+  const installInWindow = (win) => {
+    if (!win || hooked.has(win)) return;
+    hooked.add(win);
+    try {
+      const proto = win.Element && win.Element.prototype;
+      if (proto && typeof proto.setAttribute === "function" && !proto.setAttribute.__polestarBlox) {
+        const originalSetAttribute = proto.setAttribute;
+        const wrapped = function (name, value) {
+          if (typeof name === "string" && name.toLowerCase() === "src" && this && String(this.tagName || "").toUpperCase() === "IFRAME") {
+            const launch = parseRobloxLaunch(value);
+            if (launch) {
+              emit(launch);
+              try { return originalSetAttribute.call(this, name, "about:blank"); } catch { return undefined; }
+            }
+          }
+          return originalSetAttribute.apply(this, arguments);
+        };
+        wrapped.__polestarBlox = true;
+        proto.setAttribute = wrapped;
+      }
+    } catch (error) { console.warn("[blox-plugin] setAttribute hook failed", error); }
+    try {
+      const originalOpen = win.open;
+      if (typeof originalOpen === "function" && !originalOpen.__polestarBlox) {
+        const wrappedOpen = function (url, ...rest) {
+          const launch = parseRobloxLaunch(url);
+          if (launch) { emit(launch); return null; }
+          return originalOpen.call(this, url, ...rest);
+        };
+        wrappedOpen.__polestarBlox = true;
+        try { win.open = wrappedOpen; }
+        catch { try { Object.defineProperty(win, "open", { value: wrappedOpen, configurable: true, writable: true }); } catch {} }
+      }
+    } catch (error) { console.warn("[blox-plugin] window.open hook failed", error); }
+    try {
+      win.addEventListener("click", (event) => {
+        const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+        for (const node of path) {
+          if (!node || node.nodeType !== 1) continue;
+          const tag = String(node.tagName || "").toUpperCase();
+          if (tag !== "A" && tag !== "AREA") continue;
+          const raw = typeof node.getAttribute === "function" ? node.getAttribute("href") : "";
+          const launch = parseRobloxLaunch(raw) || parseRobloxLaunch(node.href || "");
+          if (!launch) continue;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          emit(launch);
+          return;
+        }
+      }, true);
+    } catch (error) { console.warn("[blox-plugin] click hook failed", error); }
+    try {
+      const scan = () => {
+        try {
+          for (const frame of win.document.querySelectorAll("iframe[src]")) {
+            const launch = parseRobloxLaunch(frame.getAttribute("src") || frame.src || "");
+            if (!launch) continue;
+            emit(launch);
+            try { frame.setAttribute("src", "about:blank"); } catch {}
+          }
+        } catch {}
+      };
+      if (win.document.readyState === "loading") win.addEventListener("DOMContentLoaded", scan, { once: true });
+      else scan();
+    } catch {}
+  };
+  class RobloxLaunchPlugin extends utils.ManagedPlugin {
+    constructor() { super("roblox-launch", []); }
+    install(frame) {
+      super.install(frame);
+      this.tap(frame.hooks.init.post, (event) => {
+        let host = "";
+        try { host = event.client?.url?.hostname || ""; } catch {}
+        if (!/(^|\.)roblox\.com$/i.test(host)) return;
+        installInWindow(event.window);
+        try {
+          this.tap(event.client.hooks.lifecycle.navigate, (info, props) => {
+            if (!props?.url || info?.type === "history" || info?.type === "hashchange") return;
+            const launch = parseRobloxLaunch(props.url);
+            if (launch) emit(launch);
+          });
+        } catch {}
+      });
+      try {
+        this.tap(frame.hooks.fetch.intercept, (event, props) => {
+          if (!event?.parsed) return;
+          const destination = event.parsed.destination;
+          if (destination && destination !== "document" && destination !== "iframe") return;
+          let url = null;
+          try { url = event.parsed.url; } catch { return; }
+          if (!url || !/(^|\.)roblox\.com$/i.test(url.hostname || "")) return;
+          const launch = parseRobloxLaunch(url.href || String(url));
+          if (!launch) return;
+          emit(launch);
+          let headers = [];
+          try {
+            const sj = utils.getScramjet?.();
+            if (sj?.ScramjetHeaders?.fromRawHeaders) {
+              headers = sj.ScramjetHeaders.fromRawHeaders([
+                ["cross-origin-embedder-policy", "require-corp"],
+                ["cross-origin-opener-policy", "same-origin"],
+                ["cross-origin-resource-policy", "same-origin"],
+                ["content-type", "text/html; charset=utf-8"],
+                ["cache-control", "no-store"],
+              ]);
+            }
+          } catch {}
+          props.response = { body: null, headers, status: 204, statusText: "No Content" };
+        });
+      } catch {}
+    }
+  }
+  return new RobloxLaunchPlugin();
 }
 const cloud = createCloudPage({
   onRender: renderIcons,
@@ -929,17 +1088,8 @@ const ai = createAiPage({
   agent: agentBridge
 });
 const roblox = createRobloxPage({
-  openProxyLogin: () => { createTab("https://www.roblox.com/login"); },
-  getWispUrl: () => settings.wispUrl || "",
-  createLoginFrame: (iframe) => {
-    if (!controller || !engineReady) return null;
-    const plugins = [];
-    const utils = window.polestarUtils;
-    if (utils?.UrlWatcherPlugin) {
-      plugins.push(new utils.UrlWatcherPlugin(() => {}));
-    }
-    return controller.createFrame(iframe, { plugins });
-  },
+  openPlayer: () => openBloxPlayer(),
+  openProxyLogin: openRobloxLoginTab,
   getTheme: () => settings.theme
 });
 const extensions = createExtensionsPage({
@@ -974,7 +1124,7 @@ const extensions = createExtensionsPage({
   onRender: renderIcons
 });
 const robloxButton = document.querySelector("#roblox-button");
-if (robloxButton) robloxButton.onclick = () => openInternal("roblox");
+if (robloxButton) robloxButton.onclick = () => openBloxPlayer();
 const extensionsButton = document.querySelector("#extensions-button");
 if (extensionsButton) extensionsButton.onclick = () => openInternal("extensions");
 gamesButton.onclick = () => openInternal("cloud");
@@ -1208,6 +1358,8 @@ function ensureFrame(tab) {
   });
   const utils = window.polestarUtils;
   const plugins = sapphire ? [sapphire.createPlugin(Number(tab.id.split("-")[1]))] : [];
+  const robloxLaunchPlugin = createRobloxLaunchPlugin(utils, launch => openBloxPlayer(launch));
+  if (robloxLaunchPlugin) plugins.push(robloxLaunchPlugin);
   plugins.push(new utils.UrlWatcherPlugin((value) => {
     const url = String(value);
     if (url === tab.url || !/^https?:/i.test(url)) return;
@@ -1513,6 +1665,10 @@ window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.data?.type !== "polestar-powermouse-fallback") return;
   const tab = tabs.find((item) => item.frame?.element?.contentWindow === event.source);
   if (tab) useFallback(tab);
+});
+window.addEventListener("message", (event) => {
+  if (event.origin !== location.origin || !event.data || typeof event.data !== "object") return;
+  if (event.data.type === "blox-open-login") openRobloxLoginTab();
 });
 function navigateActive(value) {
   const url = resolveInput(value);
@@ -1846,7 +2002,7 @@ divider.addEventListener("pointermove", (event) => { if (!divider.hasPointerCapt
 divider.addEventListener("pointerup", () => elements.frames.classList.remove("resizing"));
 divider.addEventListener("lostpointercapture", () => elements.frames.classList.remove("resizing"));
 divider.addEventListener("keydown", (event) => { if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return; event.preventDefault(); const width = parseFloat(elements.frames.style.getPropertyValue("--split-width")) || 50; elements.frames.style.setProperty("--split-width", `${Math.max(25, Math.min(75, width + (event.key === "ArrowLeft" ? -5 : 5)))}%`); });
-updateClock(); setInterval(updateClock, 1000); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderBookmarks(); renderLastGame(); renderIcons();
+updateClock(); setInterval(updateClock, 1000); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderBookmarks(); renderIcons();
 initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
@@ -2765,13 +2921,10 @@ document.addEventListener("keydown", event => {
 renderToolbarEngine();
 const suggestionOptions = {
   localResults: query => {
+    if (!settings.suggestions) return [];
     const needle = query.toLowerCase();
-    const games = searchGameCache.filter(game => game.name.toLowerCase().includes(needle)).slice(0, 3)
-      .map(game => ({ label: `Play ${game.name}`, value: "polestar://play/" + encodeURIComponent(game.name), action: () => launchCloudGame(game) }));
-    if (!settings.suggestions) return games;
-    const pages = recentPages.filter(page => page.title.toLowerCase().includes(needle) ||
+    return recentPages.filter(page => page.title.toLowerCase().includes(needle) ||
       page.url.toLowerCase().includes(needle)).slice(0, 2).map(page => ({ label: page.title, value: page.url }));
-    return [...games, ...pages];
   },
   remoteResults: async (query, signal) => {
     if (!settings.suggestions || !proxyTransport) return [];
@@ -2887,6 +3040,7 @@ function startBlankLaunch() {
   document.addEventListener("keydown", retry, true);
 }
 function openInternal(name) {
+  if (name === "roblox") { openBloxPlayer(); return; }
   const url = "polestar://" + name;
   const existing = tabs.find(tab => tab.url === url);
   if (existing) switchTab(existing.id);

@@ -220,9 +220,27 @@ body[data-theme=light] .settings-card .theme-card:has(input:checked) {
 body.reduce-motion .page-address .page-load-line { animation: none !important; opacity: 0; }
 body.reduce-motion :is(.search-anchor, .toolbar-search-anchor, .tab-item .tab-audio, .cloak-preset) { transition: none; }
 
-/* Roblox tab: the webblox client fills the panel under a slim Polestar bar. */
+/* Roblox tab: explains why the webblox client opens in its own top-level tab. */
 .internal-panel[data-view="roblox"] { padding: 0; overflow: hidden; }
 .roblox-page { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.roblox-launch { align-items: center; justify-content: center; padding: 24px; }
+.roblox-launch-card {
+  display: flex; flex-direction: column; align-items: center; max-width: 430px; padding: 30px 28px;
+  border: 1px solid var(--chrome-edge); border-radius: 22px; background: var(--chrome-panel);
+  text-align: center; box-shadow: 0 22px 60px rgba(0, 0, 0, .28);
+}
+.roblox-launch-card .roblox-mark { width: 52px; height: 52px; border-radius: 15px; margin-bottom: 14px; }
+.roblox-launch-card .roblox-mark img { width: 36px; height: 36px; }
+.roblox-launch-card h1 { margin: 0 0 8px; color: var(--ink); font-size: 24px; font-weight: 600; letter-spacing: -.03em; }
+.roblox-launch-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.roblox-launch-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 22px; }
+.roblox-launch-actions button {
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 17px; border: 1px solid var(--chrome-edge);
+  border-radius: 11px; background: var(--chrome-tile); color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.roblox-launch-actions button:hover { border-color: var(--muted); transform: translateY(-1px); }
+.roblox-launch-actions button svg { width: 16px; height: 16px; }
+.roblox-launch-actions .roblox-launch-open { background: var(--accent-soft); border-color: transparent; }
 .roblox-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex: 0 0 auto;
   padding: 11px 16px; border-bottom: 1px solid var(--chrome-edge);

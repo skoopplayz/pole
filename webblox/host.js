@@ -22,12 +22,13 @@ const JAR_KEY = "blox.cookies";
 const MANUAL_KEY = "blox.manual";
 // ?placeId=…&gameInstanceId=…: join that server of the place (roblox.com's
 // Join on a server or a friend). The id is a job id, a UUID in practice.
-const JOIN_SERVER = (() => {
-  const params = new URLSearchParams(location.search);
-  const placeId = params.get("placeId");
-  const serverId = params.get("gameInstanceId");
-  return placeId && serverId && /^[A-Za-z0-9-]{1,64}$/.test(serverId) ? { placeId, serverId } : null;
-})();
+// ?userId=… follows a friend: presence gives their place and server.
+const launchParams = new URLSearchParams(location.search);
+const initialPlaceId = String(launchParams.get("placeId") || "");
+const initialServerId = String(launchParams.get("gameInstanceId") || "");
+let targetPlaceId = /^[1-9]\d{0,18}$/.test(initialPlaceId) ? initialPlaceId : null;
+let joinServer = targetPlaceId && /^[A-Za-z0-9-]{1,64}$/.test(initialServerId) ? { placeId: targetPlaceId, serverId: initialServerId } : null;
+const followUserId = /^[1-9]\d{0,18}$/.test(String(launchParams.get("userId") || "")) ? String(launchParams.get("userId")) : null;
 const SESSION = ".ROBLOSECURITY";
 const SESSION_PREFIX = "_|WARNING:-DO-NOT-SHARE-THIS.";
 const SESSION_CHECK = "https://users.roblox.com/v1/users/authenticated";
@@ -207,12 +208,13 @@ const savedSession = () => readJar().find((c) => c.name === SESSION)?.value ?? n
 // ---- Requests -----------------------------------------------------------------
 
 // Roblox's game servers are reached over WebTransport at *.qdmux.roblox.com.
-// gamejoin returns gameFqdn to the web client. Desktop user agents can be
-// assigned servers without a browser-reachable WebTransport gateway, which
-// causes Error Code 279, so gamejoin sends Roblox/Web. The derive rule below
-// is a fallback for replies that omit gameFqdn.
+// gamejoin returns gameFqdn to the web client. gamejoin must see the Darwin
+// user agent (Roblox/Darwin); other Roblox requests rewrite the web desktop
+// token to Roblox/WinInet and drop Browser/… .
 function nativeUserAgent(value) {
-  return value.replace(/Roblox\/Web\s+\w+\s+Desktop/, "Roblox/WinInet").replace(/\s*Browser\/\S+/, "");
+  return String(value)
+    .replace(/Roblox\/Web\b[^;]*?\bDesktop\b/i, "Roblox/WinInet")
+    .replace(/\s*Browser\/[^\s;]+/gi, "");
 }
 
 function qdmuxFqdn(joinScript) {
@@ -255,12 +257,12 @@ function withGameFqdn(body) {
 // The engine always asks gamejoin for any server of the place; for that
 // place's first join (not a teleport), ask for the named one instead.
 function joinNamedServer(target, body) {
-  if (!JOIN_SERVER || target.pathname !== "/v1/join-game" || !body) return body;
+  if (!joinServer || target.pathname !== "/v1/join-game" || !body) return body;
   try {
     const request = JSON.parse(new TextDecoder().decode(body));
-    if (String(request.placeId) !== JOIN_SERVER.placeId || request.isTeleport) return body;
+    if (String(request.placeId) !== joinServer.placeId || request.isTeleport) return body;
     target.pathname = "/v1/join-game-instance";
-    return new TextEncoder().encode(JSON.stringify({ ...request, gameId: JOIN_SERVER.serverId })).buffer;
+    return new TextEncoder().encode(JSON.stringify({ ...request, gameId: joinServer.serverId })).buffer;
   } catch {
     return body;
   }
@@ -278,7 +280,7 @@ async function upstream({ url, method, headers, body }) {
   out.set("origin", roblox ? "https://www.roblox.com" : target.origin);
   out.set("referer", roblox ? "https://www.roblox.com/" : `${target.origin}/`);
   if (gameJoin) {
-    out.set("rbx-user-agent", "Roblox/Web");
+    out.set("rbx-user-agent", "Roblox/Darwin");
     body = joinNamedServer(target, body);
   } else if (roblox && out.has("rbx-user-agent")) {
     out.set("rbx-user-agent", nativeUserAgent(out.get("rbx-user-agent")));
@@ -395,12 +397,23 @@ function refreshSignInButton() {
   signInButton.textContent = signedInNotified ? "Signed in" : "Sign in";
   signInButton.classList.toggle("is-signed-in", signedInNotified);
 }
+function hostWindows() {
+  const windows = [];
+  try { if (parent !== window) windows.push(parent); } catch {}
+  try { if (window.opener && window.opener !== window && !windows.includes(window.opener)) windows.push(window.opener); } catch {}
+  return windows;
+}
+function notifyHosts(message) {
+  for (const target of hostWindows()) {
+    try { target.postMessage(message, location.origin); } catch {}
+  }
+}
 function notifyParentSignedIn() {
   refreshSignInButton();
   if (signedInNotified) return;
   signedInNotified = true;
   refreshSignInButton();
-  try { if (parent !== window) parent.postMessage({ type: "blox-session", signedIn: true }, location.origin); } catch {}
+  notifyHosts({ type: "blox-session", signedIn: true });
 }
 
 // On the launcher, watch the proxy browser cookie jar. When the user finishes
@@ -494,9 +507,8 @@ function askForSession(expired) {
       notifyParentSignedIn();
       resolve();
     };
-    if (parent !== window) {
-      const parentWindow = parent;
-      const requestLogin = () => { try { parentWindow.postMessage({ type: "blox-open-login" }, location.origin); } catch {} };
+    if (hostWindows().length) {
+      const requestLogin = () => notifyHosts({ type: "blox-open-login" });
       const loginButton = document.createElement("button");
       loginButton.type = "button";
       loginButton.className = "secondary blox-open-login";
@@ -657,8 +669,8 @@ function showLauncher() {
   const input = launcher.querySelector("input");
   signInButton = launcher.querySelector(".launcher-signin");
   signInButton.addEventListener("click", () => {
-    if (parent !== window) {
-      try { parent.postMessage({ type: "blox-open-login" }, location.origin); } catch {}
+    if (hostWindows().length) {
+      notifyHosts({ type: "blox-open-login" });
       return;
     }
     void askForSession(false);
@@ -745,6 +757,27 @@ async function ensureRenderer() {
   history.replaceState(history.state, "", url);
 }
 
+// Following a friend: presence names the place and the server (job id).
+async function resolveFollowUser(userId) {
+  const payload = new TextEncoder().encode(JSON.stringify({ userIds: [Number(userId)] })).buffer;
+  const result = await upstream({
+    url: "https://presence.roblox.com/v1/presence/users",
+    method: "POST",
+    headers: [["accept", "application/json"], ["content-type", "application/json"]],
+    body: payload,
+  });
+  if (result.status === 429) throw new Error(`Roblox is rate-limiting the Wisp server (${WISP}). Try again in a minute.`);
+  if (result.status !== 200) throw new Error(`Roblox presence answered HTTP ${result.status}`);
+  const data = JSON.parse(new TextDecoder().decode(result.body));
+  const presence = Array.isArray(data.userPresences) ? data.userPresences[0] : null;
+  const place = presence ? String(presence.placeId || presence.rootPlaceId || "") : "";
+  if (!presence || !/^[1-9]\d{0,18}$/.test(place) || (presence.userPresenceType !== undefined && presence.userPresenceType !== 2)) {
+    throw new Error("Your friend is not in a game right now.");
+  }
+  const server = String(presence.gameId || "");
+  return { placeId: place, serverId: /^[A-Za-z0-9-]{1,64}$/.test(server) ? server : null };
+}
+
 async function boot() {
   if (!window.crossOriginIsolated) {
     throw new Error("This page is not cross-origin isolated, so the engine cannot use shared memory.");
@@ -753,14 +786,33 @@ async function boot() {
   await controlled();
   await transport;
   installProxyShims(() => transport);
-  const placeId = new URLSearchParams(location.search).get("placeId");
+  let sessionChecked = false;
+  const checkSession = async () => {
+    if (sessionChecked) return;
+    sessionChecked = true;
+    say("Checking your Roblox session…");
+    await ensureSession();
+    notifyParentSignedIn();
+  };
+  if (!targetPlaceId && followUserId) {
+    await checkSession();
+    say("Looking up your friend…");
+    const friend = await resolveFollowUser(followUserId);
+    targetPlaceId = friend.placeId;
+    joinServer = friend.serverId ? { placeId: targetPlaceId, serverId: friend.serverId } : null;
+    try {
+      const url = new URL(location.href);
+      url.searchParams.delete("userId");
+      url.searchParams.set("placeId", targetPlaceId);
+      if (joinServer) url.searchParams.set("gameInstanceId", joinServer.serverId);
+      history.replaceState(history.state, "", url);
+    } catch {}
+  }
   // The engine only joins experiences: without a place it logs "no startup
   // place id" and exits, so pick one here first.
-  if (!placeId || !/^[1-9]\d{0,18}$/.test(placeId)) return showLauncher();
+  if (!targetPlaceId) return showLauncher();
   await ensureRenderer();
-  say("Checking your Roblox session…");
-  await ensureSession();
-  notifyParentSignedIn();
+  await checkSession();
   say("Starting…");
   // What Roblox's WasmLoader.js leaves behind for WasmPlayer.js. channel null
   // keeps the engine on the production flags and channel.
