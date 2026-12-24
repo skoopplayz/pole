@@ -50,6 +50,18 @@
           <button class="bookmark" data-url="https://google.com"><span class="bookmark-icon google">G</span><span>Google</span></button>
           <button class="bookmark" data-url="https://youtube.com"><span class="bookmark-icon youtube">▶</span><span>YouTube</span></button>
         </section>
+        <section class="sidebar-music" id="sidebar-music" aria-label="Music player">
+          <div class="sidebar-music-head"><span class="section-label">Now playing</span><button type="button" class="sidebar-music-open" id="sidebar-music-open" title="Open Music"><i data-lucide="music"></i><span>Music</span></button></div>
+          <div class="sidebar-music-card">
+            <button type="button" class="sidebar-music-cover" id="sidebar-music-cover" title="Open Music" aria-label="Open Music"><i data-lucide="music"></i></button>
+            <div class="sidebar-music-meta"><strong id="sidebar-music-title">Nothing playing</strong><small id="sidebar-music-artist">Pick a song to start</small></div>
+          </div>
+          <div class="sidebar-music-controls">
+            <button type="button" class="sidebar-music-control" id="sidebar-music-prev" title="Previous track" aria-label="Previous track"><i data-lucide="skip-back"></i></button>
+            <button type="button" class="sidebar-music-control sidebar-music-play" id="sidebar-music-toggle" title="Play" aria-label="Play"><i data-lucide="play"></i></button>
+            <button type="button" class="sidebar-music-control" id="sidebar-music-next" title="Next track" aria-label="Next track"><i data-lucide="skip-forward"></i></button>
+          </div>
+        </section>
         <div class="bottom-dock"><button class="ai-trigger" id="ai-button" title="AI"><i data-lucide="sparkles"></i><span>AI</span></button><button class="settings-trigger" id="settings-button" title="Settings"><i data-lucide="settings-2"></i><span>Settings</span></button><div class="dock-spacer"></div></div>
         <div id="sidebar-resize" class="sidebar-resize" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" tabindex="0"></div>
       </aside>
@@ -102,8 +114,31 @@
         <label class="toggle-row"><span><strong>Start page shortcuts</strong><small>Show your shortcut row on new tabs.</small></span><input id="start-shortcuts-toggle" type="checkbox" checked><b></b></label>
         <label>Cloud card size<select id="cloud-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="large">Large</option></select></label>
       </div>
-      <div class="settings-pane" data-pane="privacy"><label class="toggle-row"><span><strong>Tab cloaking</strong><small>Use a neutral document title and favicon.</small></span><input id="cloak-toggle" type="checkbox" /><b></b></label><label class="toggle-row"><span><strong>Remember recent pages</strong><small>Keep the latest sites on the Polestar start page.</small></span><input id="recents-toggle" type="checkbox" checked /><b></b></label><button type="button" class="danger-button" id="clear-data">Clear local browser data</button></div>
+      <div class="settings-pane" data-pane="privacy"><label class="toggle-row"><span><strong>Tab cloaking</strong><small>Use a neutral document title and favicon.</small></span><input id="cloak-toggle" type="checkbox" /><b></b></label><label class="toggle-row"><span><strong>Remember recent pages</strong><small>Keep the latest sites on the Polestar start page.</small></span><input id="recents-toggle" type="checkbox" checked /><b></b></label><label class="toggle-row"><span><strong>Always open in about:blank</strong><small>New tabs and startup open an empty page instead of the start page.</small></span><input id="blank-tabs-toggle" type="checkbox" /><b></b></label><div class="settings-data-actions"><button type="button" class="secondary-button" id="clear-cache">Clear cache</button><button type="button" class="danger-button" id="clear-all-data">Clear all data</button></div><p class="setting-help">Clear cache deletes stored site files and keeps your settings. Clear all data removes settings, favorites, tabs, recent pages and cache.</p></div>
     </form></dialog>
+    <dialog class="settings-modal setup-modal" id="setup-modal" aria-labelledby="setup-title">
+      <form class="settings-card setup-card" id="setup-form">
+        <div class="setup-brand"><img src="/polestar-logo.png" alt="Polestar" /></div>
+        <h2 id="setup-title">Welcome to Polestar</h2>
+        <p class="setup-sub">Choose how you search and how Polestar looks. You can change these anytime in Settings.</p>
+        <div class="setup-group">
+          <p class="setting-title">Search engine</p>
+          <div class="setup-engines" id="setup-engines" role="radiogroup" aria-label="Search engine"></div>
+        </div>
+        <div class="setup-group">
+          <p class="setting-title">Appearance</p>
+          <div class="theme-grid setup-themes">
+            <label class="theme-card aurora-card"><input name="setup-theme" value="aurora" type="radio" checked><span></span><strong>Aurora</strong></label>
+            <label class="theme-card midnight-card"><input name="setup-theme" value="midnight" type="radio"><span></span><strong>Midnight</strong></label>
+            <label class="theme-card ember-card"><input name="setup-theme" value="ember" type="radio"><span></span><strong>Ember</strong></label>
+            <label class="theme-card frost-card"><input name="setup-theme" value="frost" type="radio"><span></span><strong>Frost</strong></label>
+            <label class="theme-card dark-card"><input name="setup-theme" value="dark" type="radio"><span></span><strong>Dark · Black</strong></label>
+            <label class="theme-card light-card"><input name="setup-theme" value="light" type="radio"><span></span><strong>Light · White</strong></label>
+          </div>
+        </div>
+        <button class="primary-button setup-start" type="submit">Start using Polestar</button>
+      </form>
+    </dialog>
     <dialog id="catalog-modal" class="settings-modal"><div class="settings-card">
       <div class="settings-heading"><div><h2>Extensions</h2></div><button id="close-catalog" class="icon-button" aria-label="Close">×</button></div>
       <div class="catalog-entry"><span class="catalog-shield" aria-hidden="true">◆</span><div><strong>AdGuard</strong><small>Official Chrome MV3 release from AdguardTeam</small></div><button id="install-adguard" class="primary-button">Install</button></div>

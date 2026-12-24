@@ -1,5 +1,6 @@
 export function addressLabel(tab) {
   if (!tab) return "";
+  if (tab.blank) return "about:blank";
   if (tab.gameName) return tab.gameName;
   try {
     const url = new URL(tab.url);

@@ -1,5 +1,27 @@
 # Polestar
 
+## Music
+
+Music lives in the sidebar: open the **Music** button or enter `polestar://music`. The app uses the [x8rr/music](https://github.com/x8rr/music) backend bundled in [`x8rr-music/`](x8rr-music/README.md) through the same-origin `/api/music/*` proxy. It has a Polestar-styled sidebar and search bar, a Spotify-like layout with Home, Search, Liked songs and album/artist pages, and a player bar. Playback uses one shared audio element in the Polestar shell, so music keeps playing while you switch tabs. A sidebar widget in the Favorites area shows the album cover, song name, previous, play/pause and next buttons.
+
+Tidal search, albums, artists and artwork work with no extra configuration. Playing audio needs [Bun](https://bun.sh), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and `YTM_BASE` for the music backend:
+
+```sh
+cd x8rr-music
+bun install
+cp .env.example .env   # set YTM_BASE=https://music.youtube.com
+cd ..
+npm run music          # serves http://127.0.0.1:2010
+```
+
+Start Polestar in a second terminal with `npm start`. Set `MUSIC_URL` to point Polestar at a music service on another host or port. The Docker image installs Bun and yt-dlp, starts both processes and defaults `YTM_BASE` to `https://music.youtube.com`; override `YTM_BASE` or `YT_DLP_PATH` in the deployment environment when needed.
+
+## First-run setup and data controls
+
+The first launch shows a setup window to pick the search engine and appearance. Settings keeps both choices editable later, and **Clear all data** resets them.
+
+Settings → Privacy adds **Always open in about:blank** (new tabs and startup open an empty page instead of the start page), **Clear cache** (deletes stored site files and keeps settings) and **Clear all data** (removes settings, favorites, tabs, recent pages, cache, IndexedDB and the service worker, then reloads). System pages (`polestar://...` and `about:blank`) cannot be favorited. Extension setup and welcome pages (such as AdGuard's `welcome.adguard.com` page) never open in a tab. Text, icons and buttons adapt to every theme, including Light · White.
+
 ## Cloud library
 
 Cloud defaults to the read-only Ottaplay catalog. Search game names or labels, then open Ottaplay to sign in and select the game there. The Ottaplay provider does not create accounts or start paid sessions. Catalog availability and streaming are controlled by Ottaplay. The optional Kyro Cloud backend below can create Ottaplay accounts and start sessions.
@@ -82,6 +104,7 @@ docker run --rm -p 8080:8080 polestar
 | `PORT` | `8080` | HTTP and WebSocket listen port; honors platform-assigned ports. |
 | `HOST` | `0.0.0.0` | Bind address; keep this for containers. |
 | `WISP_URL` | unset | Optional public `wss://your-wisp.example/wisp/` endpoint for new profiles. Never put secrets here: this value is sent to the browser. |
+| `MUSIC_URL` | `http://127.0.0.1:2010` | Origin of the x8rr/music backend that Polestar proxies under `/api/music/*`. |
 
 With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automatically choosing `wss://` on HTTPS and `ws://` on localhost. No hard-coded third-party demo server is required. Existing saved settings are preserved: choose **Settings → General → Use this host’s Wisp → Save changes** to migrate an older profile. A custom endpoint must actually implement Wisp, allow your origin, and accept TCP streams. Use its exact path; trailing slashes are normalized. Both transports require an endpoint without query parameters or embedded credentials.
 
@@ -187,7 +210,10 @@ kyro-cloud/entrypoint.sh     Starts Tor, malq and the Kyro server
 kyro-cloud/server.js         Kyro API, account signup, sessions, signaling
 public/index.html            Browser shell and settings
 public/app.js                Tabs and application state
+public/music.js              Music app page
+public/music-player.js       Shared audio player for the Music page and sidebar widget
 public/transport.js          Engine factory, URL validation, Wisp probe
+x8rr-music/                  Bundled x8rr/music backend (search, artwork, audio streams)
 public/sw.js                 Scramjet service worker
 public/style.css             Base styles
 public/finish.css            UI polish and optional monochrome themes
