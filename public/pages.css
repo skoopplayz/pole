@@ -475,7 +475,7 @@ body[data-theme=light] .sidebar .tab-item.active .tab-favicon svg { color:curren
 .ai-user-images { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
 .ai-user-images img { display:block; max-width:190px; max-height:130px; border-radius:8px; border:1px solid var(--chrome-edge); object-fit:cover; }
 .ai-user-text { white-space:pre-wrap; }
-.ai-vision-pip { position:fixed; right:20px; bottom:20px; z-index:90; width:min(440px,calc(100vw - 24px)); height:auto; overflow:hidden; border:1px solid var(--chrome-edge); border-radius:20px; background:var(--chrome-panel); box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff14; }
+.ai-vision-pip { position:fixed; right:20px; bottom:20px; z-index:90; width:min(360px,calc(100vw - 24px)); height:auto; overflow:hidden; border:1px solid #ffffff1a; border-radius:20px; background:#0b0d15; box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff10; }
 @media(max-width:760px) { .ai-vision-pip { right:12px; bottom:12px; } }
 .ai-model { position:relative; flex:none; }
 .ai-model-trigger {

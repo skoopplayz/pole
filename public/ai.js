@@ -4,78 +4,93 @@ const VISION_KEY = "polestar-ai-vision-model";
 const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If there is no clear question, describe what is on the screen and tell me what I can do next.";
 const VISION_CSS = `
 .vision-pip {
-  display:flex; flex-direction:column; gap:10px; box-sizing:border-box; width:100%; height:100%; padding:12px 14px;   overflow:hidden; color:var(--ink,#f6f5fb); font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  background:radial-gradient(120% 170% at 0% 0%, color-mix(in srgb,var(--accent,#8b7cf6) 18%,transparent), transparent 58%), var(--chrome-panel,#15151bf7);
-  animation:vision-in .38s cubic-bezier(.22,1.35,.36,1) both;
+  position:relative; display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%;
+  overflow:hidden; color:#f2f3f7; font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:#0b0d15; animation:vision-in .38s cubic-bezier(.22,1.35,.36,1) both;
 }
 .vision-pip *, .vision-pip *::before, .vision-pip *::after { box-sizing:border-box; }
 .vision-pip.ai-vision-pip {
-  width:min(440px, calc(100vw - 24px)); height:auto; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:20px;
-  box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff14;
+  position:fixed; width:min(360px, calc(100vw - 24px)); height:auto; border:1px solid #ffffff1a; border-radius:20px;
+  box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff10;
 }
 @media (max-width:760px) {
   .vision-pip.ai-vision-pip { width:min(340px, calc(100vw - 16px)); border-radius:18px; }
 }
-.vision-head { display:flex; align-items:center; gap:10px; min-width:0; }
-.vision-preview {
-  position:relative; flex:none; width:86px; height:48px; overflow:hidden;
-  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:11px; background:#0b0b10;
-  box-shadow:0 6px 18px #0005;
+.vision-video { position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; pointer-events:none; }
+.vision-head {
+  flex:none; display:flex; align-items:center; gap:9px; height:48px; padding:0 8px 0 14px;
+  background:#1a1c22; border-bottom:1px solid #ffffff0d;
 }
-.vision-preview video { display:block; width:100%; height:100%; object-fit:cover; }
-.vision-meta { display:grid; flex:1; gap:3px; min-width:0; }
-.vision-title { overflow:hidden; color:var(--ink,#f6f5fb); font-size:13.5px; font-weight:600; letter-spacing:-.015em; line-height:1.2; text-overflow:ellipsis; white-space:nowrap; }
-.vision-status { display:flex; align-items:center; gap:6px; min-width:0; color:var(--muted,#9795a2); font-size:11px; line-height:1.2; }
-.vision-live { display:inline-flex; align-items:center; gap:5px; flex:none; color:var(--ink,#f6f5fb); font-weight:600; letter-spacing:.02em; }
-.vision-dot {
-  width:7px; height:7px; border-radius:50%; background:var(--accent,#8b7cf6);
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#8b7cf6) 22%,transparent);
-  animation:vision-pulse 1.8s ease-in-out infinite;
+.vision-site-icon { flex:none; display:grid; place-items:center; width:18px; height:18px; color:#d7dae2; }
+.vision-site-icon svg { display:block; width:16px; height:16px; }
+.vision-title {
+  flex:1; min-width:0; overflow:hidden; color:#f2f3f7; font-size:13px; font-weight:600;
+  letter-spacing:-.01em; line-height:1.2; text-overflow:ellipsis; white-space:nowrap;
 }
-.vision-model { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.vision-stop {
-  flex:none; height:30px; padding:0 11px; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:999px;
-  background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb);
-  font:inherit; font-size:11.5px; font-weight:600; cursor:pointer;
-  transition:transform .28s cubic-bezier(.34,1.56,.64,1), background .18s ease, border-color .18s ease;
+.vision-head-actions { flex:none; display:flex; align-items:center; gap:2px; }
+.vision-icon-button {
+  display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:8px;
+  background:transparent; color:#c9cdd7; cursor:pointer;
+  transition:background .16s ease, color .16s ease, transform .2s cubic-bezier(.34,1.56,.64,1);
 }
-.vision-stop:hover { background:var(--chrome-edge,#ffffff1c); transform:translateY(-1px) scale(1.03); }
-.vision-stop:active { transform:scale(.94); transition-duration:.08s; }
-.vision-form { display:flex; align-items:center; gap:8px; min-width:0; margin:0; }
+.vision-icon-button svg { display:block; width:17px; height:17px; }
+.vision-icon-button:hover { background:#ffffff14; color:#ffffff; }
+.vision-icon-button:active { transform:scale(.92); }
+.vision-body {
+  flex:1 1 auto; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  min-height:300px; padding:20px 22px 18px;
+}
+.vision-intro { display:flex; flex-direction:column; align-items:center; width:100%; text-align:center; }
+.vision-intro-icon {
+  display:grid; place-items:center; width:46px; height:46px; margin-bottom:16px;
+  border-radius:14px; background:#2a1d26; color:#e0415b;
+}
+.vision-intro-icon svg { display:block; width:23px; height:23px; }
+.vision-intro-title { margin:0; color:#f2f3f7; font-size:15px; font-weight:600; letter-spacing:-.01em; line-height:1.3; }
+.vision-intro-text { margin:9px 0 0; max-width:248px; color:#8d93a2; font-size:13px; line-height:1.5; }
+.vision-response {
+  display:none; width:100%; max-height:100%; overflow-y:auto; color:#e7eaf0; font-size:13px;
+  line-height:1.55; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
+  scrollbar-width:thin; scrollbar-color:#ffffff26 transparent;
+}
+.vision-response.is-loading { color:#9da3b2; }
+.vision-response.is-error { color:#ff7d8d; }
+.vision-pip.has-response .vision-intro { display:none; }
+.vision-pip.has-response .vision-response { display:block; }
+.vision-pip.ai-vision-pip.is-expanded { width:min(560px, calc(100vw - 24px)); }
+.vision-pip.ai-vision-pip.is-expanded .vision-body { min-height:430px; }
+.vision-foot {
+  flex:none; display:flex; flex-direction:column; gap:10px; padding:12px;
+  border-top:1px solid #ffffff0d;
+}
+.vision-solve {
+  display:flex; align-items:center; justify-content:center; gap:8px; width:100%; height:44px; padding:0 16px;
+  border:0; border-radius:10px; background:#b6273f; color:#ffffff; font:inherit; font-size:13.5px; font-weight:600;
+  letter-spacing:-.005em; cursor:pointer;
+  transition:background .16s ease, transform .24s cubic-bezier(.34,1.56,.64,1), opacity .16s ease;
+}
+.vision-solve svg { display:block; width:18px; height:18px; }
+.vision-solve:hover { background:#c62e48; }
+.vision-solve:active { transform:scale(.985); transition-duration:.08s; }
+.vision-solve:disabled { opacity:.55; cursor:default; }
+.vision-form { margin:0; }
 .vision-input {
-  flex:1; min-width:0; height:38px; padding:0 14px;
-  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:999px;
-  background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb);
-  font:inherit; font-size:12.5px; outline:none;
-  transition:border-color .18s ease, background .18s ease, box-shadow .2s ease;
+  width:100%; height:42px; padding:0 16px; border:1px solid #272c39; border-radius:21px;
+  background:#11141c; color:#f2f3f7; font:inherit; font-size:13px; outline:none;
+  transition:border-color .16s ease, box-shadow .18s ease, background .16s ease;
 }
-.vision-input::placeholder { color:var(--muted,#9795a2); }
-.vision-input:focus {
-  border-color:color-mix(in srgb,var(--accent,#8b7cf6) 55%,var(--chrome-edge,#ffffff1c));
-  background:color-mix(in srgb,var(--chrome-panel,#15151b) 88%,transparent);
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#8b7cf6) 18%,transparent);
-}
-.vision-answer {
-  flex:none; height:38px; padding:0 15px; border:0; border-radius:999px;
-  background:var(--ink,#f6f5fb); color:var(--chrome-panel,#15151b);
-  font:inherit; font-size:12.5px; font-weight:600; cursor:pointer;
-  transition:transform .28s cubic-bezier(.34,1.56,.64,1), filter .18s ease;
-}
-.vision-answer:hover { filter:brightness(1.05); transform:translateY(-1px) scale(1.03); }
-.vision-answer:active { transform:scale(.95); transition-duration:.08s; }
-.vision-answer:disabled { opacity:.45; cursor:default; filter:none; transform:none; }
-.vision-stop:focus-visible, .vision-answer:focus-visible { outline:2px solid var(--accent,#8b7cf6); outline-offset:2px; }
+.vision-input::placeholder { color:#7e8594; }
+.vision-input:focus { border-color:#b6273f; background:#131722; box-shadow:0 0 0 3px #b6273f30; }
+.vision-input:disabled { opacity:.55; }
+.vision-icon-button:focus-visible, .vision-solve:focus-visible { outline:2px solid #e0415b; outline-offset:2px; }
 @keyframes vision-in {
-  0% { opacity:0; transform:translateY(8px) scale(.96); }
+  0% { opacity:0; transform:translateY(8px) scale(.97); }
   100% { opacity:1; transform:none; }
 }
-@keyframes vision-pulse {
-  0%, 100% { opacity:1; box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#8b7cf6) 22%,transparent); }
-  50% { opacity:.6; box-shadow:0 0 0 5px transparent; }
-}
 @media (max-width:380px) {
-  .vision-pip { gap:8px; padding:10px 12px; }
-  .vision-preview { width:66px; height:40px; }
+  .vision-head { padding-left:10px; }
+  .vision-body { padding:16px 14px; }
+  .vision-foot { padding:10px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .vision-pip, .vision-pip * { animation:none !important; transition:none !important; }
@@ -405,7 +420,7 @@ function makeSkeleton() {
   return skeleton;
 }
 
-export function createAiPage({ icon, onRender }) {
+export function createAiPage({ icon, onRender, getSiteLabel }) {
   const page = document.createElement("section");
   page.className = "ai-page";
   page.innerHTML = `<div class="ai-main">
@@ -422,7 +437,7 @@ export function createAiPage({ icon, onRender }) {
     <div class="ai-thread" aria-live="polite"></div>
     <form class="ai-composer" autocomplete="off">
       <textarea rows="1" maxlength="16000" placeholder="Type a prompt" aria-label="Prompt"></textarea>
-      <button class="ai-action ai-vision" type="button" aria-label="Share screen" aria-pressed="false" title="Share your screen with a Vision model"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg></button>
+      <button class="ai-action ai-vision" type="button" aria-label="Share screen" aria-pressed="false" title="Share your screen with a Vision model"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><path d="M9 9h.01"></path><path d="M15 9h.01"></path></svg></button>
       <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
   </div>
@@ -778,6 +793,13 @@ export function createAiPage({ icon, onRender }) {
     stateData.controller = null;
     saveThread();
     updateComposer();
+    if (vision.root) {
+      if (vision.responseEl?.classList.contains("is-loading")) setVisionResponse("", {});
+      else {
+        if (vision.answer) vision.answer.disabled = false;
+        if (vision.input) vision.input.disabled = false;
+      }
+    }
     releaseStreamWaiters();
     if (!input.disabled) input.focus();
   }
@@ -1005,18 +1027,31 @@ export function createAiPage({ icon, onRender }) {
 
   function setVisionResponse(text, options = {}) {
     const element = vision.responseEl;
+    const value = text || "";
+    const busy = Boolean(options.loading);
+    if (vision.root) vision.root.classList.toggle("has-response", Boolean(value) || busy);
+    if (vision.answer) vision.answer.disabled = busy;
+    if (vision.input) vision.input.disabled = busy;
     if (!element) return;
-    element.classList.toggle("is-loading", Boolean(options.loading));
+    element.classList.toggle("is-loading", busy);
     element.classList.toggle("is-error", Boolean(options.error));
     element.classList.toggle("is-empty", Boolean(options.empty));
-    element.textContent = text || "";
+    element.textContent = value;
     try { element.scrollTop = element.scrollHeight; } catch {}
+  }
+
+  function visionSiteLabel() {
+    try {
+      const label = typeof getSiteLabel === "function" ? String(getSiteLabel() || "").trim() : "";
+      return label || "Shared tab";
+    } catch { return "Shared tab"; }
   }
 
   function buildVisionRoot(doc) {
     const root = doc.createElement("div");
     root.className = "vision-pip";
-    root.innerHTML = `<div class="vision-head"><div class="vision-preview"><video autoplay muted playsinline></video></div><div class="vision-meta"><strong class="vision-title">Screen share</strong><span class="vision-status"><span class="vision-live"><span class="vision-dot" aria-hidden="true"></span>Live</span><span aria-hidden="true">·</span><span class="vision-model">Vision</span></span></div><button type="button" class="vision-stop" aria-label="Stop sharing" title="Stop sharing">Stop</button></div><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" aria-label="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
+    root.innerHTML = `<header class="vision-head"><span class="vision-site-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="M8.59 13.51l6.83 3.98"></path><path d="M15.41 6.51L8.59 10.49"></path></svg></span><strong class="vision-title"></strong><div class="vision-head-actions"><button type="button" class="vision-icon-button vision-expand" aria-label="Expand window" aria-pressed="false" title="Expand window"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="M21 3l-7 7"></path><path d="M3 21l7-7"></path></svg></button><button type="button" class="vision-icon-button vision-stop" aria-label="Stop sharing" title="Stop sharing"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18"></path><path d="M6 6l12 12"></path></svg></button></div></header><video class="vision-video" autoplay muted playsinline aria-hidden="true"></video><div class="vision-body"><div class="vision-intro"><span class="vision-intro-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><path d="M9 9h.01"></path><path d="M15 9h.01"></path></svg></span><h2 class="vision-intro-title">Ask about the shared tab</h2><p class="vision-intro-text">Every question takes a new screenshot and starts fresh, earlier answers are not remembered.</p></div><div class="vision-response" aria-live="polite"></div></div><div class="vision-foot"><button type="button" class="vision-solve"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><path d="M9 9h.01"></path><path d="M15 9h.01"></path></svg><span>Solve this page</span></button><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about this tab..." aria-label="Ask about this tab" autocomplete="off" maxlength="2000"></form></div>`;
+    root.querySelector(".vision-title").textContent = visionSiteLabel();
     return root;
   }
   function closeVisionPip() {
@@ -1040,18 +1075,12 @@ export function createAiPage({ icon, onRender }) {
     let pipWindow = null;
     try {
       if ("documentPictureInPicture" in window) {
-        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 440, height: 132 });
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 476 });
         doc = pipWindow.document;
-        const theme = document.body?.dataset.theme || "";
-        const styles = getComputedStyle(document.body);
         const htmlStyle = doc.documentElement.style;
         htmlStyle.height = "100%";
-        htmlStyle.colorScheme = theme === "light" ? "light" : "dark";
-        htmlStyle.background = theme === "light" ? "#fafafc" : "#15151b";
-        for (const name of ["--chrome-panel", "--chrome-tile", "--chrome-edge", "--ink", "--muted", "--accent", "--accent-soft"]) {
-          const value = styles.getPropertyValue(name).trim();
-          if (value) htmlStyle.setProperty(name, value);
-        }
+        htmlStyle.colorScheme = "dark";
+        htmlStyle.background = "#0b0d15";
         doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:transparent";
         const title = doc.createElement("title");
         title.textContent = "Polestar Vision";
@@ -1088,7 +1117,7 @@ export function createAiPage({ icon, onRender }) {
       root.style.height = "auto";
       page.append(root);
     }
-    const video = root.querySelector("video");
+    const video = root.querySelector(".vision-video");
     video.muted = true;
     video.playsInline = true;
     video.srcObject = vision.stream;
@@ -1096,21 +1125,33 @@ export function createAiPage({ icon, onRender }) {
     vision.root = root;
     vision.video = video;
     vision.input = root.querySelector(".vision-input");
-    vision.answer = root.querySelector(".vision-answer");
-    vision.modelEl = root.querySelector(".vision-model");
-    vision.responseEl = null;
+    vision.answer = root.querySelector(".vision-solve");
+    vision.modelEl = null;
+    vision.responseEl = root.querySelector(".vision-response");
+    if (stateData.streaming) setVisionResponse("Thinking…", { loading: true });
     root.querySelector(".vision-stop").addEventListener("click", () => stopVision());
+    const expandButton = root.querySelector(".vision-expand");
+    expandButton.addEventListener("click", () => {
+      const expanded = !root.classList.contains("is-expanded");
+      root.classList.toggle("is-expanded", expanded);
+      expandButton.setAttribute("aria-pressed", String(expanded));
+      expandButton.setAttribute("aria-label", expanded ? "Restore window" : "Expand window");
+      expandButton.title = expanded ? "Restore window" : "Expand window";
+      if (pipWindow && typeof pipWindow.resizeTo === "function") {
+        try { pipWindow.resizeTo(expanded ? 520 : 360, expanded ? 640 : 476); } catch {}
+      }
+    });
     vision.cleanup = () => {
       if (closedTimer) { clearInterval(closedTimer); closedTimer = null; }
       try { root.remove(); } catch {}
       if (pipWindow && !pipWindow.closed) { try { pipWindow.close(); } catch {} }
     };
+    vision.answer.addEventListener("click", () => { void answerVision({ solve: true }); });
     root.querySelector(".vision-form").addEventListener("submit", (event) => {
       event.preventDefault();
       void answerVision();
     });
     updateVisionUi();
-    try { vision.input.focus(); } catch {}
   }
   function stopVision() {
     if (!vision.active) return;
@@ -1156,9 +1197,9 @@ export function createAiPage({ icon, onRender }) {
     updateVisionUi();
   }
 
-  async function answerVision() {
+  async function answerVision({ solve = false } = {}) {
     if (stateData.streaming || !vision.active) return;
-    const custom = vision.input ? vision.input.value.trim() : "";
+    const custom = solve ? "" : (vision.input ? vision.input.value.trim() : "");
     const image = captureVisionFrame();
     if (!image) {
       if (vision.input) {
@@ -1169,10 +1210,18 @@ export function createAiPage({ icon, onRender }) {
     }
     if (vision.input) {
       vision.input.value = "";
-      vision.input.placeholder = "Ask about your screen, or leave empty";
+      vision.input.placeholder = "Ask about this tab...";
     }
-    const model = currentModel();
-    if (!model || !model.vision) ensureVisionModel();
+    let model = currentModel();
+    if (!model || !model.vision) model = ensureVisionModel();
+    if (!model) {
+      if (vision.input) {
+        vision.input.value = "";
+        vision.input.placeholder = "No Vision model is available.";
+      }
+      setVisionResponse("No Vision model is available.", { error: true });
+      return;
+    }
     updateVisionUi();
     setVisionResponse("Thinking…", { loading: true });
     await sendMessage({ text: custom || DEFAULT_VISION_PROMPT, images: [image], fromVision: true });

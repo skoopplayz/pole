@@ -656,7 +656,11 @@ const ai = createAiPage({
     element.dataset.lucide = name;
     return element;
   },
-  onRender: renderIcons
+  onRender: renderIcons,
+  getSiteLabel: () => {
+    const tab = tabs.find(item => item.id === lastWebTabId);
+    return tab && /^https?:\/\//i.test(tab.url || "") ? labelForUrl(tab.url) : "Shared tab";
+  }
 });
 const roblox = createRobloxPage({
   getWisp: () => { try { return normalizeWispUrl(settings.wispUrl || ""); } catch { return ""; } },
