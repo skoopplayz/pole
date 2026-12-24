@@ -30,20 +30,29 @@ function escapeText(value) { return String(value).replace(/[&<>"]/g, (character)
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
 if (!settings.cloakPreset && settings.cloak) settings.cloakPreset = "newtab";
 const CLOAK_PRESETS = {
-  off: { name: "Off", title: "Polestar — Private browsing, beautifully arranged", lucide: "eye-off" },
-  newtab: { name: "New Tab", title: "New Tab", icon: "/polestar-logo.svg" },
-  classroom: { name: "Google Classroom", title: "Google Classroom", icon: "/cloak/classroom.svg" },
-  docs: { name: "Google Docs", title: "Google Docs", icon: "/cloak/docs.svg" },
-  canvas: { name: "Canvas", title: "Canvas", icon: "/cloak/canvas.svg" },
-  quizlet: { name: "Quizlet", title: "Quizlet", icon: "/cloak/quizlet.svg" },
-  coursera: { name: "Coursera", title: "Coursera", icon: "/cloak/coursera.svg" }
+  off: { name: "Off", title: "New Tab", lucide: "eye-off" },
+  newtab: { name: "New Tab", title: "New Tab" },
+  classroom: { name: "Google Classroom", title: "Google Classroom", icon: "/cloak/classroom.png" },
+  docs: { name: "Google Docs", title: "Google Docs", icon: "/cloak/docs.png" },
+  canvas: { name: "Canvas", title: "Canvas", icon: "/cloak/canvas.png" },
+  quizlet: { name: "Quizlet", title: "Quizlet", icon: "/cloak/quizlet.png" },
+  coursera: { name: "Coursera", title: "Coursera", icon: "/cloak/coursera.png" }
 };
 function cloakPresetKey() { const key = settings.cloakPreset || (settings.cloak ? "newtab" : "off"); return CLOAK_PRESETS[key] ? key : "off"; }
 function applyCloak(key) {
   const preset = CLOAK_PRESETS[key] || CLOAK_PRESETS.off;
   document.title = preset.title;
-  const icon = document.getElementById("page-favicon");
-  if (icon) { icon.href = preset.icon || "/polestar-logo.svg"; icon.type = preset.icon ? "image/svg+xml" : "image/svg+xml"; }
+  let icon = document.getElementById("page-favicon");
+  if (preset.icon) {
+    if (!icon) {
+      icon = document.createElement("link");
+      icon.id = "page-favicon";
+      icon.rel = "icon";
+      document.head.append(icon);
+    }
+    icon.type = "image/png";
+    icon.href = preset.icon;
+  } else if (icon) icon.remove();
 }
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
@@ -77,7 +86,8 @@ function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./,
 const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", settings: "Settings" };
 function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
 function internalTitle(internal) { return INTERNAL_TITLES[internal] || internal || ""; }
-function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : internal === "roblox" ? "gamepad-2" : "settings-2"; }
+function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : "settings-2"; }
+function internalIconMarkup(internal) { return internal === "roblox" ? '<img class="internal-icon-img" src="/roblox-logo.png" alt="">' : `<i data-lucide="${internalIcon(internal)}"></i>`; }
 function faviconForUrl(url) {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
@@ -92,7 +102,7 @@ function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; }
 function setStartPlaceholder() { const name = settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine === "google" ? "Google" : "Brave"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
-const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
+const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
 const iconCache = new Map();
 function renderIcons() {
   document.querySelectorAll("i[data-lucide]").forEach((element) => {
@@ -438,7 +448,7 @@ function renderTabs() {
       button.addEventListener("animationend", () => button.classList.remove("tab-enter"), { once: true });
       button.dataset.tabId = tab.id;
       button.draggable = true;
-        button.innerHTML = '<span class="tab-favicon"></span><span class="tab-title"></span><button type="button" class="tab-audio" draggable="false" hidden aria-label="Mute music" title="Mute music"><i data-lucide="music"></i></button><span class="close-tab" aria-label="Close tab"><i data-lucide="x"></i></span>';
+        button.innerHTML = '<span class="tab-favicon"></span><span class="tab-title"></span><button type="button" class="tab-audio" draggable="false" hidden aria-label="Mute audio" title="Mute audio"><i data-lucide="volume-2"></i></button><span class="close-tab" aria-label="Close tab"><i data-lucide="x"></i></span>';
       button.onclick = (event) => {
         if (event.target.closest(".tab-audio")) { event.stopPropagation(); toggleTabMute(tab); return; }
         if (event.target.closest(".close-tab")) closeTab(tab.id); else switchTab(tab.id);
@@ -490,7 +500,7 @@ function renderTabs() {
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (internal) favicon.innerHTML = `<i data-lucide="${internalIcon(internal)}"></i>`;
+      if (internal) favicon.innerHTML = internalIconMarkup(internal);
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -919,10 +929,10 @@ function updateTabAudioButtons() {
     const muted = Boolean(tab.muted);
     if (button.dataset.state !== `${playing ? "on" : "off"}:${muted ? "muted" : "live"}`) {
       button.dataset.state = `${playing ? "on" : "off"}:${muted ? "muted" : "live"}`;
-      button.innerHTML = `<i data-lucide="${muted ? "music-off" : "music"}"></i>`;
+      button.innerHTML = `<i data-lucide="${muted ? "volume-off" : "volume-2"}"></i>`;
       button.classList.toggle("muted", muted);
-      button.setAttribute("aria-label", muted ? "Unmute music" : "Mute music");
-      button.title = muted ? "Unmute music" : "Mute music";
+      button.setAttribute("aria-label", muted ? "Unmute audio" : "Mute audio");
+      button.title = muted ? "Unmute audio" : "Mute audio";
       if (playing) changed = true;
     }
   }
@@ -944,7 +954,7 @@ function showTabMenu(tab, x, y) {
   const favicon = document.createElement("span");
   favicon.className = "context-menu-favicon";
   const internal = tab.internal || internalFromUrl(tab.url);
-  if (internal) favicon.innerHTML = `<i data-lucide="${internalIcon(internal)}"></i>`;
+  if (internal) favicon.innerHTML = internalIconMarkup(internal);
   else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
   else {
     const image = document.createElement("img");
@@ -981,7 +991,7 @@ function showTabMenu(tab, x, y) {
   const divider = () => { const line = document.createElement("div"); line.className = "context-menu-divider"; menu.append(line); };
   add("rotate-cw", "Reload tab", () => tab.frame?.reload(), { disabled: tab.isNewTab || !tab.url });
   add("copy", "Duplicate tab", () => createTab(tab.url), { disabled: tab.isNewTab || !tab.url || Boolean(internal) });
-  add(tab.muted ? "music-off" : "music", tab.muted ? "Unmute tab" : "Mute tab", () => toggleTabMute(tab));
+  add(tab.muted ? "volume-off" : "volume-2", tab.muted ? "Unmute tab" : "Mute tab", () => toggleTabMute(tab));
   divider();
   if (canFavoriteTab(tab)) {
     const saved = bookmarks.some((item) => item.url === tab.url);
@@ -1202,7 +1212,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/scramjet-logo.svg", "/uv-logo.svg", "/invisiproxy-logo.svg", "/powermouse-logo.svg", "/goose-logo.svg", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.svg", "/cloak/docs.svg", "/cloak/canvas.svg", "/cloak/quizlet.svg", "/cloak/coursera.svg", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));

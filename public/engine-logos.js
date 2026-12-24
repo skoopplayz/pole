@@ -8,5 +8,5 @@ export function engineLogo(key) {
 
 export function proxyEngineLogo(key) {
   if (!proxyEngines.has(key)) return "";
-  return `<img class="engine-mark proxy-mark" src="/${key}-logo.svg" alt="" aria-hidden="true">`;
+  return `<img class="engine-mark proxy-mark" src="/${key}-logo.png" alt="" aria-hidden="true">`;
 }

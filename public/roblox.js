@@ -3,7 +3,7 @@ export function createRobloxPage({ openProxyLogin }) {
   page.className = "roblox-page";
   page.innerHTML = `<header class="roblox-bar">
       <div class="roblox-heading">
-        <span class="roblox-mark"><i data-lucide="gamepad-2"></i></span>
+        <span class="roblox-mark"><img src="/roblox-logo.png" alt=""></span>
         <div class="roblox-copy">
           <strong>Roblox</strong>
           <span>Sign in through the Polestar proxy. Open the sign-in tab, finish signing in there, then press Reload.</span>

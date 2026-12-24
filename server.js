@@ -373,6 +373,12 @@ const AI_FALCON_SIGNIN_URL = `${AI_FALCON_BASE}/api/v1/auths/firebase-signin`;
 const AI_FALCON_CHAT_URL = `${AI_FALCON_BASE}/api/chat/completions`;
 const AI_FALCON_TOKEN_AGE = 5 * 60 * 60 * 1000;
 const AI_MODELS = [
+  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Frontier models", upstream: "gpt-6-luna", description: "Free model on Duck.ai" },
+  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Frontier models", upstream: "claude-haiku-5-5", description: "Free Anthropic model on Duck.ai" },
+  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Frontier models", upstream: "gpt-5.4-mini", description: "Free OpenAI model on Duck.ai" },
+  { id: "goose-mistral-small", name: "Mistral Small 4", provider: "goose", providerName: "Frontier models", upstream: "mistral-small-2603", description: "Free Mistral model on Duck.ai" },
+  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Frontier models", upstream: "tinfoil/gemma4-31b", description: "Free Google model on Duck.ai" },
+  { id: "goose-gpt-oss-120b", name: "GPT OSS 120B", provider: "goose", providerName: "Frontier models", upstream: "tinfoil/gpt-oss-120b", description: "Free open model on Duck.ai" },
   { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", provider: "obscurify", providerName: "Obscurify.ai", logo: "/obscurify-logo.png", upstream: "deepseek/deepseek-v4-flash", description: "Free guest model · 30 messages per hour" },
   { id: "falcon-7b", name: "Falcon 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-7b-instruct", description: "Falcon-H1 7B Instruct on Falcon Chat (TII)" },
   { id: "falcon-reasoning-7b", name: "Falcon Reasoning 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1r-7b", description: "Falcon-H1R 7B reasoning model on Falcon Chat (TII)" },
@@ -382,14 +388,8 @@ const AI_MODELS = [
   { id: "falcon-arabic-3b", name: "Falcon Arabic 3B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-3b-instruct", description: "Falcon-H1 Arabic 3B on Falcon Chat (TII)" },
   { id: "falcon-arabic-7b", name: "Falcon Arabic 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-7b-instruct", description: "Falcon-H1 Arabic 7B on Falcon Chat (TII)" },
   { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" },
-  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "gpt-6-luna", description: "Free model on Duck.ai through Goose" },
-  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "claude-haiku-5-5", description: "Free Anthropic model on Duck.ai through Goose" },
-  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "gpt-5.4-mini", description: "Free OpenAI model on Duck.ai through Goose" },
-  { id: "goose-mistral-small", name: "Mistral Small 4", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "mistral-small-2603", description: "Free Mistral model on Duck.ai through Goose" },
-  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "tinfoil/gemma4-31b", description: "Free Google model on Duck.ai through Goose" },
-  { id: "goose-gpt-oss-120b", name: "GPT OSS 120B", provider: "goose", providerName: "Duck.ai · Goose", logo: "/goose-logo.svg", upstream: "tinfoil/gpt-oss-120b", description: "Free open model on Duck.ai through Goose" }
 ];
-const AI_DEFAULT_MODEL = "deepseek-v4-flash";
+const AI_DEFAULT_MODEL = "goose-gpt-6-luna";
 const aiFalcon = { token: "", tokenTime: 0, pending: null };
 function aiSendNdjson(response, payload) {
   if (response.destroyed || response.writableEnded) return;
@@ -672,8 +672,8 @@ async function aiHandleGoose(response, model, messages) {
     if (!clientClosed) {
       console.error("[ai] goose error:", error && error.message);
       streamError = error && (error.status === 418 || error.status === 429)
-        ? "Goose (Duck.ai) is busy right now. Wait a minute and try again."
-        : `Goose could not finish: ${(error && error.message) || "request failed"}`;
+        ? "This model is busy right now. Wait a minute and try again."
+        : `The model could not finish: ${(error && error.message) || "request failed"}`;
     }
   }
   clearTimeout(timer);

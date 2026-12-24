@@ -4,9 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#08080c" />
-    <title>Polestar — Private browsing, beautifully arranged</title>
+    <title>New Tab</title>
     <link rel="stylesheet" href="/fonts/polestar-fonts.css" />
-    <link rel="icon" id="page-favicon" type="image/svg+xml" href="/polestar-logo.svg" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/finish.css" />
     <link rel="stylesheet" href="/reference.css" />
@@ -60,10 +59,10 @@
           <button class="bookmark" data-url="https://google.com"><span class="bookmark-icon google">G</span><span>Google</span></button>
           <button class="bookmark" data-url="https://youtube.com"><span class="bookmark-icon youtube">▶</span><span>YouTube</span></button>
         </section>
-        <div class="bottom-dock"><button class="ai-trigger" id="roblox-button" title="Roblox"><i data-lucide="gamepad-2"></i><span>Roblox</span></button><button class="ai-trigger" id="ai-button" title="AI"><i data-lucide="sparkles"></i><span>AI</span></button><button class="settings-trigger" id="settings-button" title="Settings"><i data-lucide="settings-2"></i><span>Settings</span></button><div class="dock-spacer"></div></div>
+        <div class="bottom-dock"><button class="ai-trigger" id="roblox-button" title="Roblox"><img class="dock-icon" src="/roblox-logo.png" alt=""><span>Roblox</span></button><button class="ai-trigger" id="ai-button" title="AI"><i data-lucide="sparkles"></i><span>AI</span></button><button class="settings-trigger" id="settings-button" title="Settings"><i data-lucide="settings-2"></i><span>Settings</span></button><div class="dock-spacer"></div></div>
         <div id="sidebar-resize" class="sidebar-resize" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" tabindex="0"></div>
       </aside>
-      <section class="main-area"><form class="page-address" id="page-address" hidden><div class="page-toolbar"><button type="button" id="page-sidebar" title="Toggle sidebar"><i data-lucide="panel-left"></i></button><button type="button" id="page-back" title="Back"><i data-lucide="arrow-left"></i></button><button type="button" id="page-forward" title="Forward"><i data-lucide="arrow-right"></i></button><button type="button" id="page-reload" title="Reload"><i data-lucide="refresh-cw"></i></button><button type="button" id="page-fullscreen" title="Fullscreen"><i data-lucide="maximize"></i></button></div><div class="page-url"><i data-lucide="search"></i><input id="page-address-input" aria-label="Page address" placeholder="Search or enter URL" /><span class="page-load-line" aria-hidden="true"></span></div><div class="page-actions"><button type="button" id="page-favorite" title="Favorite page"><i data-lucide="star"></i></button><button type="button" id="page-split" title="Split screen"><i data-lucide="columns-2"></i></button></div></form><div class="viewport" id="viewport">
+      <section class="main-area"><form class="page-address" id="page-address" hidden><div class="page-toolbar"><button type="button" id="page-sidebar" title="Toggle sidebar"><i data-lucide="panel-left"></i></button><button type="button" id="page-back" title="Back"><i data-lucide="arrow-left"></i></button><button type="button" id="page-forward" title="Forward"><i data-lucide="arrow-right"></i></button><button type="button" id="page-reload" title="Reload"><i data-lucide="refresh-cw"></i></button><button type="button" id="page-fullscreen" title="Fullscreen"><i data-lucide="maximize"></i></button></div><div class="page-url"><i data-lucide="search"></i><input id="page-address-input" aria-label="Page address" placeholder="Search or enter URL" /></div><div class="page-actions"><button type="button" id="page-favorite" title="Favorite page"><i data-lucide="star"></i></button><button type="button" id="page-split" title="Split screen"><i data-lucide="columns-2"></i></button></div><span class="page-load-line" aria-hidden="true"></span></form><div class="viewport" id="viewport">
         <section class="start-page" id="start-page">
           <div class="aurora aurora-one"></div><div class="aurora aurora-two"></div><div class="aurora aurora-three"></div>
           <div class="start-topline"><time id="clock">00:00</time></div>
@@ -100,12 +99,12 @@
       <div class="settings-pane" data-pane="appearance">
         <p class="setting-title">Theme</p>
         <div class="theme-grid">
-          <label class="theme-card aurora-card"><input name="theme" value="aurora" type="radio" checked><span></span><strong>Aurora</strong></label>
-          <label class="theme-card midnight-card"><input name="theme" value="midnight" type="radio"><span></span><strong>Midnight</strong></label>
-          <label class="theme-card ember-card"><input name="theme" value="ember" type="radio"><span></span><strong>Ember</strong></label>
-          <label class="theme-card frost-card"><input name="theme" value="frost" type="radio"><span></span><strong>Frost</strong></label>
-          <label class="theme-card dark-card"><input name="theme" value="dark" type="radio"><span></span><strong>Dark · Black</strong></label>
-          <label class="theme-card light-card"><input name="theme" value="light" type="radio"><span></span><strong>Light · White</strong></label>
+          <label class="theme-card aurora-card"><input name="theme" value="aurora" type="radio" checked><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Aurora</strong></label>
+          <label class="theme-card midnight-card"><input name="theme" value="midnight" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Midnight</strong></label>
+          <label class="theme-card ember-card"><input name="theme" value="ember" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Ember</strong></label>
+          <label class="theme-card frost-card"><input name="theme" value="frost" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Frost</strong></label>
+          <label class="theme-card dark-card"><input name="theme" value="dark" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Dark · Black</strong></label>
+          <label class="theme-card light-card"><input name="theme" value="light" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Light · White</strong></label>
         </div>
         <label class="toggle-row"><span><strong>Glass effects</strong><small>Use translucent surfaces and background blur.</small></span><input id="glass-toggle" type="checkbox" checked /><b></b></label>
         <label class="toggle-row"><span><strong>Reduced motion</strong><small>Pause ambient aurora movement.</small></span><input id="motion-toggle" type="checkbox" /><b></b></label>
@@ -135,12 +134,12 @@
             <p class="setup-sub">Choose a theme. You can preview and change it anytime in Settings.</p>
           </header>
           <div class="theme-grid setup-themes">
-            <label class="theme-card aurora-card"><input name="setup-theme" value="aurora" type="radio" checked><span></span><strong>Aurora</strong></label>
-            <label class="theme-card midnight-card"><input name="setup-theme" value="midnight" type="radio"><span></span><strong>Midnight</strong></label>
-            <label class="theme-card ember-card"><input name="setup-theme" value="ember" type="radio"><span></span><strong>Ember</strong></label>
-            <label class="theme-card frost-card"><input name="setup-theme" value="frost" type="radio"><span></span><strong>Frost</strong></label>
-            <label class="theme-card dark-card"><input name="setup-theme" value="dark" type="radio"><span></span><strong>Dark · Black</strong></label>
-            <label class="theme-card light-card"><input name="setup-theme" value="light" type="radio"><span></span><strong>Light · White</strong></label>
+            <label class="theme-card aurora-card"><input name="setup-theme" value="aurora" type="radio" checked><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Aurora</strong></label>
+            <label class="theme-card midnight-card"><input name="setup-theme" value="midnight" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Midnight</strong></label>
+            <label class="theme-card ember-card"><input name="setup-theme" value="ember" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Ember</strong></label>
+            <label class="theme-card frost-card"><input name="setup-theme" value="frost" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Frost</strong></label>
+            <label class="theme-card dark-card"><input name="setup-theme" value="dark" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Dark · Black</strong></label>
+            <label class="theme-card light-card"><input name="setup-theme" value="light" type="radio"><span class="theme-preview" aria-hidden="true"><span class="pv-side"></span><span class="pv-bar"></span><span class="pv-tiles"></span></span><strong>Light · White</strong></label>
           </div>
           <footer class="setup-foot"><button class="secondary-button setup-back" id="setup-back" type="button">Back</button><button class="primary-button setup-start" type="submit">Start using Polestar</button></footer>
         </div>

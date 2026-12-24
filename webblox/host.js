@@ -471,17 +471,30 @@ function gameItem(game) {
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
-  const icon = document.createElement("img");
-  icon.alt = "";
-  icon.loading = "lazy";
-  if (game.icon) icon.src = game.icon;
+  const cover = document.createElement("span");
+  cover.className = "launcher-cover";
+  if (game.icon) {
+    const icon = document.createElement("img");
+    icon.alt = "";
+    icon.loading = "lazy";
+    icon.src = game.icon;
+    cover.append(icon);
+  } else {
+    const fallback = document.createElement("span");
+    fallback.className = "fallback";
+    fallback.textContent = String(game.name || "?").trim().charAt(0).toUpperCase() || "?";
+    cover.append(fallback);
+  }
+  const info = document.createElement("span");
+  info.className = "launcher-info";
   const name = document.createElement("span");
   name.className = "name";
   name.textContent = game.name;
   const meta = document.createElement("span");
   meta.className = "meta";
   meta.textContent = [game.creator, Number.isFinite(game.players) ? `${game.players.toLocaleString()} playing` : ""].filter(Boolean).join(" · ");
-  button.append(icon, name, meta);
+  info.append(name, meta);
+  button.append(cover, info);
   button.addEventListener("click", () => play(game.placeId));
   item.append(button);
   return item;
@@ -492,7 +505,15 @@ function showLauncher() {
   const launcher = document.createElement("main");
   launcher.className = "launcher";
   launcher.innerHTML = `
+    <header class="launcher-head">
+      <span class="launcher-mark"><img src="/roblox-logo.png" alt=""></span>
+      <div class="launcher-title">
+        <h1>Roblox</h1>
+        <p>Search games or paste a game link</p>
+      </div>
+    </header>
     <form role="search">
+      <span class="launcher-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
       <input type="search" placeholder="Search games or paste a game link" aria-label="Search games or paste a game link" autocomplete="off" spellcheck="false">
       <button type="submit">Search</button>
     </form>

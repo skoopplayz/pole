@@ -76,11 +76,11 @@
 .internal-panel[data-view="settings"] .settings-pane.active::-webkit-scrollbar { width: 7px; }
 .internal-panel[data-view="settings"] .settings-pane.active::-webkit-scrollbar-thumb { background: #8886; border-radius: 8px; }
 
-/* White progress line on the top (page) search bar while a page loads. */
-.page-url { position: relative; }
+/* White progress line on the bottom edge of the top bar (under the extension icons) while a page loads. */
+#page-address { position: relative; }
 .page-load-line {
-  position: absolute; left: 9px; right: 9px; bottom: 0; height: 2px;
-  border-radius: 99px; background: #fff;
+  position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; z-index: 30;
+  border-radius: 0; background: #fff;
   transform-origin: left center; transform: scaleX(0); opacity: 0;
   pointer-events: none;
 }
@@ -208,7 +208,8 @@ body[data-theme=light] .settings-card .theme-card:has(input:checked) {
 
 /* Proxy engine picker logos. */
 .settings-engine-trigger .proxy-mark,
-.settings-engine-option .proxy-mark { width: 21px; height: 21px; border-radius: 6px; }
+.settings-engine-option .proxy-mark { width: 21px; height: 21px; border-radius: 6px; object-fit: contain; }
+.settings-engine-options img[src$="uv-logo.png"] { padding: 2px; border-radius: 6px; background: #e9e8f4; }
 
 @media (prefers-reduced-motion: reduce) {
   .page-address .page-load-line { animation: none !important; opacity: 0; }
@@ -246,4 +247,116 @@ body.reduce-motion :is(.search-anchor, .toolbar-search-anchor, .tab-item .tab-au
   .roblox-copy span { display: none; }
   .roblox-actions button span { display: none; }
   .roblox-actions button { padding: 0 10px; }
+}
+
+/* Real brand icons for the Roblox dock button, its tab, and the Roblox page header. */
+.sidebar .dock-icon { width: 17px; height: 17px; flex: none; border-radius: 4px; object-fit: contain; display: block; }
+.sidebar.collapsed .dock-icon { width: 18px; height: 18px; }
+.tab-favicon .internal-icon-img { display: block; width: 16px; height: 16px; border-radius: 4px; object-fit: contain; }
+.roblox-mark { background: var(--chrome-tile); border: 1px solid var(--chrome-edge); }
+.roblox-mark img { display: block; width: 26px; height: 26px; border-radius: 6px; object-fit: contain; }
+
+/* Top search bar: no border or outline; it sits on a soft tile instead. */
+#page-address .toolbar-search-anchor .page-url,
+#page-address .toolbar-search-anchor .page-url:focus-within,
+#page-address .toolbar-search-anchor.suggestions-open .page-url {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: #121216;
+}
+body[data-theme=light] #page-address .toolbar-search-anchor .page-url,
+body[data-theme=light] #page-address .toolbar-search-anchor .page-url:focus-within,
+body[data-theme=light] #page-address .toolbar-search-anchor.suggestions-open .page-url {
+  border: 0; background: #efeff2;
+}
+
+/* Theme picker: miniature browser previews instead of plain gradient swatches. */
+.settings-card .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 480px) { .settings-card .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.settings-card .theme-card {
+  position: relative; display: grid; gap: 8px; padding: 8px 8px 10px;
+  border: 1px solid var(--chrome-edge); border-radius: 15px; background: var(--chrome-tile);
+  color: var(--ink); cursor: pointer;
+  transition: transform .3s var(--jelly, ease), border-color .18s ease, background .18s ease, box-shadow .24s ease;
+}
+.settings-card .theme-card > span.theme-preview {
+  position: relative; display: block; height: 86px; overflow: hidden;
+  border: 0; border-radius: 11px; background: var(--pv-bg);
+  box-shadow: inset 0 0 0 1px #ffffff1f, 0 6px 14px #0003;
+  transition: transform .32s var(--jelly, ease);
+}
+.settings-card .theme-card > span.theme-preview::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, #ffffff14, transparent 38%, transparent 70%, #0000002b);
+}
+.theme-preview .pv-side { position: absolute; inset: 0 auto 0 0; width: 27%; background: var(--pv-side); border-right: 1px solid #ffffff1a; }
+.theme-preview .pv-side::before { content: ""; position: absolute; left: 21%; top: 15%; width: 58%; height: 15%; border-radius: 4px; background: var(--pv-accent); opacity: .95; }
+.theme-preview .pv-side::after {
+  content: ""; position: absolute; left: 21%; top: 45%; width: 58%; height: 5px; border-radius: 2px;
+  background: var(--pv-ink); opacity: .5; box-shadow: 0 9px 0 var(--pv-ink), 0 18px 0 var(--pv-ink);
+}
+.theme-preview .pv-bar {
+  position: absolute; left: 36%; right: 10%; top: 19%; height: 17px; border-radius: 99px;
+  background: var(--pv-bar); border: 1px solid var(--pv-ring, #ffffff24); box-shadow: 0 4px 10px #0002;
+}
+.theme-preview .pv-bar::before { content: ""; position: absolute; left: 6px; top: 50%; width: 6px; height: 6px; border-radius: 50%; background: var(--pv-ink); opacity: .55; transform: translateY(-50%); }
+.theme-preview .pv-bar::after { content: ""; position: absolute; right: 4px; top: 3px; bottom: 3px; width: 28px; border-radius: 99px; background: var(--pv-btn, #ffffff26); }
+.theme-preview .pv-tiles {
+  position: absolute; left: 36%; right: 10%; top: 52%; height: 29%; border-radius: 7px;
+  background: linear-gradient(90deg, var(--pv-tile) 0 30%, transparent 30% 33.5%, var(--pv-tile) 33.5% 66.5%, transparent 66.5% 70%, var(--pv-tile) 70% 100%);
+}
+.settings-card .theme-card strong {
+  text-align: center; color: color-mix(in srgb, var(--ink) 86%, transparent);
+  font-size: 11.5px; font-weight: 500; letter-spacing: .005em;
+}
+.settings-card .theme-card::after {
+  content: ""; position: absolute; top: 14px; right: 14px; width: 20px; height: 20px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: var(--pv-check, #fff); color: var(--pv-check-ink, #111);
+  font-size: 12px; font-weight: 800; line-height: 1; pointer-events: none;
+  opacity: 0; transform: scale(.55); transition: opacity .18s ease, transform .28s var(--jelly, ease);
+  box-shadow: 0 4px 10px #0005;
+}
+.settings-card .theme-card:has(input:checked)::after { content: "✓"; opacity: 1; transform: scale(1); }
+.settings-card .theme-card:hover {
+  transform: translateY(-2px); border-color: color-mix(in srgb, var(--pv-accent) 45%, var(--chrome-edge));
+  background: color-mix(in srgb, var(--pv-accent) 7%, var(--chrome-tile));
+}
+.settings-card .theme-card:hover > span.theme-preview { transform: scale(1.015); }
+.settings-card .theme-card:has(input:checked),
+body[data-theme=light] .settings-card .theme-card:has(input:checked) {
+  border-color: color-mix(in srgb, var(--pv-accent) 62%, transparent);
+  background: color-mix(in srgb, var(--pv-accent) 11%, var(--chrome-tile));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-accent) 22%, transparent), 0 12px 24px -14px color-mix(in srgb, var(--pv-accent) 55%, #000);
+}
+.settings-card .theme-card:has(input:checked) strong { color: var(--ink); font-weight: 600; }
+.settings-card .theme-card input:focus-visible + span.theme-preview { outline: 2px solid var(--pv-accent); outline-offset: 2px; }
+body[data-theme=light] .settings-card .theme-card strong { color: #555; }
+body[data-theme=light] .settings-card .theme-card:has(input:checked) strong { color: #111; }
+.light-card .pv-side { border-right-color: #00000012; }
+
+.aurora-card {
+  --pv-bg: radial-gradient(95% 95% at 82% 0%, #b56cff 0%, #6d28d9 30%, transparent 64%), radial-gradient(80% 85% at 10% 100%, #3b147a 0%, transparent 66%), linear-gradient(150deg, #1c0d37 0%, #0a0613 100%);
+  --pv-side: #110923d9; --pv-bar: #ffffff2b; --pv-ring: #ffffff30; --pv-btn: #ffffff26; --pv-tile: #ffffff24; --pv-ink: #ffffff; --pv-accent: #bca7ff; --pv-check: #c9b8ff; --pv-check-ink: #1b1130;
+}
+.midnight-card {
+  --pv-bg: radial-gradient(95% 95% at 82% 0%, #2e7bff 0%, #16416b 34%, transparent 66%), linear-gradient(150deg, #07192e 0%, #040a12 100%);
+  --pv-side: #061324d9; --pv-bar: #ffffff26; --pv-ring: #ffffff2b; --pv-btn: #ffffff24; --pv-tile: #ffffff20; --pv-ink: #ffffff; --pv-accent: #69adff; --pv-check: #7cb8ff; --pv-check-ink: #061326;
+}
+.ember-card {
+  --pv-bg: radial-gradient(95% 95% at 82% 0%, #ff7a45 0%, #ad4833 32%, transparent 64%), linear-gradient(150deg, #2b100d 0%, #140707 100%);
+  --pv-side: #1b0a09d9; --pv-bar: #ffffff26; --pv-ring: #ffffff2b; --pv-btn: #ffffff24; --pv-tile: #ffffff20; --pv-ink: #fff3ec; --pv-accent: #ff9a75; --pv-check: #ffab8a; --pv-check-ink: #2b120c;
+}
+.frost-card {
+  --pv-bg: radial-gradient(90% 95% at 80% 0%, #eef5ff 0%, #9fb8ee 36%, #6279b6 72%, #3c4a76 100%);
+  --pv-side: #f4f8ff42; --pv-bar: #ffffff4d; --pv-ring: #ffffff80; --pv-btn: #ffffff59; --pv-tile: #ffffff4d; --pv-ink: #ffffff; --pv-accent: #dbe8ff; --pv-check: #ffffff; --pv-check-ink: #24314f;
+}
+.dark-card {
+  --pv-bg: radial-gradient(90% 90% at 78% 0%, #2b2b30 0%, #131316 42%, transparent 70%), linear-gradient(150deg, #0d0d0f 0%, #000 100%);
+  --pv-side: #0a0a0bd9; --pv-bar: #ffffff17; --pv-ring: #ffffff29; --pv-btn: #ffffff17; --pv-tile: #ffffff14; --pv-ink: #ffffff; --pv-accent: #d4d4d8; --pv-check: #f4f4f5; --pv-check-ink: #09090b;
+}
+.light-card {
+  --pv-bg: radial-gradient(90% 90% at 82% 0%, #ffffff 0%, transparent 60%), linear-gradient(150deg, #fafafb 0%, #e7e7eb 100%);
+  --pv-side: #f1f1f4; --pv-bar: #ffffff; --pv-ring: #0000001c; --pv-btn: #00000010; --pv-tile: #0000000e; --pv-ink: #17171c; --pv-accent: #17171c; --pv-check: #17171c; --pv-check-ink: #ffffff;
 }
