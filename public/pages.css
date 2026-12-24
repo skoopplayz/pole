@@ -368,7 +368,7 @@ body.reduce-motion :is(.cloud-skeleton,.cloud-cover-placeholder,.cloud-cover-pla
 }
 .kyro-loader-text:empty { display:none; }
 .kyro-loader-actions {
-  position:absolute; left:0; right:0; bottom:20px;
+  position:absolute; left:0; right:0; bottom:20px; z-index:2;
   display:flex; justify-content:center; gap:8px;
 }
 .kyro-loader-actions button {
@@ -385,6 +385,20 @@ body[data-theme=light] .kyro-loader-actions .kyro-loader-retry:hover { backgroun
 .kyro-loader-actions button[hidden] { display:none; }
 .kyro-loader.has-error .kyro-loader-spinner { border-color:color-mix(in srgb,#e97070 30%,transparent); border-top-color:#e97070; animation:none; }
 .kyro-loader.has-error .kyro-loader-text { color:#e97070; font-weight:500; }
+/* Light mode: a strong frosted scrim over the game cover keeps the loader easy to read. */
+body[data-theme=light] .kyro-loader {
+  background:
+    radial-gradient(ellipse at 50% 18%,color-mix(in srgb,#171717 6%,transparent),transparent 58%),
+    radial-gradient(ellipse at 70% 120%,color-mix(in srgb,#171717 5%,transparent),transparent 62%),
+    #fafafc;
+}
+body[data-theme=light] .kyro-loader-bg { opacity:.28; }
+body[data-theme=light] .kyro-loader::before { background:color-mix(in srgb,#fafafc 82%,transparent); }
+body[data-theme=light] .kyro-loader-spinner { border-color:#17171747; border-top-color:#171717; }
+body[data-theme=light] .kyro-loader-text { color:#111111; font-size:14px; font-weight:600; letter-spacing:-.01em; text-shadow:0 1px 10px #fafafc, 0 0 3px #fafafc; }
+body[data-theme=light] .kyro-loader-actions button { border-color:#1717173d; box-shadow:0 8px 22px #00000024; font-weight:600; }
+body[data-theme=light] .kyro-loader.has-error .kyro-loader-spinner { border-color:color-mix(in srgb,#c0392b 25%,transparent); border-top-color:#c0392b; }
+body[data-theme=light] .kyro-loader.has-error .kyro-loader-text { color:#c0392b; }
 .kyro-live-bar {
   position:absolute; top:0; left:0; right:0; z-index:3; display:flex; align-items:center; gap:10px; height:42px;
   padding:0 10px 0 14px; background:var(--chrome-panel); border-bottom:1px solid var(--chrome-edge);
