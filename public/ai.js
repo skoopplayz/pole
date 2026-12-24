@@ -106,7 +106,6 @@ function renderCodeBlock(code, language) {
   return `<div class="ai-code"${languageAttr}>
     <div class="ai-code-bar"><span class="ai-code-lang">${label}</span>${runButton}</div>
     <pre><code${language ? ` data-language="${escapeHtml(language)}"` : ""}>${escapeHtml(code)}</code></pre>
-    <div class="ai-code-preview" hidden><iframe title="Code preview" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe></div>
   </div>`;
 }
 
@@ -328,23 +327,40 @@ function makeSkeleton() {
 export function createAiPage({ icon, onRender }) {
   const page = document.createElement("section");
   page.className = "ai-page";
-  page.innerHTML = `<header class="ai-toolbar">
-    <div class="ai-model">
-      <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
-      <div class="ai-model-menu" role="listbox" hidden></div>
-    </div>
-    <button class="ai-clear" type="button" aria-label="Clear chat"><span class="ai-clear-icon"></span><span>Clear chat</span></button>
-  </header>
-  <div class="ai-state" role="status">Loading models…</div>
-  <div class="ai-thread" aria-live="polite"></div>
-  <form class="ai-composer" autocomplete="off">
-    <textarea rows="1" maxlength="16000" placeholder="Type a prompt" aria-label="Prompt"></textarea>
-    <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
-  </form>`;
+  page.innerHTML = `<div class="ai-main">
+    <header class="ai-toolbar">
+      <div class="ai-model">
+        <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><img class="ai-model-maker" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
+        <div class="ai-model-menu" role="listbox" hidden></div>
+      </div>
+      <button class="ai-clear" type="button" aria-label="Clear chat"><span class="ai-clear-icon"></span><span>Clear chat</span></button>
+    </header>
+    <div class="ai-state" role="status">Loading models…</div>
+    <div class="ai-thread" aria-live="polite"></div>
+    <form class="ai-composer" autocomplete="off">
+      <textarea rows="1" maxlength="16000" placeholder="Type a prompt" aria-label="Prompt"></textarea>
+      <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </form>
+  </div>
+  <aside class="ai-preview-pane" hidden>
+    <header class="ai-preview-head">
+      <div class="ai-preview-title"><span class="ai-preview-label">Preview</span><span class="ai-preview-lang"></span></div>
+      <div class="ai-preview-actions">
+        <button class="ai-preview-reload" type="button" title="Reload preview" aria-label="Reload preview"><i data-lucide="refresh-cw"></i></button>
+        <button class="ai-preview-close" type="button" title="Close preview" aria-label="Close preview"><i data-lucide="x"></i></button>
+      </div>
+    </header>
+    <iframe class="ai-preview-frame" title="Code preview" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe>
+  </aside>`;
   page.querySelector(".ai-clear-icon").append(icon("trash"));
   const modelTrigger = page.querySelector(".ai-model-trigger");
   const modelLogo = page.querySelector(".ai-model-logo");
+  const modelMaker = page.querySelector(".ai-model-maker");
   const modelLabel = page.querySelector(".ai-model-label");
+  const previewPane = page.querySelector(".ai-preview-pane");
+  const previewFrame = page.querySelector(".ai-preview-frame");
+  const previewLang = page.querySelector(".ai-preview-lang");
+  const previewState = { block: null, button: null, code: "", language: "" };
   modelTrigger.append(icon("chevron-down"));
   const modelMenu = page.querySelector(".ai-model-menu");
   const state = page.querySelector(".ai-state");
@@ -508,6 +524,14 @@ export function createAiPage({ icon, onRender }) {
       } else {
         modelLogo.hidden = true;
       }
+      if (model.makerLogo) {
+        modelMaker.src = model.makerLogo;
+        modelMaker.alt = model.maker ? `${model.maker} logo` : "";
+        modelMaker.title = model.maker || "";
+        modelMaker.hidden = false;
+      } else {
+        modelMaker.hidden = true;
+      }
     }
     for (const button of modelMenu.querySelectorAll("[data-model]")) button.setAttribute("aria-selected", String(button.dataset.model === stateData.model));
   }
@@ -553,6 +577,14 @@ export function createAiPage({ icon, onRender }) {
         const small = document.createElement("small");
         small.textContent = model.description || "";
         label.append(strong, small);
+        if (model.makerLogo) {
+          const maker = document.createElement("img");
+          maker.className = "ai-maker-logo";
+          maker.src = model.makerLogo;
+          maker.alt = model.maker ? `${model.maker} logo` : "";
+          maker.title = model.maker || "";
+          button.append(maker);
+        }
         button.append(label, icon("check"));
         button.onclick = () => {
           stateData.model = model.id;
@@ -775,28 +807,54 @@ export function createAiPage({ icon, onRender }) {
     return loading;
   }
 
+  function resetRunButton() {
+    if (!previewState.button) return;
+    previewState.button.setAttribute("aria-expanded", "false");
+    previewState.button.textContent = "Run";
+    previewState.block?.classList.remove("is-open");
+  }
+  function closePreview() {
+    resetRunButton();
+    previewPane.hidden = true;
+    page.classList.remove("preview-open");
+    previewState.block = null;
+    previewState.button = null;
+    previewState.code = "";
+    previewState.language = "";
+    try { previewFrame.srcdoc = ""; } catch {}
+  }
+  function showPreview(block, button) {
+    const codeNode = block.querySelector("pre code");
+    if (!codeNode) return;
+    previewState.block = block;
+    previewState.button = button;
+    previewState.code = codeNode.textContent || "";
+    previewState.language = block.dataset.language || "";
+    previewFrame.srcdoc = buildPreview(previewState.code, previewState.language);
+    previewLang.textContent = previewState.language ? previewState.language.toUpperCase() : "HTML";
+    previewPane.hidden = false;
+    page.classList.add("preview-open");
+    block.classList.add("is-open");
+    button.setAttribute("aria-expanded", "true");
+    button.textContent = "Hide";
+  }
   thread.addEventListener("click", (event) => {
     const button = event.target.closest(".ai-code-run");
     if (!button) return;
     const block = button.closest(".ai-code");
-    const preview = block.querySelector(".ai-code-preview");
-    const frame = preview.querySelector("iframe");
-    const codeNode = block.querySelector("pre code");
-    if (!preview || !frame || !codeNode) return;
-    if (!preview.hidden) {
-      preview.hidden = true;
-      block.classList.remove("is-open");
-      button.setAttribute("aria-expanded", "false");
-      button.textContent = "Run";
-      try { frame.srcdoc = ""; } catch {}
+    if (!block) return;
+    if (previewState.block === block && !previewPane.hidden) {
+      closePreview();
       return;
     }
-    frame.srcdoc = buildPreview(codeNode.textContent, block.dataset.language || "");
-    preview.hidden = false;
-    block.classList.add("is-open");
-    button.setAttribute("aria-expanded", "true");
-    button.textContent = "Hide";
+    resetRunButton();
+    showPreview(block, button);
   });
+  page.querySelector(".ai-preview-close").onclick = closePreview;
+  page.querySelector(".ai-preview-reload").onclick = () => {
+    if (!previewState.block) return;
+    previewFrame.srcdoc = buildPreview(previewState.code, previewState.language);
+  };
 
   modelTrigger.onclick = () => {
     modelMenu.hidden = !modelMenu.hidden;

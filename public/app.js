@@ -4,6 +4,7 @@ import { connectFallback, createFallbackFrame } from "./fallback.js";
 import { createCloudPage } from "./cloud.js";
 import { createAiPage } from "./ai.js";
 import { createRobloxPage } from "./roblox.js";
+import { createExtensionsPage } from "./extensions.js";
 import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
@@ -81,12 +82,12 @@ function finishBootIfReady() {
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
-function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai", "polestar://roblox"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
+function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai", "polestar://roblox", "polestar://extensions"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
-const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", settings: "Settings" };
-function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
+const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", extensions: "Extensions", settings: "Settings" };
+function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|extensions|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
 function internalTitle(internal) { return INTERNAL_TITLES[internal] || internal || ""; }
-function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : "settings-2"; }
+function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : internal === "extensions" ? "puzzle" : "settings-2"; }
 function internalIconMarkup(internal) { return internal === "roblox" ? '<img class="internal-icon-img" src="/roblox-logo.png" alt="">' : `<i data-lucide="${internalIcon(internal)}"></i>`; }
 function faviconForUrl(url) {
   try {
@@ -99,7 +100,7 @@ function isInstagramUrl(url) { try { return /(^|\.)instagram\.com$/i.test(new UR
 function isGoogleUrl(url) { try { return /(^|\.)google\.(com|[a-z]{2,3}(\.[a-z]{2})?)$/i.test(new URL(url).hostname); } catch { return false; } }
 function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
-function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; }
+function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
 function setStartPlaceholder() { const name = settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine === "google" ? "Google" : "Brave"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
 const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
@@ -422,10 +423,44 @@ const ai = createAiPage({
   onRender: renderIcons
 });
 const roblox = createRobloxPage({
-  openProxyLogin: () => { createTab("https://www.roblox.com/login"); }
+  openProxyLogin: () => { createTab("https://www.roblox.com/login"); },
+  getTheme: () => settings.theme
+});
+const extensions = createExtensionsPage({
+  getInstalled: () => sapphire?.getInstalledExtensions() || [],
+  onInstall: async (item) => {
+    if (!sapphire || !engineReady) throw new Error("Proxy is not ready. Reload Polestar and try again.");
+    const response = await fetch(`/api/webstore/install?id=${encodeURIComponent(item.id)}`);
+    if (!response.ok) {
+      let detail = "Chrome Web Store download failed. Try again.";
+      try { const data = await response.json(); if (data && data.error) detail = data.error; } catch {}
+      throw new Error(detail);
+    }
+    const installedId = await sapphire.installExtension(await response.arrayBuffer(), `${item.id}.crx`);
+    renderExtensionToolbar();
+    return installedId;
+  },
+  onToggle: async (extension) => {
+    if (!sapphire) throw new Error("Proxy is not ready. Reload Polestar and try again.");
+    await sapphire.setExtensionEnabled(extension.id, !extension.enabled);
+    renderExtensionToolbar();
+  },
+  onUninstall: async (extension) => {
+    if (!sapphire) throw new Error("Proxy is not ready. Reload Polestar and try again.");
+    await sapphire.uninstallExtension(extension.id);
+    renderExtensionToolbar();
+  },
+  icon: name => {
+    const element = document.createElement("i");
+    element.dataset.lucide = name;
+    return element;
+  },
+  onRender: renderIcons
 });
 const robloxButton = document.querySelector("#roblox-button");
 if (robloxButton) robloxButton.onclick = () => openInternal("roblox");
+const extensionsButton = document.querySelector("#extensions-button");
+if (extensionsButton) extensionsButton.onclick = () => openInternal("extensions");
 gamesButton.onclick = () => openInternal("cloud");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if ((engineReady || settings.proxyEngine === "invisiproxy") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1);   if (tab.frame) removeTabFrame(tab); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
@@ -1200,7 +1235,7 @@ initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
-    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://roblox", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
+    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://roblox", "polestar://kyro", "polestar://games", "polestar://ai", "polestar://extensions"].includes(saved.url))) continue;
     const restoredInternal = internalFromUrl(saved.url);
     const restoredUrl = restoredInternal ? "polestar://" + restoredInternal : saved.url;
     tabs.push({ id: `tab-${++tabCount}`, url: restoredUrl, title: restoredInternal ? internalTitle(restoredInternal) : saved.isNewTab ? "New Tab" : (saved.title || "New Tab"), internal: restoredInternal, gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: restoredInternal ? false : Boolean(saved.isNewTab), frame: null });
@@ -1212,7 +1247,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));
@@ -1460,12 +1495,13 @@ async function initializeSapphire() {
       await sapphire.uninstallExtension(extension.id);
     }
   }
-  sapphire.onChange(() => { renderExtensionToolbar(); updateCatalogInstallButton(); });
+  sapphire.onChange(() => { renderExtensionToolbar(); updateCatalogInstallButton(); extensions.refresh(); });
   renderExtensionToolbar();
   updateCatalogInstallButton();
+  extensions.refresh();
   void installDefaultExtensions();
 }
-document.querySelector("#open-web-store").addEventListener("click", () => { document.querySelector("#more-menu").hidden = true; openCatalog(); });
+document.querySelector("#open-web-store").addEventListener("click", () => { document.querySelector("#more-menu").hidden = true; openInternal("extensions"); });
 const engineMenu = document.querySelector("#engine-menu");
 const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"] };
 function renderSettingsEngines() {
@@ -2053,6 +2089,21 @@ const toolbarSuggestions = bindSuggestions({
   ...suggestionOptions, input: pageInput, list: pageSuggestions, surface: toolbarSearchAnchor
 });
 pageInput.addEventListener("blur", () => { pageInput.value = addressLabel(activeTab()); });
+function internalViewNodes() {
+  return { cloud: cloud.page, ai: ai.page, roblox: roblox.page, extensions: extensions.page, settings: elements.settingsForm };
+}
+function showInternalView(name) {
+  const views = internalViewNodes();
+  const target = views[name] || elements.settingsForm;
+  for (const node of Object.values(views)) {
+    if (node === target) {
+      if (!internalPanel.contains(node)) internalPanel.append(node);
+      node.hidden = false;
+    } else if (internalPanel.contains(node)) {
+      node.hidden = true;
+    }
+  }
+}
 const originalSwitchTab = switchTab;
 switchTab = function(id) {
   closeExtensionPopup();
@@ -2063,10 +2114,11 @@ switchTab = function(id) {
   internalPanel.hidden = !current?.internal;
   internalPanel.dataset.view = current?.internal || "";
   if (current?.internal) {
-    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : current.internal === "roblox" ? roblox.page : elements.settingsForm);
+    showInternalView(current.internal);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
-    else if (current.internal === "roblox") { renderIcons(); }
+    else if (current.internal === "roblox") { renderIcons(); roblox.applyTheme(settings.theme); }
+    else if (current.internal === "extensions") { renderIcons(); extensions.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
   if (activeTab()?.isNewTab) renderRecents();

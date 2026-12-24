@@ -373,21 +373,21 @@ const AI_FALCON_SIGNIN_URL = `${AI_FALCON_BASE}/api/v1/auths/firebase-signin`;
 const AI_FALCON_CHAT_URL = `${AI_FALCON_BASE}/api/chat/completions`;
 const AI_FALCON_TOKEN_AGE = 5 * 60 * 60 * 1000;
 const AI_MODELS = [
-  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Frontier models", upstream: "gpt-6-luna", description: "Free model on Duck.ai" },
-  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Frontier models", upstream: "claude-haiku-5-5", description: "Free Anthropic model on Duck.ai" },
-  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Frontier models", upstream: "gpt-5.4-mini", description: "Free OpenAI model on Duck.ai" },
-  { id: "goose-mistral-small", name: "Mistral Small 4", provider: "goose", providerName: "Frontier models", upstream: "mistral-small-2603", description: "Free Mistral model on Duck.ai" },
-  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Frontier models", upstream: "tinfoil/gemma4-31b", description: "Free Google model on Duck.ai" },
-  { id: "goose-gpt-oss-120b", name: "GPT OSS 120B", provider: "goose", providerName: "Frontier models", upstream: "tinfoil/gpt-oss-120b", description: "Free open model on Duck.ai" },
-  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", provider: "obscurify", providerName: "Obscurify.ai", logo: "/obscurify-logo.png", upstream: "deepseek/deepseek-v4-flash", description: "Free guest model · 30 messages per hour" },
-  { id: "falcon-7b", name: "Falcon 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-7b-instruct", description: "Falcon-H1 7B Instruct on Falcon Chat (TII)" },
-  { id: "falcon-reasoning-7b", name: "Falcon Reasoning 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1r-7b", description: "Falcon-H1R 7B reasoning model on Falcon Chat (TII)" },
-  { id: "falcon-intelligent-qa", name: "Falcon Intelligent QA", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-intelligent-qa", description: "Falcon Intelligent QA on Falcon Chat (TII)" },
-  { id: "falcon-emirati-7b", name: "Falcon Emirati 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-7b-emirati", description: "Falcon-Emirati 7B on Falcon Chat (TII)" },
-  { id: "falcon-vision-7b", name: "Falcon 3 Vision 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon3-vision-7b-instruct", description: "Falcon 3 Vision 7B on Falcon Chat (TII)" },
-  { id: "falcon-arabic-3b", name: "Falcon Arabic 3B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-3b-instruct", description: "Falcon-H1 Arabic 3B on Falcon Chat (TII)" },
-  { id: "falcon-arabic-7b", name: "Falcon Arabic 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-7b-instruct", description: "Falcon-H1 Arabic 7B on Falcon Chat (TII)" },
-  { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" },
+  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "gpt-6-luna", description: "Free OpenAI model on Duck.ai" },
+  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Anthropic", makerLogo: "/anthropic-logo.svg", upstream: "claude-haiku-5-5", description: "Free Anthropic model on Duck.ai" },
+  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "gpt-5.4-mini", description: "Free OpenAI model on Duck.ai" },
+  { id: "goose-mistral-small", name: "Mistral Small 4", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Mistral AI", makerLogo: "/mistral-logo.svg", upstream: "mistral-small-2603", description: "Free Mistral model on Duck.ai" },
+  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Google", makerLogo: "/google-logo.svg", upstream: "tinfoil/gemma4-31b", description: "Free Google model on Duck.ai" },
+  { id: "goose-gpt-oss-120b", name: "GPT OSS 120B", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "tinfoil/gpt-oss-120b", description: "Free open OpenAI model on Duck.ai" },
+  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", provider: "obscurify", providerName: "Obscurify.ai", logo: "/obscurify-logo.png", maker: "DeepSeek", makerLogo: "/deepseek-logo.svg", upstream: "deepseek/deepseek-v4-flash", description: "Free guest model · 30 messages per hour" },
+  { id: "falcon-7b", name: "Falcon 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-7b-instruct", description: "Falcon-H1 7B Instruct on Falcon Chat (TII)" },
+  { id: "falcon-reasoning-7b", name: "Falcon Reasoning 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1r-7b", description: "Falcon-H1R 7B reasoning model on Falcon Chat (TII)" },
+  { id: "falcon-intelligent-qa", name: "Falcon Intelligent QA", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-intelligent-qa", description: "Falcon Intelligent QA on Falcon Chat (TII)" },
+  { id: "falcon-emirati-7b", name: "Falcon Emirati 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-7b-emirati", description: "Falcon-Emirati 7B on Falcon Chat (TII)" },
+  { id: "falcon-vision-7b", name: "Falcon 3 Vision 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon3-vision-7b-instruct", description: "Falcon 3 Vision 7B on Falcon Chat (TII)" },
+  { id: "falcon-arabic-3b", name: "Falcon Arabic 3B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-arabic-3b-instruct", description: "Falcon-H1 Arabic 3B on Falcon Chat (TII)" },
+  { id: "falcon-arabic-7b", name: "Falcon Arabic 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-arabic-7b-instruct", description: "Falcon-H1 Arabic 7B on Falcon Chat (TII)" },
+  { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" },
 ];
 const AI_DEFAULT_MODEL = "goose-gpt-6-luna";
 const aiFalcon = { token: "", tokenTime: 0, pending: null };
@@ -685,7 +685,7 @@ async function aiHandleGoose(response, model, messages) {
 app.get("/api/ai/models", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.json({
-    models: AI_MODELS.map(({ id, name, provider, providerName, logo, description }) => ({ id, name, provider, providerName, logo, description })),
+    models: AI_MODELS.map(({ id, name, provider, providerName, logo, maker, makerLogo, description }) => ({ id, name, provider, providerName, logo, maker, makerLogo, description })),
     default: AI_DEFAULT_MODEL
   });
 });
@@ -733,6 +733,121 @@ if (kyroCatalog) {
 const catalogSources = {
   ublock: { repo: "uBlockOrigin/uBOL-home", asset: /^uBOLite_.+\.chromium\.zip$/i }
 };
+// Chrome Web Store search, icons and CRX downloads. Sapphire unpacks the CRX
+// and keeps the store extension id from its header.
+const webstoreSearchCache = new Map();
+function webstoreIconPath(value) {
+  return typeof value === "string" && /^https:\/\/lh[0-9]\.googleusercontent\.com\//i.test(value)
+    ? `/api/webstore/icon?url=${encodeURIComponent(value)}` : null;
+}
+function webstoreHtmlData(html) {
+  const arrays = [];
+  const marker = /AF_initDataCallback\(\{key: '[^']+', hash: '[^']*', data:/g;
+  let match;
+  while ((match = marker.exec(html))) {
+    const start = marker.lastIndex;
+    let index = start, depth = 0, inString = false, escaped = false;
+    for (; index < html.length; index += 1) {
+      const char = html[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === "[" || char === "{") depth += 1;
+      else if (char === "]" || char === "}") {
+        depth -= 1;
+        if (depth === 0) { index += 1; break; }
+      }
+    }
+    try { arrays.push(JSON.parse(html.slice(start, index))); } catch {}
+    marker.lastIndex = Math.max(index, start);
+  }
+  return arrays;
+}
+function parseWebstoreSearch(html) {
+  const results = [];
+  const seen = new Set();
+  const pending = webstoreHtmlData(html);
+  while (pending.length && results.length < 24) {
+    const value = pending.shift();
+    if (!Array.isArray(value)) continue;
+    const itemIcon = webstoreIconPath(value[5]) || webstoreIconPath(value[1]);
+    if (value.length > 6 && typeof value[0] === "string" && /^[a-p]{32}$/.test(value[0]) && typeof value[2] === "string" && itemIcon) {
+      if (!seen.has(value[0]) && value[2].trim()) {
+        seen.add(value[0]);
+        results.push({
+          id: value[0],
+          name: value[2].trim(),
+          rating: typeof value[3] === "number" && Number.isFinite(value[3]) ? Math.round(value[3] * 10) / 10 : null,
+          ratings: Number.isFinite(value[4]) ? value[4] : 0,
+          users: Number.isFinite(value[14]) ? value[14] : 0,
+          description: typeof value[6] === "string" ? value[6] : "",
+          icon: itemIcon
+        });
+      }
+      continue;
+    }
+    for (const child of value) if (Array.isArray(child)) pending.push(child);
+  }
+  return results;
+}
+app.get("/api/webstore/search", async (request, response) => {
+  const query = String(request.query.q || "").trim().slice(0, 120);
+  response.setHeader("Cache-Control", "no-store");
+  if (!query) return response.json({ results: [] });
+  const now = Date.now();
+  const cached = webstoreSearchCache.get(query);
+  if (cached && cached.until > now) return response.json({ results: cached.results });
+  try {
+    const upstream = await fetch(`https://chromewebstore.google.com/search/${encodeURIComponent(query)}?hl=en&gl=US`, {
+      headers: { "User-Agent": AI_USER_AGENT, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
+    const results = parseWebstoreSearch(await upstream.text());
+    webstoreSearchCache.set(query, { until: now + 5 * 60 * 1000, results });
+    if (webstoreSearchCache.size > 60) webstoreSearchCache.delete(webstoreSearchCache.keys().next().value);
+    response.json({ results });
+  } catch (error) {
+    console.error("Polestar Web Store search failed:", error && error.message);
+    response.status(502).json({ error: "The Chrome Web Store search is unavailable. Try again." });
+  }
+});
+app.get("/api/webstore/icon", async (request, response) => {
+  let target;
+  try { target = new URL(String(request.query.url || "")); } catch { return response.sendStatus(400); }
+  if (target.protocol !== "https:" || !/^lh[0-9]\.googleusercontent\.com$/i.test(target.hostname)) return response.sendStatus(400);
+  try {
+    const upstream = await fetch(target, { headers: { "User-Agent": AI_USER_AGENT, Accept: "image/*" }, signal: AbortSignal.timeout(15000) });
+    if (!upstream.ok) return response.sendStatus(upstream.status === 404 ? 404 : 502);
+    const type = upstream.headers.get("content-type") || "";
+    if (!/^image\//i.test(type)) return response.sendStatus(415);
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    if (bytes.length > 2_000_000) return response.sendStatus(413);
+    response.setHeader("Cache-Control", "public, max-age=86400");
+    response.type(type).send(bytes);
+  } catch { response.sendStatus(502); }
+});
+app.get("/api/webstore/install", async (request, response) => {
+  const id = String(request.query.id || "").trim();
+  if (!/^[a-p]{32}$/.test(id)) return response.status(400).json({ error: "Invalid extension id." });
+  try {
+    const target = `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=131.0&acceptformat=crx2,crx3&x=${encodeURIComponent(`id=${id}&uc`)}`;
+    const upstream = await fetch(target, { headers: { "User-Agent": AI_USER_AGENT }, redirect: "follow", signal: AbortSignal.timeout(45000) });
+    if (!upstream.ok) throw new Error(`Chrome Web Store answered HTTP ${upstream.status}`);
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    if (!bytes.length || bytes.length > 80_000_000) throw new Error("Extension package is empty or too large.");
+    const magic = bytes.subarray(0, 4).toString("latin1");
+    if (magic !== "Cr24" && magic !== "PK\x03\x04") throw new Error("Chrome Web Store did not return an extension package.");
+    response.type("application/x-chrome-extension").set("Cache-Control", "no-store").set("Content-Disposition", `attachment; filename="${id}.crx"`).send(bytes);
+  } catch (error) {
+    console.error("Polestar Web Store download failed:", error && error.message);
+    response.status(502).json({ error: error.message || "Chrome Web Store download failed. Try again." });
+  }
+});
 app.get("/api/catalog/:id", async (request, response) => {
   const source = Object.hasOwn(catalogSources, request.params.id) ? catalogSources[request.params.id] : null;
   if (!source) return response.sendStatus(404);

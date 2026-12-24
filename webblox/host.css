@@ -1,6 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #080808;
+  --bg: #08080c;
   --panel: #121216;
   --tile: #17171b;
   --raised: #1c1c22;
@@ -9,7 +9,118 @@
   --ink: #f5f4fa;
   --muted: #9896a4;
   --accent: #b5a0ff;
+  --field-bg: rgba(19, 19, 24, 0.9);
+  --field-focus: rgba(21, 21, 27, 0.94);
+  --btn-bg: #f5f4fa;
+  --btn-ink: #111111;
+  --btn-hover-bg: #ffffff;
+  --cover-bg: linear-gradient(150deg, #201c2e 0%, #131218 100%);
+  --scrim: rgba(5, 5, 7, 0.72);
+  --shadow: #0009;
+  --overlay-bg: radial-gradient(ellipse at 50% 0%, #1a1226 0%, #0c0c0f 46%, #080808 100%);
+  --launch-bg:
+    radial-gradient(ellipse 70% 50% at 18% -8%, #371174 0%, transparent 62%),
+    radial-gradient(ellipse 55% 42% at 88% 0%, #1c0f3c 0%, transparent 60%),
+    #08080c;
   --jelly: cubic-bezier(.34, 1.56, .64, 1);
+}
+:root[data-theme=midnight] {
+  --bg: #07101c;
+  --panel: #0d1b2d;
+  --tile: #12243a;
+  --raised: #17304b;
+  --edge: #ffffff1c;
+  --edge-strong: #ffffff30;
+  --ink: #f4f8ff;
+  --muted: #9aa7bc;
+  --accent: #56a3ff;
+  --field-bg: rgba(10, 25, 43, 0.9);
+  --field-focus: rgba(13, 30, 51, 0.95);
+  --cover-bg: linear-gradient(150deg, #163050 0%, #0b1626 100%);
+  --overlay-bg: radial-gradient(ellipse at 50% 0%, #123a66 0%, #0a1626 46%, #07101c 100%);
+  --launch-bg:
+    radial-gradient(ellipse 70% 50% at 18% -8%, #0f4a8a 0%, transparent 62%),
+    radial-gradient(ellipse 55% 42% at 88% 0%, #0b2a4d 0%, transparent 60%),
+    #07101c;
+}
+:root[data-theme=ember] {
+  --bg: #180909;
+  --panel: #241211;
+  --tile: #2e1715;
+  --raised: #3a1c19;
+  --edge: #ffffff1c;
+  --edge-strong: #ffffff30;
+  --ink: #fff3ec;
+  --muted: #b59c94;
+  --accent: #ff8c63;
+  --field-bg: rgba(34, 16, 14, 0.9);
+  --field-focus: rgba(42, 20, 17, 0.95);
+  --cover-bg: linear-gradient(150deg, #40201b 0%, #1d0e0c 100%);
+  --overlay-bg: radial-gradient(ellipse at 50% 0%, #4a1d12 0%, #200e0c 46%, #180909 100%);
+  --launch-bg:
+    radial-gradient(ellipse 70% 50% at 18% -8%, #7a2e1c 0%, transparent 62%),
+    radial-gradient(ellipse 55% 42% at 88% 0%, #3b1710 0%, transparent 60%),
+    #180909;
+}
+:root[data-theme=frost] {
+  --bg: #1d2640;
+  --panel: #243152;
+  --tile: #2b3a5f;
+  --raised: #34466f;
+  --edge: #ffffff26;
+  --edge-strong: #ffffff3d;
+  --ink: #f4f7ff;
+  --muted: #aebbd8;
+  --accent: #8dafff;
+  --field-bg: rgba(28, 41, 69, 0.88);
+  --field-focus: rgba(35, 50, 82, 0.94);
+  --cover-bg: linear-gradient(150deg, #4a5f96 0%, #273453 100%);
+  --btn-bg: #f4f7ff;
+  --btn-ink: #1d2640;
+  --btn-hover-bg: #ffffff;
+  --overlay-bg: radial-gradient(ellipse at 50% 0%, #40558c 0%, #263453 46%, #1d2640 100%);
+  --launch-bg:
+    radial-gradient(ellipse 70% 50% at 18% -8%, #5f7fc4 0%, transparent 62%),
+    radial-gradient(ellipse 55% 42% at 88% 0%, #3a4f82 0%, transparent 60%),
+    #1d2640;
+}
+:root[data-theme=dark] {
+  --bg: #000000;
+  --panel: #141414;
+  --tile: #1a1a1a;
+  --raised: #202020;
+  --edge: #ffffff1f;
+  --edge-strong: #ffffff33;
+  --ink: #f8f8f8;
+  --muted: #aaaaaa;
+  --accent: #d4d4d8;
+  --field-bg: rgba(20, 20, 20, 0.94);
+  --field-focus: rgba(26, 26, 26, 0.98);
+  --cover-bg: linear-gradient(150deg, #242428 0%, #111113 100%);
+  --overlay-bg: radial-gradient(ellipse at 50% 0%, #1c1c1c 0%, #0a0a0a 46%, #000000 100%);
+  --launch-bg: #000000;
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --tile: #f2f2f5;
+  --raised: #e8e8ec;
+  --edge: #0000001f;
+  --edge-strong: #00000038;
+  --ink: #17171c;
+  --muted: #66666f;
+  --accent: #17171c;
+  --field-bg: #f4f4f6;
+  --field-focus: #ececf0;
+  --btn-bg: #17171c;
+  --btn-ink: #ffffff;
+  --btn-hover-bg: #000000;
+  --cover-bg: linear-gradient(150deg, #e9e9ef 0%, #f7f7f9 100%);
+  --scrim: rgba(255, 255, 255, 0.72);
+  --shadow: #0000001f;
+  --overlay-bg: #ffffff;
+  --launch-bg: #ffffff;
 }
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px 'Google Sans', Outfit, Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 
@@ -22,7 +133,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 
 #loading-overlay {
   position: fixed; inset: 0; display: grid; place-items: center;
-  background: radial-gradient(ellipse at 50% 0%, #1a1226 0%, #0c0c0f 46%, #080808 100%);
+  background: var(--overlay-bg);
   transition: opacity 0.6s ease;
 }
 #loading-overlay.loading-exiting { opacity: 0; pointer-events: none; }
@@ -31,6 +142,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
   opacity: 0; filter: blur(24px) brightness(0.4); transform: scale(1.1);
 }
 #loading-background-image[src] { opacity: 1; }
+:root[data-theme=light] #loading-background-image { filter: blur(24px) brightness(1.05) saturate(0.7); opacity: 0; }
+:root[data-theme=light] #loading-background-image[src] { opacity: 0.35; }
 .loading-card { position: relative; display: grid; justify-items: center; gap: 10px; max-width: min(90vw, 420px); text-align: center; }
 #loading-icon-shell { width: 128px; height: 128px; border-radius: 24px; overflow: hidden; background: var(--tile); border: 1px solid var(--edge); }
 #loading-experience-icon { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.3s; }
@@ -43,95 +156,88 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg);
 .loading-error-panel {
   position: relative; display: grid; gap: 12px; width: min(90vw, 400px); padding: 22px;
   border: 1px solid var(--edge); border-radius: 18px; background: var(--panel); text-align: center;
-  box-shadow: 0 24px 60px #0008;
+  box-shadow: 0 24px 60px var(--shadow);
 }
 .loading-error-panel[hidden] { display: none; }
 #loading-error-title { font-size: 18px; font-weight: 600; }
 #loading-error-code { color: var(--muted); font-size: 12px; }
 #loading-error-leave, .session button {
-  height: 38px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--ink); color: #111;
+  height: 38px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--btn-bg); color: var(--btn-ink);
   font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
   transition: transform .28s var(--jelly), background .18s ease;
 }
-#loading-error-leave:hover, .session button:hover { background: #fff; transform: translateY(-1px); }
+#loading-error-leave:hover, .session button:hover { background: var(--btn-hover-bg); transform: translateY(-1px); }
 #loading-error-leave:active, .session button:active { transform: scale(.95); }
 #loading-cancel {
   position: absolute; top: 16px; right: 16px; width: 36px; height: 36px; border: 1px solid var(--edge);
-  border-radius: 50%; background: #ffffff0f; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer;
+  border-radius: 50%; background: var(--tile); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer;
 }
 #loading-overlay.loading-failed #loading-cancel { display: none; }
 
 /* Sign-in gate: same quiet panel and pill buttons as the Polestar chrome. */
 .session {
   position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
-  background: rgba(5, 5, 7, 0.72); backdrop-filter: blur(8px);
+  background: var(--scrim); backdrop-filter: blur(8px);
 }
 .session form {
   display: grid; gap: 12px; width: min(92vw, 430px); padding: 24px;
-  border: 1px solid var(--edge); border-radius: 20px; background: var(--panel);
-  box-shadow: 0 28px 70px #0009;
+  border: 1px solid var(--edge); border-radius: 20px; background: var(--panel); color: var(--ink);
+  box-shadow: 0 28px 70px var(--shadow);
 }
 .session h1 { font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
 .session p { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .session code { padding: 1px 5px; border-radius: 5px; background: var(--tile); color: var(--ink); font-size: 12px; }
 .session input {
   width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 11px;
-  background: #0c0c0f; color: var(--ink); font: inherit; outline: none;
+  background: var(--field-bg); color: var(--ink); font: inherit; outline: none;
   transition: border-color .18s ease, background .18s ease;
 }
-.session input:focus { border-color: var(--edge-strong); background: #0e0e12; }
+.session input:focus { border-color: var(--edge-strong); background: var(--field-focus); }
 .session input[aria-invalid="true"] { border-color: #ff6b6b; }
 .session .error { min-height: 1.2em; color: #ff8a8a; font-size: 12px; }
+:root[data-theme=light] .session .error { color: #c0392b; }
 .session .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
 .session button.secondary { background: var(--tile); color: var(--ink); border: 1px solid var(--edge); }
-.session button.secondary:hover { background: #232329; }
+.session button.secondary:hover { background: var(--raised); }
 .session button:disabled { opacity: 0.55; cursor: default; transform: none; }
 
-/* Launcher: game search that matches the Polestar start page and sidebar. */
+/* Launcher: game search and the auto-loaded For You catalog. */
 #loading-overlay[hidden], body:has(.launcher) #canvas { display: none; }
 body:has(.launcher) {
   overflow: auto;
-  background:
-    radial-gradient(ellipse 70% 50% at 18% -8%, #371174 0%, transparent 62%),
-    radial-gradient(ellipse 55% 42% at 88% 0%, #1c0f3c 0%, transparent 60%),
-    var(--bg);
+  background: var(--launch-bg);
   background-attachment: fixed;
 }
-.launcher { width: min(92vw, 900px); margin: 0 auto; padding: clamp(30px, 7vh, 64px) 0 52px; }
-.launcher-head { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 26px; text-align: left; }
-.launcher-mark {
-  display: grid; place-items: center; width: 44px; height: 44px; flex: none;
-  border: 1px solid var(--edge); border-radius: 13px; background: var(--tile);
-  box-shadow: 0 8px 22px #0004;
-}
-.launcher-mark img { display: block; width: 30px; height: 30px; object-fit: contain; }
-.launcher-title h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.025em; }
-.launcher-title p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.launcher { width: min(92vw, 900px); margin: 0 auto; padding: clamp(28px, 6vh, 56px) 0 52px; }
 .launcher form {
   position: relative; display: flex; align-items: center; gap: 8px;
   height: 52px; padding: 0 8px 0 44px;
-  border: 1px solid var(--edge); border-radius: 16px; background: #131318e6;
-  box-shadow: 0 14px 36px #0005; backdrop-filter: blur(22px);
+  border: 1px solid var(--edge); border-radius: 16px; background: var(--field-bg);
+  box-shadow: 0 14px 36px var(--shadow); backdrop-filter: blur(22px);
   transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
 }
-.launcher form:focus-within { border-color: var(--edge-strong); background: #15151bee; box-shadow: 0 16px 40px #0006; }
-.launcher-search-icon { position: absolute; left: 16px; display: grid; place-items: center; color: #8e8c99; pointer-events: none; }
+.launcher form:focus-within { border-color: var(--edge-strong); background: var(--field-focus); box-shadow: 0 16px 40px var(--shadow); }
+.launcher-search-icon { position: absolute; left: 16px; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
 .launcher-search-icon svg { width: 17px; height: 17px; }
 .launcher input {
   flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0;
   background: transparent; color: var(--ink); font: inherit; font-size: 14px;
 }
-.launcher input::placeholder { color: #8e8c99; }
+.launcher input::placeholder { color: var(--muted); }
 .launcher input::-webkit-search-cancel-button { display: none; }
 .launcher form button {
-  height: 36px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ink); color: #111;
+  height: 36px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--btn-bg); color: var(--btn-ink);
   font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
   transition: transform .28s var(--jelly), background .18s ease;
 }
-.launcher form button:hover { background: #fff; transform: translateY(-1px); }
+.launcher form button:hover { background: var(--btn-hover-bg); transform: translateY(-1px); }
 .launcher form button:active { transform: scale(.95); }
-.launcher-status { min-height: 1.3em; margin: 16px 2px 10px; color: var(--muted); font-size: 12.5px; text-align: center; }
+.launcher-status { min-height: 1.3em; margin: 14px 2px 6px; color: var(--muted); font-size: 12.5px; }
+.launcher-status:empty { min-height: 0; margin: 0; }
+.launcher-section-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 2px 12px; }
+.launcher-section-title { margin: 0; color: var(--ink); font-size: 16px; font-weight: 600; letter-spacing: -.015em; }
 .launcher-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; list-style: none; }
+.launcher-games:empty { display: none; }
 .launcher-games button {
   display: flex; flex-direction: column; gap: 9px; width: 100%; padding: 8px 8px 10px;
   border: 1px solid transparent; border-radius: 15px; background: transparent;
@@ -144,18 +250,18 @@ body:has(.launcher) {
 .launcher-games button:active { transform: translateY(0) scale(.97); }
 .launcher-cover {
   position: relative; display: block; width: 100%; aspect-ratio: 1; overflow: hidden;
-  border-radius: 12px; background: linear-gradient(150deg, #201c2e 0%, #131218 100%);
-  box-shadow: inset 0 0 0 1px #ffffff0f;
+  border-radius: 12px; background: var(--cover-bg);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .launcher-cover img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .36s ease; }
 .launcher-games button:hover .launcher-cover img { transform: scale(1.05); }
-.launcher-cover .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: #8e8c99; font-size: 28px; font-weight: 600; }
+.launcher-cover .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 28px; font-weight: 600; }
 .launcher-info { display: grid; gap: 3px; min-width: 0; padding: 0 2px; }
 .launcher-games .name { overflow: hidden; color: var(--ink); font-size: 12.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .launcher-games .meta { overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 640px) {
-  .launcher-head { margin-bottom: 20px; }
+  .launcher { padding-top: 24px; }
   .launcher form { height: 48px; padding-left: 40px; border-radius: 14px; }
   .launcher-games { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
   .launcher-games button { padding: 6px 6px 8px; }

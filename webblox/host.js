@@ -47,6 +47,28 @@ const say = (text) => {
   status.textContent = text;
 };
 
+// ---- Theme ------------------------------------------------------------------
+// Follow the Polestar theme through the parent frame or the saved settings.
+
+const THEMES = new Set(["aurora", "midnight", "ember", "frost", "dark", "light"]);
+function applyTheme(theme) {
+  if (THEMES.has(theme)) document.documentElement.dataset.theme = theme;
+}
+(() => {
+  try {
+    const parentTheme = parent !== window && parent.document?.body?.dataset?.theme;
+    if (THEMES.has(parentTheme)) { applyTheme(parentTheme); return; }
+  } catch {}
+  try {
+    const stored = JSON.parse(localStorage.getItem("polestar-settings") || "{}");
+    if (THEMES.has(stored.theme)) applyTheme(stored.theme);
+  } catch {}
+})();
+window.addEventListener("message", (event) => {
+  if (event.origin !== location.origin) return;
+  if (event.data?.type === "polestar-theme") applyTheme(event.data.theme);
+});
+
 // ---- Wisp transport ---------------------------------------------------------
 
 // Opened with ?wisp=<server> (the opener may be on another origin, so
@@ -348,6 +370,44 @@ async function trySession(value, manual) {
   return false;
 }
 
+let signedInNotified = false;
+function notifyParentSignedIn() {
+  if (signedInNotified) return;
+  signedInNotified = true;
+  try { if (parent !== window) parent.postMessage({ type: "blox-session", signedIn: true }, location.origin); } catch {}
+}
+
+// On the launcher, watch the proxy browser cookie jar. When the user finishes
+// signing in there, tell the parent so the sign-in banner closes.
+async function watchSignedIn() {
+  if (signedInNotified) return;
+  let last = null;
+  const check = async () => {
+    if (signedInNotified) return true;
+    try {
+      const manual = localStorage.getItem(MANUAL_KEY) === "1";
+      const saved = savedSession();
+      const proxied = await proxySession();
+      const order = manual ? [saved, proxied] : [proxied, saved];
+      const value = order.find(Boolean);
+      if (!value || value === last) return false;
+      last = value;
+      const beforeJar = localStorage.getItem(JAR_KEY);
+      const beforeManual = localStorage.getItem(MANUAL_KEY);
+      const accepted = await trySession(value, value === saved && manual).catch(() => false);
+      if (accepted) { notifyParentSignedIn(); return true; }
+      if (beforeJar === null) localStorage.removeItem(JAR_KEY); else localStorage.setItem(JAR_KEY, beforeJar);
+      if (beforeManual === null) localStorage.removeItem(MANUAL_KEY); else localStorage.setItem(MANUAL_KEY, beforeManual);
+    } catch {}
+    return false;
+  };
+  void check();
+  const timer = setInterval(() => {
+    if (signedInNotified) { clearInterval(timer); return; }
+    void check();
+  }, 2500);
+}
+
 // Joining needs a signed-in account (gamejoin answers 524 "Not authorized"
 // otherwise), so this runs before the engine starts and only then.
 function askForSession(expired) {
@@ -399,6 +459,7 @@ function askForSession(expired) {
       submit.disabled = false;
       if (!accepted) return fail(pasted ? "Roblox rejected that session." : "The sign-in in this site's proxy browser has expired. Sign in there again.");
       shade.remove();
+      notifyParentSignedIn();
       resolve();
     });
     document.body.append(shade);
@@ -415,7 +476,7 @@ async function ensureSession() {
   const proxied = await proxySession();
   const order = manual ? [saved, proxied] : [proxied, saved];
   for (const value of new Set(order.filter(Boolean))) {
-    if (await trySession(value, value === saved && manual)) return;
+    if (await trySession(value, value === saved && manual)) { notifyParentSignedIn(); return; }
   }
   return askForSession(saved !== null);
 }
@@ -438,6 +499,25 @@ async function robloxJson(url) {
   return JSON.parse(new TextDecoder().decode(result.body));
 }
 
+function robloxGame(game) {
+  return {
+    placeId: String(game.rootPlaceId),
+    universeId: game.universeId,
+    name: game.name,
+    creator: game.creatorName || game.creator || "",
+    players: game.playerCount,
+  };
+}
+
+async function withGameIcons(games) {
+  if (!games.length) return [];
+  const icons = await robloxJson(
+    `https://thumbnails.roblox.com/v1/games/icons?universeIds=${games.map((game) => game.universeId).join(",")}&size=150x150&format=Webp&isCircular=false`,
+  ).catch(() => ({ data: [] }));
+  const iconOf = new Map((icons.data ?? []).map((icon) => [icon.targetId, icon.imageUrl]));
+  return games.map(({ universeId, ...game }) => ({ ...game, icon: iconOf.get(universeId) }));
+}
+
 async function searchGames(query) {
   const search = await robloxJson(
     `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&sessionId=${crypto.randomUUID()}&pageType=all`,
@@ -446,19 +526,23 @@ async function searchGames(query) {
     .filter((group) => group.contentGroupType === "Game")
     .flatMap((group) => group.contents ?? [])
     .filter((game) => game.rootPlaceId && game.universeId)
-    .slice(0, 30);
-  if (!games.length) return [];
-  const icons = await robloxJson(
-    `https://thumbnails.roblox.com/v1/games/icons?universeIds=${games.map((game) => game.universeId).join(",")}&size=150x150&format=Webp&isCircular=false`,
-  ).catch(() => ({ data: [] }));
-  const iconOf = new Map((icons.data ?? []).map((icon) => [icon.targetId, icon.imageUrl]));
-  return games.map((game) => ({
-    placeId: String(game.rootPlaceId),
-    name: game.name,
-    creator: game.creatorName,
-    players: game.playerCount,
-    icon: iconOf.get(game.universeId),
-  }));
+    .slice(0, 30)
+    .map(robloxGame);
+  return withGameIcons(games);
+}
+
+// Auto-load the Roblox home catalog, the same sorts the Roblox home page shows.
+async function recommendedGames() {
+  const explore = await robloxJson(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${crypto.randomUUID()}`);
+  const sorts = Array.isArray(explore.sorts) ? explore.sorts : [];
+  const pick = sorts.find((sort) => /^for[-_ ]?you/i.test(sort.sortId || "") || /for you/i.test(sort.sortDisplayName || ""))
+    || sorts.find((sort) => sort.sortId === "top-trending")
+    || sorts.find((sort) => Array.isArray(sort.games) && sort.games.length);
+  const games = (pick?.games ?? [])
+    .filter((game) => game && game.rootPlaceId && game.universeId)
+    .slice(0, 24)
+    .map(robloxGame);
+  return { title: "For You", games: await withGameIcons(games) };
 }
 
 function play(placeId) {
@@ -505,32 +589,42 @@ function showLauncher() {
   const launcher = document.createElement("main");
   launcher.className = "launcher";
   launcher.innerHTML = `
-    <header class="launcher-head">
-      <span class="launcher-mark"><img src="/roblox-logo.png" alt=""></span>
-      <div class="launcher-title">
-        <h1>Roblox</h1>
-        <p>Search games or paste a game link</p>
-      </div>
-    </header>
     <form role="search">
       <span class="launcher-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
       <input type="search" placeholder="Search games or paste a game link" aria-label="Search games or paste a game link" autocomplete="off" spellcheck="false">
       <button type="submit">Search</button>
     </form>
     <p class="launcher-status" role="status"></p>
+    <div class="launcher-section-head"><h1 class="launcher-section-title">For You</h1></div>
     <ul class="launcher-games"></ul>`;
   const form = launcher.querySelector("form");
   const input = launcher.querySelector("input");
   const status = launcher.querySelector(".launcher-status");
+  const title = launcher.querySelector(".launcher-section-title");
   const list = launcher.querySelector(".launcher-games");
   let search = 0;
+  async function loadRecommended() {
+    const current = ++search;
+    title.textContent = "For You";
+    status.textContent = "Loading games…";
+    list.replaceChildren();
+    try {
+      const { games } = await recommendedGames();
+      if (current !== search) return;
+      status.textContent = games.length ? "" : "No games found.";
+      list.replaceChildren(...games.map(gameItem));
+    } catch {
+      if (current === search) status.textContent = "Could not load the game catalog. Search for a game instead.";
+    }
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const place = placeFromInput(input.value);
     if (place) return play(place);
     const query = input.value.trim();
-    if (!query) return;
+    if (!query) { void loadRecommended(); return; }
     const current = ++search;
+    title.textContent = `Results for “${query}”`;
     status.textContent = "Searching…";
     list.replaceChildren();
     try {
@@ -543,7 +637,9 @@ function showLauncher() {
     }
   });
   document.body.append(launcher);
-  input.focus();
+  void loadRecommended();
+  void watchSignedIn();
+  input.focus({ preventScroll: true });
 }
 
 // ---- Boot ---------------------------------------------------------------------
@@ -584,6 +680,7 @@ async function boot() {
   if (!placeId || !/^[1-9]\d{0,18}$/.test(placeId)) return showLauncher();
   say("Checking your Roblox session…");
   await ensureSession();
+  notifyParentSignedIn();
   say("Starting…");
   // What Roblox's WasmLoader.js leaves behind for WasmPlayer.js. channel null
   // keeps the engine on the production flags and channel.
