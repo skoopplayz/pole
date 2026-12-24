@@ -8,8 +8,51 @@ const STEPS = [
   { id: "verify", label: "Checking", title: "Checking your session", text: "This can take a moment…" },
   { id: "email", label: "Waiting", title: "Waiting for your game", text: "This can take up to a minute." },
   { id: "register", label: "Finishing", title: "Finishing setup", text: "Almost ready…" },
+  { id: "queue", label: "Queue", title: "In the queue", text: "Waiting for a free slot…" },
   { id: "launch", label: "Starting", title: "Starting the game", text: "Loading your game…" }
 ];
+
+// Ottaplay does not give a wait time, so estimate it from how the queue moves.
+const QUEUE_ESTIMATE_WINDOW = 8 * 60 * 1000;
+const QUEUE_MAX_WAIT = 30 * 60 * 1000;
+
+function createQueueTracker(now = () => Date.now()) {
+  const startedAt = now();
+  const samples = [];
+  let position = 0;
+  let lastChangeAt = startedAt;
+  return {
+    startedAt,
+    update(pos) {
+      const value = Math.max(1, Math.round(Number(pos)) || 1);
+      if (value !== position) {
+        position = value;
+        lastChangeAt = now();
+      }
+      samples.push({ at: lastChangeAt, pos: position });
+      while (samples.length > 2 && now() - samples[0].at > QUEUE_ESTIMATE_WINDOW) samples.shift();
+    },
+    get position() { return position; },
+    get lastChangeAt() { return lastChangeAt; },
+    estimate() {
+      if (position <= 1) return { kind: "queued", position, readyIn: 0, readyAt: null, rate: 0 };
+      let readyIn = null;
+      let readyAt = null;
+      let rate = 0;
+      // Use the first and last samples: the position moved from first to last over that time.
+      if (samples.length > 1 && samples[samples.length - 1].pos < samples[0].pos) {
+        const moved = samples[0].pos - samples[samples.length - 1].pos;
+        const minutes = (samples[samples.length - 1].at - samples[0].at) / 60000;
+        if (moved > 0 && minutes > 0.05) {
+          rate = moved / minutes;
+          readyIn = Math.max(1, Math.ceil((position - 1) / rate));
+          readyAt = now() + readyIn * 60000;
+        }
+      }
+      return { kind: "queued", position, readyIn, readyAt, rate };
+    }
+  };
+}
 
 function fatal(message) {
   const error = new Error(message);
@@ -77,6 +120,10 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
       <div class="kyro-loader-spin" aria-hidden="true"></div>
       <h2 class="kyro-loader-title"></h2>
       <p class="kyro-loader-text"></p>
+      <div class="kyro-queue" hidden>
+        <div class="kyro-queue-pos" aria-live="polite"></div>
+        <div class="kyro-queue-eta"></div>
+      </div>
       <ol class="kyro-steps"></ol>
       <div class="kyro-loader-actions">
         <button type="button" class="kyro-loader-cancel">Cancel</button>
@@ -93,6 +140,9 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   const titleEl = loader.querySelector(".kyro-loader-title");
   const textEl = loader.querySelector(".kyro-loader-text");
   const stepsEl = loader.querySelector(".kyro-steps");
+  const queueBox = loader.querySelector(".kyro-queue");
+  const queuePosEl = loader.querySelector(".kyro-queue-pos");
+  const queueEtaEl = loader.querySelector(".kyro-queue-eta");
   const cancelButton = loader.querySelector(".kyro-loader-cancel");
   const retryButton = loader.querySelector(".kyro-loader-retry");
   const liveBar = loader.querySelector(".kyro-live-bar");
@@ -136,7 +186,47 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     retryButton.hidden = true;
     cancelButton.textContent = "Cancel";
     liveTitle.textContent = game ? game.name : "Cloud game";
+    queueBox.hidden = true;
+    queueBox.classList.remove("is-turn");
+    queuePosEl.textContent = "";
+    queueEtaEl.textContent = "";
     setStep("open");
+  }
+
+  function clockText(ms) {
+    try {
+      return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "";
+    }
+  }
+
+  function minutesText(minutes) {
+    return minutes <= 1 ? "1 minute" : minutes + " minutes";
+  }
+
+  function queueLabel(tracker) {
+    const info = tracker.estimate();
+    const position = info.position;
+    queueBox.hidden = false;
+    queueBox.classList.remove("is-turn");
+    queuePosEl.textContent = position === 1 ? "You are next in the queue" : "You are number " + position + " in the queue";
+    let eta = "Working out the wait time…";
+    if (info.readyIn != null) {
+      const clock = info.readyAt ? clockText(info.readyAt) : "";
+      eta = "Ready in about " + minutesText(Math.max(1, Math.round(info.readyIn)));
+      if (clock) eta += " (around " + clock + ")";
+    }
+    queueEtaEl.textContent = eta;
+    textEl.textContent = eta;
+  }
+
+  function queueTurn(tracker) {
+    queueBox.hidden = false;
+    queueBox.classList.add("is-turn");
+    queuePosEl.textContent = "It is your turn — starting the game";
+    queueEtaEl.textContent = "Please wait a moment.";
+    textEl.textContent = "Starting your game…";
   }
 
   function detachFrame() {
@@ -474,9 +564,71 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     pixelTimer = setInterval(apply, 1000);
   }
 
+  // Find the site's queue component that holds the live queue state.
+  function findQueueVm(doc) {
+    try {
+      const app = doc.querySelector("#app");
+      const root = app && app.__vue__;
+      if (!root) return null;
+      const queue = [root];
+      const seen = new Set();
+      while (queue.length) {
+        const vm = queue.shift();
+        if (!vm || seen.has(vm)) continue;
+        seen.add(vm);
+        const name = vm.$options && vm.$options.name;
+        // The queue component is global: check that it also has the queue fields.
+        if (name === "queue" && "play_queue_id" in vm && typeof vm.playQueue === "function") return vm;
+        for (const child of vm.$children || []) queue.push(child);
+      }
+    } catch {}
+    return null;
+  }
+
+  // Read the queue state from the Ottaplay page: the queue component or the visible queue popup.
+  function readQueue(doc) {
+    const vm = findQueueVm(doc);
+    const queued = Boolean(vm && Number(vm.play_queue_id) > 0);
+    if (queued) {
+      const pos = Math.max(1, Number(vm.pos) || 1);
+      if (vm.success_pup && Number(vm.time) > -1) return { state: "turn", position: pos, vm };
+      return { state: "waiting", position: pos, vm };
+    }
+    const popup = doc.querySelector(".play_queue .pos_text");
+    if (popup && popup.getClientRects().length) {
+      const match = (popup.textContent || "").match(/\d+/);
+      return { state: "waiting", position: match ? Number(match[0]) : 1, vm };
+    }
+    return null;
+  }
+
+  // Click the site's "play" button when our turn comes. Do not let the site auto-cancel it.
+  function takeTurn(doc, vm) {
+    if (vm && vm.success_pup) {
+      // Keep the site's 30 second turn window from closing while the play click is sent.
+      if (vm.time !== null && vm.time !== undefined) {
+        try { vm.time = Math.max(Number(vm.time) || 0, 30); } catch {}
+      }
+      try { if (typeof vm.playGame === "function") vm.playGame(vm.play_queue_id); } catch {}
+      return;
+    }
+    const button = doc.querySelector(".queue_pup .primary-btn");
+    if (button && button.getClientRects().length) button.click();
+  }
+
   // Wait for the site's own player to start the stream, following its progress text.
-  async function waitForPlayer(iframe, stale) {
-    const deadline = Date.now() + 90000;
+  // When Ottaplay puts the launch in a queue, show the position and an estimate.
+  async function waitForPlayer(iframe, stale, onStep) {
+    const start = Date.now();
+    let deadline = start + 90000;
+    const readyAt = start + 8000;
+    const tracker = createQueueTracker();
+    let queued = false;
+    let turn = false;
+    let stopped = false;
+    let lastToast = "";
+    let lastWait = null;
+    let lastCancelAt = 0;
     while (Date.now() < deadline) {
       if (stale()) throw fatal("Cancelled");
       const current = frameDocument(iframe);
@@ -487,11 +639,57 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
       lockStandardPixels(current, false);
       const video = current.querySelector("#remoteVideo");
       if (video && video.videoWidth > 0 && !video.paused) return true;
+      // Wait until the site's queue state is known (it starts with /jyapi/myqueue).
+      if (!queued && Date.now() < readyAt) {
+        await sleep(200);
+        continue;
+      }
+      const queue = readQueue(current);
+      if (queue) {
+        if (!queued) {
+          queued = true;
+          if (onStep) onStep("queue");
+        }
+        // Keep waiting while Ottaplay holds the queue; stop when the queue is gone.
+        stopped = false;
+        lastWait = Date.now();
+        deadline = lastWait + 30000;
+        if (Date.now() - start > QUEUE_MAX_WAIT) {
+          throw new Error("The queue is too long right now. Try again later.");
+        }
+        tracker.update(queue.position || 1);
+        if (queue.state === "turn") {
+          if (!turn) {
+            turn = true;
+            queueTurn(tracker);
+          }
+          takeTurn(current, queue.vm);
+        } else {
+          turn = false;
+          queueLabel(tracker);
+        }
+        // If the site shows the queue but has no queue record yet, keep our queue for up to 30 s.
+        if (!queue.vm && lastWait && Date.now() - lastWait > 30000) {
+          stopped = true;
+          deadline = Math.min(deadline, Date.now() + 8000);
+          await sleep(400);
+          continue;
+        }
+        await sleep(250);
+        continue;
+      }
+      if (queued && !stopped) {
+        // The queue is gone (the site may have moved this launch to the player page). Give it a moment.
+        stopped = true;
+        deadline = Math.min(deadline, Date.now() + 8000);
+      }
       textEl.textContent = "Starting the game…";
+      // Show the site's own error, but ignore old toasts that are still on the page.
       const toast = launchError(current);
-      if (toast) throw new Error(toast);
-      const turn = current.querySelector(".queue_pup .primary-btn");
-      if (turn && turn.getClientRects().length) turn.click();
+      if (toast && toast !== lastToast) {
+        lastToast = toast;
+        if (!queued || !/already in the queue/i.test(toast)) throw new Error(toast);
+      }
       await sleep(400);
     }
     return false;
@@ -741,7 +939,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
           return null;
         });
         if (player) {
-          await waitForPlayer(iframe, stale);
+          await waitForPlayer(iframe, stale, onStep);
           if (!stale()) startPixelLock(iframe, stale);
         }
       }

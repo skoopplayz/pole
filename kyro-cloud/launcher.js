@@ -60,6 +60,59 @@
   const STANDARD_QUALITY = 7;
   const preferredQuality = STANDARD_QUALITY;
 
+  // Ottaplay sends a 0-based queue position and no wait time. Track the position changes
+  // during the launch to estimate the wait and the ready time.
+  function createQueueTracker() {
+    const startedAt = Date.now();
+    const samples = [];
+    let position = 0;
+    let lastChangeAt = startedAt;
+    return {
+      startedAt,
+      update(raw) {
+        const value = Math.max(1, Math.round(Number(raw)) + 1 || 1);
+        if (value !== position) {
+          position = value;
+          lastChangeAt = Date.now();
+        }
+        samples.push({ at: lastChangeAt, pos: position });
+        while (samples.length > 2 && Date.now() - samples[0].at > 8 * 60 * 1000) samples.shift();
+      },
+      get position() { return position; },
+      estimate() {
+        if (position <= 1) return { position, readyIn: 0, readyAt: null };
+        const first = samples[0];
+        const last = samples[samples.length - 1];
+        if (samples.length > 1 && last.pos < first.pos) {
+          const moved = first.pos - last.pos;
+          const minutes = (last.at - first.at) / 60000;
+          if (moved > 0 && minutes > 0.05) {
+            const rate = moved / minutes;
+            const readyIn = Math.max(1, Math.ceil((position - 1) / rate));
+            return { position, readyIn, readyAt: Date.now() + readyIn * 60000 };
+          }
+        }
+        return { position, readyIn: null, readyAt: null };
+      },
+    };
+  }
+
+  function queueText(tracker) {
+    const info = tracker.estimate();
+    const position = info.position;
+    const line = position === 1 ? 'You are next in the queue.' : 'You are number ' + position + ' in the queue.';
+    let eta = 'Working out the wait time...';
+    if (info.readyIn != null) {
+      const minutes = Math.max(1, Math.round(info.readyIn));
+      eta = 'Ready in about ' + (minutes === 1 ? '1 minute' : minutes + ' minutes');
+      if (info.readyAt) {
+        const clock = new Date(info.readyAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (clock) eta += ' (around ' + clock + ')';
+      }
+    }
+    return { line, eta };
+  }
+
   let toastTimer = null;
   let catalogError = false;
 
@@ -478,6 +531,10 @@
             continue;
           }
           if (msg.uuid) sess.uuid = msg.uuid;
+          if (msg.status === 'queue' && msg.queue_pos != null) {
+            if (!sess.queue) sess.queue = createQueueTracker();
+            sess.queue.update(msg.queue_pos);
+          }
           if (msg.status) notifyParent('status', { status: msg.status, queue_pos: msg.queue_pos, error: msg.error });
 
           if (msg.status === 'creating_account') {
@@ -493,13 +550,19 @@
             launchText.textContent = 'Getting your game ready.';
           } else if (msg.status === 'queue') {
             launchTitle.textContent = 'Waiting for ' + game.name + '...';
-            launchText.textContent =
-              'You are number ' + (msg.queue_pos != null ? msg.queue_pos : '...') + ' in line.';
-            launchSub.textContent = 'The 20 minute timer starts when the stream opens.';
+            if (sess.queue && sess.queue.position) {
+              const text = queueText(sess.queue);
+              launchText.textContent = text.line;
+              launchSub.textContent = text.eta + ' The 20 minute timer starts when the stream opens.';
+            } else {
+              launchText.textContent = 'You are in the queue.';
+              launchSub.textContent = 'Working out the wait time...';
+            }
           } else if (msg.status === 'finished_queue') {
             finished = true;
             launchTitle.textContent = 'Almost ready...';
-            launchText.textContent = 'Opening your game...';
+            launchText.textContent = 'Your turn. Opening your game...';
+            launchSub.textContent = 'Please wait a moment.';
             await beginStream(sess);
           } else if (msg.status === 'error') {
             errored = true;

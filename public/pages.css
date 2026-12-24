@@ -344,6 +344,11 @@ body[data-theme=light] .kyro-loader-brand img { filter:invert(1); }
 @keyframes kyro-loader-spin { to { transform:rotate(360deg); } }
 .kyro-loader-title { margin:0 0 6px; font-size:17px; font-weight:500; letter-spacing:-.015em; }
 .kyro-loader-text { margin:0 auto; max-width:340px; color:var(--muted); font-size:13px; line-height:1.55; }
+.kyro-queue { margin:14px 0 0; padding:12px 14px; border:1px solid var(--chrome-edge); border-radius:12px; background:var(--chrome-tile); text-align:center; }
+.kyro-queue[hidden] { display:none; }
+.kyro-queue-pos { color:var(--ink); font-size:14px; font-weight:500; letter-spacing:-.01em; }
+.kyro-queue-eta { margin-top:4px; color:var(--muted); font-size:12px; line-height:1.5; }
+.kyro-queue.is-turn { border-color:var(--ink); }
 .kyro-steps { list-style:none; margin:18px 0 0; padding:0; display:grid; gap:4px; text-align:left; }
 .kyro-steps li {
   display:flex; align-items:center; gap:10px; min-height:36px; padding:8px 12px;

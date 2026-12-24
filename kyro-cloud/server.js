@@ -1390,7 +1390,8 @@ app.post('/otta/v1/createSession', async (req, res) => {
       session.state = 'queued';
       session.queue_id = init.queue_id;
       let lastPos = init.initial_pos;
-      push({ status: 'queue', uuid, queue_pos: lastPos });
+      const queuedAt = Date.now();
+      push({ status: 'queue', uuid, queue_pos: lastPos, queued_at: queuedAt });
 
       const queueDeadline = Date.now() + QUEUE_TIMEOUT_MS;
       let pollErrors = 0;
@@ -1421,7 +1422,7 @@ app.post('/otta/v1/createSession', async (req, res) => {
         }
         if (pos !== lastPos) {
           lastPos = pos;
-          push({ status: 'queue', uuid, queue_pos: pos });
+          push({ status: 'queue', uuid, queue_pos: pos, queued_at: queuedAt });
         }
       }
       throw new Error('Queue wait timed out. Try again.');
