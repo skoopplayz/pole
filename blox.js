@@ -3,6 +3,7 @@
 // Every response is cross-origin isolated so the engine can use shared memory.
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 const HOST_FILES = new Set(["index.html", "host.js", "host.css", "sw.js", "shims.js"]);
 const MIME_TYPES = {
@@ -101,15 +102,26 @@ export function createBloxHandler({ hostDir, engineDir, epoxyFile }) {
         signal: AbortSignal.timeout(30000)
       });
       if (!upstream.ok) return false;
-      const bytes = Buffer.from(await upstream.arrayBuffer());
       const ext = path.extname(relative).toLowerCase();
       isolated(response, {
         "Content-Type": MIME_TYPES[ext] || upstream.headers.get("content-type") || "application/octet-stream",
         "Cache-Control": "no-cache"
       });
-      response.end(request.method === "HEAD" ? undefined : bytes);
+      if (request.method === "HEAD" || !upstream.body) {
+        response.end();
+        return true;
+      }
+      // Stream the body: WebClient.wasm is about 100 MB and must not sit in RAM.
+      const body = Readable.fromWeb(upstream.body);
+      await new Promise((resolve) => {
+        body.on("error", () => { response.destroy(); resolve(); });
+        response.on("finish", resolve);
+        response.on("close", () => { body.destroy(); resolve(); });
+        body.pipe(response);
+      });
       return true;
     } catch {
+      if (response.headersSent) { response.end(); return true; }
       return false;
     }
   }

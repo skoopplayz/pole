@@ -1027,6 +1027,10 @@ const server = http.createServer((request, response) => {
 wisp.options.allow_private_ips = false;
 wisp.options.allow_loopback_ips = false;
 wisp.options.dns_result_order = "ipv4first";
+// Wisp v2 UDP extension: enabled so UDP streams can pass through Wisp when a
+// client asks for them. WebBlox game traffic uses /wt-ws/ instead (below).
+wisp.options.wisp_version = 2;
+wisp.options.allow_udp_streams = true;
 const sockets = new Set();
 server.on("connection", (socket) => {
   sockets.add(socket);

@@ -165,6 +165,18 @@ Choose **Settings → General → Proxy engine**. The choice is saved in setting
 - **InvisiProxy LTS** runs inside normal Polestar tabs through the bundled InvisiProxy LTS assets in `public/invisiproxy/`. Polestar serves those assets at `/invisiproxy/` and routes `/invisiproxy/wisp/` WebSocket upgrades to the same Wisp server. Polestar's tab bar, address bar and back/reload controls drive each InvisiProxy tab. This mode needs no extra service or container on Northflank; the existing Polestar service is enough. These tabs work like normal HTTP(S) tabs and can be favorited. The bundled InvisiProxy LTS files come from the InvisiProxy LTS project and are licensed under AGPL-3.0 (see `public/invisiproxy/LICENSE`).
 - **PowerMouse** runs inside normal Polestar tabs through the bundled [STomp](https://github.com/Fracital/powerMouse) controller (`@sysce/stomp`), served at `/stomp/`. It uses the selected Wisp transport (Libcurl or Epoxy). Polestar's tab bar, address bar and back/forward/reload controls drive each PowerMouse tab, and new-window links open in a new Polestar tab. If a site cannot load, the error page offers **Try again** and **Open with Ultraviolet**. Extensions run only in Scramjet tabs. STomp is licensed under GPL-3.0.
 
+## Roblox (WebBlox)
+
+Polestar runs Roblox in the browser with WebBlox, Roblox's WebAssembly web client. The host page is `/blox/` (`webblox/`), and the engine files are served from `vendor/webblox/engine/` (downloaded by `scripts/fetch-webblox.mjs`, or from `setup.rbxcdn.com` if missing). Native or desktop WebBlox builds cannot run in a browser or behind Scramjet.
+
+Scramjet handles the `roblox.com` login page and other proxied pages. `roblox.com` Play links open the internal Roblox tab, which loads `/blox/` directly with its own service worker (scope `/blox/`) and does not pass the 100 MB engine through Scramjet rewriting.
+
+- **Cross-origin isolation:** `/blox/` sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` so the engine can use `SharedArrayBuffer` and worker threads. Polestar sends the same headers, and the Scramjet service worker adds them to proxied documents. Service workers and isolation need HTTPS or localhost.
+- **Requests:** the `/blox/` service worker sends requests to `*.roblox.com` and `*.rbxcdn.com` to the host page, which sends them over Epoxy and Wisp with the Roblox session attached. Engine flags come from the pinned `PinnedFlags.json`.
+- **Game traffic:** the engine's WebTransport client is replaced by a WebSocket tunnel to `/wt-ws/`. The server opens the real QUIC/WebTransport session over UDP to Roblox's `qdmux.roblox.com` gateway. The Wisp server also enables its UDP extension (`allow_udp_streams`) for Wisp v2 clients. The host firewall must allow outbound UDP. Error 279 means the game-server connection failed; try Reload or another game.
+- **Transports:** `/blox/` uses Epoxy over Wisp. Scramjet uses the selected Epoxy or Libcurl transport over Wisp.
+- **Browser and host:** use a Chromium browser with enough RAM for the 100 MB+ WASM module and its workers. A clean Wisp server IP helps: Roblox rate-limits some datacenter IPs with HTTP 429, 403 or CAPTCHA pages.
+
 ## Epoxy and Libcurl
 
 Choose **Settings → General → Proxy transport**. The application imports the selected engine directly into the Scramjet 2 controller; it does not pass `epoxy` as Libcurl's internal transport type. Libcurl explicitly uses its `wisp` backend. Epoxy uses Wisp v1 mode for compatibility with both v1 and v2 endpoints, without requiring a UDP extension.
