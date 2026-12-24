@@ -163,9 +163,9 @@ body { min-width:0; }
   .ai-action { width:34px; height:34px; }
   .ai-vision-pip {
     right:8px; bottom:8px;
-    width:min(320px, calc(100vw - 16px));
-    height:min(280px, 42dvh);
-    border-radius:12px;
+    width:min(340px, calc(100vw - 16px));
+    height:auto;
+    border-radius:18px;
   }
 
   /* Cloud games */

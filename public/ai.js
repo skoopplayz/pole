@@ -3,16 +3,83 @@ const MODEL_KEY = "polestar-ai-model";
 const VISION_KEY = "polestar-ai-vision-model";
 const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If there is no clear question, describe what is on the screen and tell me what I can do next.";
 const VISION_CSS = `
-.vision-pip { display:flex; align-items:center; width:100%; height:100%; padding:10px; color:var(--ink,#f6f5fb); font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--chrome-panel,#15151bf7); }
-.vision-pip * { box-sizing:border-box; }
-.vision-capture { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
-.vision-form { display:flex; align-items:center; gap:8px; flex:1; min-width:0; margin:0; }
-.vision-input { flex:1; min-width:0; height:44px; padding:0 15px; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:999px; background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb); font:inherit; font-size:13px; outline:none; }
+.vision-pip {
+  display:flex; flex-direction:column; gap:10px; box-sizing:border-box; width:100%; height:100%; padding:12px 14px;   overflow:hidden; color:var(--ink,#f6f5fb); font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:radial-gradient(120% 170% at 0% 0%, color-mix(in srgb,var(--accent,#8b7cf6) 18%,transparent), transparent 58%), var(--chrome-panel,#15151bf7);
+  animation:vision-in .38s cubic-bezier(.22,1.35,.36,1) both;
+}
+.vision-pip *, .vision-pip *::before, .vision-pip *::after { box-sizing:border-box; }
+.vision-pip.ai-vision-pip {
+  width:min(440px, calc(100vw - 24px)); height:auto; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:20px;
+  box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff14;
+}
+@media (max-width:760px) {
+  .vision-pip.ai-vision-pip { width:min(340px, calc(100vw - 16px)); border-radius:18px; }
+}
+.vision-head { display:flex; align-items:center; gap:10px; min-width:0; }
+.vision-preview {
+  position:relative; flex:none; width:86px; height:48px; overflow:hidden;
+  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:11px; background:#0b0b10;
+  box-shadow:0 6px 18px #0005;
+}
+.vision-preview video { display:block; width:100%; height:100%; object-fit:cover; }
+.vision-meta { display:grid; flex:1; gap:3px; min-width:0; }
+.vision-title { overflow:hidden; color:var(--ink,#f6f5fb); font-size:13.5px; font-weight:600; letter-spacing:-.015em; line-height:1.2; text-overflow:ellipsis; white-space:nowrap; }
+.vision-status { display:flex; align-items:center; gap:6px; min-width:0; color:var(--muted,#9795a2); font-size:11px; line-height:1.2; }
+.vision-live { display:inline-flex; align-items:center; gap:5px; flex:none; color:var(--ink,#f6f5fb); font-weight:600; letter-spacing:.02em; }
+.vision-dot {
+  width:7px; height:7px; border-radius:50%; background:var(--accent,#8b7cf6);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#8b7cf6) 22%,transparent);
+  animation:vision-pulse 1.8s ease-in-out infinite;
+}
+.vision-model { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.vision-stop {
+  flex:none; height:30px; padding:0 11px; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:999px;
+  background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb);
+  font:inherit; font-size:11.5px; font-weight:600; cursor:pointer;
+  transition:transform .28s cubic-bezier(.34,1.56,.64,1), background .18s ease, border-color .18s ease;
+}
+.vision-stop:hover { background:var(--chrome-edge,#ffffff1c); transform:translateY(-1px) scale(1.03); }
+.vision-stop:active { transform:scale(.94); transition-duration:.08s; }
+.vision-form { display:flex; align-items:center; gap:8px; min-width:0; margin:0; }
+.vision-input {
+  flex:1; min-width:0; height:38px; padding:0 14px;
+  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:999px;
+  background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb);
+  font:inherit; font-size:12.5px; outline:none;
+  transition:border-color .18s ease, background .18s ease, box-shadow .2s ease;
+}
 .vision-input::placeholder { color:var(--muted,#9795a2); }
-.vision-input:focus { border-color:color-mix(in srgb,var(--ink,#f6f5fb) 30%,transparent); background:var(--chrome-panel,#15151b); }
-.vision-answer { flex:none; height:44px; padding:0 17px; border:0; border-radius:999px; background:var(--ink,#f6f5fb); color:var(--chrome-panel,#15151b); font:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:opacity .18s; }
-.vision-answer:hover { opacity:.86; }
-.vision-answer:disabled { opacity:.45; cursor:default; }
+.vision-input:focus {
+  border-color:color-mix(in srgb,var(--accent,#8b7cf6) 55%,var(--chrome-edge,#ffffff1c));
+  background:color-mix(in srgb,var(--chrome-panel,#15151b) 88%,transparent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#8b7cf6) 18%,transparent);
+}
+.vision-answer {
+  flex:none; height:38px; padding:0 15px; border:0; border-radius:999px;
+  background:var(--ink,#f6f5fb); color:var(--chrome-panel,#15151b);
+  font:inherit; font-size:12.5px; font-weight:600; cursor:pointer;
+  transition:transform .28s cubic-bezier(.34,1.56,.64,1), filter .18s ease;
+}
+.vision-answer:hover { filter:brightness(1.05); transform:translateY(-1px) scale(1.03); }
+.vision-answer:active { transform:scale(.95); transition-duration:.08s; }
+.vision-answer:disabled { opacity:.45; cursor:default; filter:none; transform:none; }
+.vision-stop:focus-visible, .vision-answer:focus-visible { outline:2px solid var(--accent,#8b7cf6); outline-offset:2px; }
+@keyframes vision-in {
+  0% { opacity:0; transform:translateY(8px) scale(.96); }
+  100% { opacity:1; transform:none; }
+}
+@keyframes vision-pulse {
+  0%, 100% { opacity:1; box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#8b7cf6) 22%,transparent); }
+  50% { opacity:.6; box-shadow:0 0 0 5px transparent; }
+}
+@media (max-width:380px) {
+  .vision-pip { gap:8px; padding:10px 12px; }
+  .vision-preview { width:66px; height:40px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .vision-pip, .vision-pip * { animation:none !important; transition:none !important; }
+}
 `;
 
 function escapeHtml(value) {
@@ -949,7 +1016,7 @@ export function createAiPage({ icon, onRender }) {
   function buildVisionRoot(doc) {
     const root = doc.createElement("div");
     root.className = "vision-pip";
-    root.innerHTML = `<video class="vision-capture" autoplay muted playsinline></video><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" aria-label="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
+    root.innerHTML = `<div class="vision-head"><div class="vision-preview"><video autoplay muted playsinline></video></div><div class="vision-meta"><strong class="vision-title">Screen share</strong><span class="vision-status"><span class="vision-live"><span class="vision-dot" aria-hidden="true"></span>Live</span><span aria-hidden="true">·</span><span class="vision-model">Vision</span></span></div><button type="button" class="vision-stop" aria-label="Stop sharing" title="Stop sharing">Stop</button></div><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" aria-label="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
     return root;
   }
   function closeVisionPip() {
@@ -973,7 +1040,7 @@ export function createAiPage({ icon, onRender }) {
     let pipWindow = null;
     try {
       if ("documentPictureInPicture" in window) {
-        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 420, height: 88 });
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 440, height: 132 });
         doc = pipWindow.document;
         const theme = document.body?.dataset.theme || "";
         const styles = getComputedStyle(document.body);
@@ -1030,8 +1097,9 @@ export function createAiPage({ icon, onRender }) {
     vision.video = video;
     vision.input = root.querySelector(".vision-input");
     vision.answer = root.querySelector(".vision-answer");
-    vision.modelEl = null;
+    vision.modelEl = root.querySelector(".vision-model");
     vision.responseEl = null;
+    root.querySelector(".vision-stop").addEventListener("click", () => stopVision());
     vision.cleanup = () => {
       if (closedTimer) { clearInterval(closedTimer); closedTimer = null; }
       try { root.remove(); } catch {}

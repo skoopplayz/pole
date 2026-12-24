@@ -404,10 +404,10 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   // ---------- keyboard ----------
   let liveFrame = null;
 
-  // Full screen during a live Cloud game needs three Escape presses to leave,
+  // Full screen during a live Cloud game needs two Escape presses to leave,
   // so one accidental press does not drop the game out of full screen. Keyboard
   // Lock keeps the browser from leaving full screen on the first Escape.
-  const FULLSCREEN_ESC_PRESSES = 3;
+  const FULLSCREEN_ESC_PRESSES = 2;
   const FULLSCREEN_ESC_WINDOW_MS = 2500;
   let fsPresses = 0;
   let fsPressTimer = 0;
