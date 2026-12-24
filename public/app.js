@@ -3,8 +3,6 @@ import { initBackground } from "./background.js";
 import { connectFallback, createFallbackFrame } from "./fallback.js";
 import { createCloudPage } from "./cloud.js";
 import { createAiPage } from "./ai.js";
-import { createMusicPage } from "./music.js";
-import { musicPlayer, artworkUrl } from "./music-player.js";
 import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
 import { bindSuggestions } from "./suggestions.js";
@@ -23,12 +21,15 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", searchEngine: "duckduckgo", wispUrl: "", cloak: false, theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, theme: "aurora", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
+const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS" };
+const INVISIPROXY_URL = "https://invisiproxy.com/browsing";
+const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
 let controller; let sapphire; let proxyTransport; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
 let persistTabs = false;
 const tabs = [];
@@ -36,7 +37,7 @@ const tabs = [];
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
-function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai", "polestar://music"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
+function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = trimmed.toLowerCase().replace(/^polestar:\/\/kyro\/?$/, "polestar://cloud"); if (["polestar://cloud", "polestar://settings", "polestar://ai"].includes(internal)) return internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
 function faviconForUrl(url) {
   try {
@@ -48,8 +49,8 @@ function updateDocumentCloak() { document.title = settings.cloak ? "New Tab" : "
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; }
 function setStartPlaceholder() { const name = settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine === "google" ? "Google" : "Brave"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
-function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? "Wisp Connected · Scramjet Ready" : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? " Wisp connected — Scramjet transport ready" : " Checking Polestar Wisp status…"; }
-const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", music:"music", home:"home", library:"library", album:"album", volume:"volume", pause:"player-pause", "skip-back":"player-skip-back", "skip-forward":"player-skip-forward", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash" };
+function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
+const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash" };
 const iconCache = new Map();
 function renderIcons() {
   document.querySelectorAll("i[data-lucide]").forEach((element) => {
@@ -271,21 +272,6 @@ const ai = createAiPage({
   },
   onRender: renderIcons
 });
-const music = createMusicPage({
-  icon: name => {
-    const element = document.createElement("i");
-    element.dataset.lucide = name;
-    return element;
-  },
-  onRender: renderIcons
-});
-const musicButton = document.createElement("button");
-musicButton.className = "ai-trigger";
-musicButton.id = "music-button";
-musicButton.title = "Music";
-musicButton.innerHTML = '<i data-lucide="music"></i><span>Music</span>';
-aiButton.before(musicButton);
-musicButton.onclick = () => openInternal("music");
 gamesButton.onclick = () => openInternal("cloud");
 function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (engineReady && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1); if (tab.frame) {
@@ -359,7 +345,7 @@ function renderTabs() {
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "ai" ? "sparkles" : tab.internal === "music" ? "music" : "settings-2"}"></i>`;
+      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "ai" ? "sparkles" : tab.internal === "invisiproxy" ? "globe" : "settings-2"}"></i>`;
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -420,6 +406,7 @@ function ensureFrame(tab) {
     if (url.href !== tab.url && /^https?:$/.test(url.protocol)) createTab(url.href);
     return "about:blank";
   }));
+  iframe.dataset.proxyEngine = "scramjet";
   tab.frame = controller.createFrame(iframe, { plugins });
   elements.frames.append(iframe);
 }
@@ -434,13 +421,14 @@ function navigateTab(tab, url) {
     }
     tab.url = null;
     tab.internal = null;
+    tab.invisiTarget = null;
     tab.title = "about:blank";
     tab.isNewTab = true;
     tab.blank = true;
     switchTab(tab.id);
     return;
   }
-  if (/^polestar:\/\/(cloud|settings|kyro|ai|music)\/?$/i.test(url)) {
+  if (/^polestar:\/\/(cloud|settings|kyro|ai)\/?$/i.test(url)) {
     if (tab.frame) {
       tab.frame.element.remove();
       const index = controller?.frames.indexOf(tab.frame) ?? -1;
@@ -449,13 +437,29 @@ function navigateTab(tab, url) {
     }
     tab.url = url.replace(/\/$/, "").replace(/^polestar:\/\/kyro$/i, "polestar://cloud");
     tab.internal = tab.url.split("/").pop();
-    tab.title = tab.internal === "cloud" ? "Cloud" : tab.internal === "ai" ? "AI" : tab.internal === "music" ? "Music" : "Settings";
+    tab.invisiTarget = null;
+    tab.title = tab.internal === "cloud" ? "Cloud" : tab.internal === "ai" ? "AI" : "Settings";
     tab.isNewTab = false;
     tab.blank = false;
     switchTab(tab.id);
     return;
   }
+  if (settings.proxyEngine === "invisiproxy") {
+    removeTabFrame(tab);
+    tab.internal = "invisiproxy";
+    tab.invisiTarget = url;
+    tab.proxyEngine = "invisiproxy";
+    tab.url = url;
+    tab.title = "InvisiProxy LTS";
+    tab.isNewTab = false;
+    tab.blank = false;
+    rememberPage(url);
+    renderTabs();
+    switchTab(tab.id);
+    return;
+  }
   tab.internal = null;
+  tab.invisiTarget = null;
   tab.url = url;
   tab.title = tab.gameName || labelForUrl(url);
   tab.isNewTab = false;
@@ -467,18 +471,21 @@ function navigateTab(tab, url) {
     return;
   }
   clearTimeout(tab.fallbackTimer);
-  if (tab.proxyEngine === "ultraviolet") {
-    if (!tab.frame) {
-      tab.frame = createFallbackFrame(tab, renderTabs);
+  const ultraviolet = settings.proxyEngine === "uv" || tab.proxyEngine === "ultraviolet";
+  if (ultraviolet) {
+    if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "ultraviolet") {
+      removeTabFrame(tab);
+      tab.frame = createFallbackFrame(tab, () => { renderTabs(); syncTabUrlUi(tab); });
       elements.frames.append(tab.frame.element);
     }
   } else {
+    if (tab.frame?.element?.dataset.proxyEngine === "ultraviolet") removeTabFrame(tab);
     try { ensureFrame(tab); }
     catch (error) { useFallback(tab); return; }
   }
   tab.frame.element.classList.add("loading");
   tab.frame.go(url);
-  if (tab.proxyEngine !== "ultraviolet") {
+  if (!ultraviolet) {
     const frame = tab.frame;
     frame.element.addEventListener("load", () => {
       try {
@@ -492,20 +499,54 @@ function navigateTab(tab, url) {
   }
   switchTab(tab.id);
 }
-function useFallback(tab) {
-  if (!tabs.includes(tab) || tab.proxyEngine === "ultraviolet") return;
+function removeTabFrame(tab) {
   clearTimeout(tab.fallbackTimer);
   if (tab.frame) {
-    tab.frame.element.remove();
+    tab.frame.element?.remove();
     const index = controller?.frames.indexOf(tab.frame) ?? -1;
     if (index >= 0) controller.frames.splice(index, 1);
   }
   tab.frame = null;
+}
+function syncTabUrlUi(tab) {
+  if (activeTabId !== tab.id) return;
+  elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url;
+  if (document.activeElement !== pageInput) pageInput.value = addressLabel(tab);
+  updateBookmarkButton();
+}
+function switchProxyEngine() {
+  const active = activeTabId;
+  splitTabId = undefined;
+  for (const tab of tabs) {
+    if (tab.isNewTab || !tab.url) continue;
+    if (!/^https?:\/\//i.test(tab.url) && tab.internal !== "invisiproxy") continue;
+    removeTabFrame(tab);
+    delete tab.proxyEngine;
+    tab.internal = null;
+    tab.invisiTarget = null;
+    navigateTab(tab, tab.url);
+  }
+  if (active && tabs.some((tab) => tab.id === active)) switchTab(active);
+}
+function useFallback(tab) {
+  if (!tabs.includes(tab) || tab.proxyEngine === "ultraviolet" || settings.proxyEngine === "uv") return;
+  removeTabFrame(tab);
   tab.proxyEngine = "ultraviolet";
   toast("Retrying this tab with Ultraviolet. Extensions are available in Scramjet tabs only.");
   navigateTab(tab, tab.url);
 }
-function navigateActive(value) { const url = resolveInput(value); const tab = tabs.find((item) => item.id === activeTabId); if (url && tab) { tab.gameName = null; navigateTab(tab, url); } }
+function navigateActive(value) {
+  const url = resolveInput(value);
+  const tab = tabs.find((item) => item.id === activeTabId);
+  if (!url || !tab) return;
+  tab.gameName = null;
+  if (settings.proxyEngine === "invisiproxy" && /^https?:/i.test(url)) {
+    navigateTab(tab, url);
+    openInvisiProxy();
+    return;
+  }
+  navigateTab(tab, url);
+}
 function activeFrameAction(action) { const tab = tabs.find((item) => item.id === activeTabId); if (tab?.frame && typeof tab.frame[action] === "function") tab.frame[action](); }
 function toggleBookmark() { const tab = activeTab(); if (!canFavoriteTab(tab)) { if (tab) toast("System pages can't be favorited."); return; } const index = bookmarks.findIndex((bookmark) => bookmark.url === tab.url); if (index >= 0) bookmarks.splice(index, 1); else bookmarks.unshift({ url: tab.url, title: tab.title }); localStorage.setItem("polestar-bookmarks", JSON.stringify(bookmarks)); renderBookmarks(); updateBookmarkButton(); }
 function applyTabMute(tab) {
@@ -547,13 +588,14 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape") cl
 function toggleSplitScreen() { if (splitTabId) { splitTabId = undefined; } else { const other = tabs.find((tab) => tab.frame && tab.id !== activeTabId); if (!other || !activeTab()?.frame) return toast("Open two websites, then choose split view."); splitTabId = other.id; } switchTab(activeTabId); }
 async function toggleFullscreen() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { toast("Fullscreen is unavailable in this browser."); } }
 let savingSettings = false;
-async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloak: elements.cloak.checked, theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
+async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloak: elements.cloak.checked, theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
   restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
     next.wispUrl = normalizeWispUrl(next.wispUrl);
+    const engineChanged = next.proxyEngine !== settings.proxyEngine;
     const changed = next.transport !== settings.transport || next.wispUrl !== settings.wispUrl;
     if (engineReady && changed) {
       await probeWisp(next.wispUrl);
@@ -565,6 +607,11 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     }
     settings = next;
     localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); if (elements.settings.open) elements.settings.close();
+    if (engineChanged) {
+      updateStatus(engineReady);
+      switchProxyEngine();
+      toast(settings.proxyEngine === "invisiproxy" ? "InvisiProxy LTS opens in a new browser tab when you open a site." : `${engineName()} is now the proxy engine.`);
+    }
     if (!engineReady) await initializeEngine();
   } catch (error) {
     toast(error.message || "Could not switch transport. Your previous settings are unchanged.");
@@ -572,7 +619,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; elements.cloak.checked = settings.cloak; elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; elements.cloak.checked = settings.cloak; elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; }
 function populateExtraSettings() {
   document.querySelector("#restore-tabs-toggle").checked = settings.restoreTabs;
   document.querySelector("#start-shortcuts-toggle").checked = settings.startShortcuts;
@@ -666,7 +713,7 @@ initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
-    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games", "polestar://ai", "polestar://music"].includes(saved.url))) continue;
+    if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
     const restoredBlank = Boolean(saved.isNewTab && settings.blankNewTab);
     tabs.push({ id: `tab-${++tabCount}`, url: ["polestar://games", "polestar://kyro"].includes(saved.url) ? "polestar://cloud" : saved.url, title: saved.isNewTab ? (restoredBlank ? "about:blank" : "New Tab") : (saved.title || "New Tab"), gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), blank: restoredBlank, frame: null });
   }
@@ -998,11 +1045,19 @@ function openSetup() {
     radio.checked = radio.value === settings.theme;
     radio.onchange = () => { if (radio.checked) document.body.dataset.theme = radio.value; };
   });
+  setSetupStep(1);
   if (!setupModal.open) setupModal.showModal();
 }
 setupModal.addEventListener("cancel", (event) => event.preventDefault());
+function setSetupStep(step) {
+  setupModal.querySelectorAll(".setup-step").forEach((pane) => { pane.hidden = Number(pane.dataset.setupStep) !== step; });
+  setupModal.setAttribute("aria-labelledby", step === 1 ? "setup-title" : "setup-title-look");
+}
+document.querySelector("#setup-next").addEventListener("click", () => setSetupStep(2));
+document.querySelector("#setup-back").addEventListener("click", () => setSetupStep(1));
 setupForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (!setupModal.querySelector('[data-setup-step="1"]').hidden) { setSetupStep(2); return; }
   const theme = setupModal.querySelector('input[name="setup-theme"]:checked')?.value || settings.theme;
   settings = { ...settings, searchEngine: setupEngine, theme };
   localStorage.setItem("polestar-settings", JSON.stringify(settings));
@@ -1376,10 +1431,10 @@ switchTab = function(id) {
   const current = activeTab();
   internalPanel.hidden = !current?.internal;
   if (current?.internal) {
-    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : current.internal === "music" ? music.page : elements.settingsForm);
+    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : current.internal === "invisiproxy" ? invisiPage : elements.settingsForm);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
-    else if (current.internal === "music") { renderIcons(); void music.load(); }
+    else if (current.internal === "invisiproxy") renderInvisiProxyPage(current);
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
   if (activeTab()?.isNewTab) renderRecents();
@@ -1391,6 +1446,24 @@ const internalPanel = document.createElement("section");
 internalPanel.className = "internal-panel";
 internalPanel.hidden = true;
 document.querySelector("#viewport").append(internalPanel);
+const invisiPage = document.createElement("section");
+invisiPage.className = "invisiproxy-page";
+invisiPage.innerHTML = '<div class="invisiproxy-card"><span class="invisiproxy-icon"><i data-lucide="globe"></i></span><h2>InvisiProxy LTS</h2><p>InvisiProxy LTS runs on its own website, so Polestar opens it in a new browser tab. Search or paste your address inside InvisiProxy.</p><p class="invisiproxy-target" id="invisiproxy-target"></p><div class="invisiproxy-actions"><button type="button" id="invisiproxy-open" class="primary-button">Open InvisiProxy LTS</button><button type="button" id="invisiproxy-copy" class="secondary-button">Copy address</button><button type="button" id="invisiproxy-settings" class="secondary-button">Change engine</button></div></div>';
+function openInvisiProxy() { try { return window.open(INVISIPROXY_URL, "_blank", "noopener"); } catch { return null; } }
+function renderInvisiProxyPage(tab) {
+  const url = tab?.invisiTarget || (/^https?:/i.test(tab?.url || "") ? tab.url : "");
+  invisiPage.querySelector("#invisiproxy-target").textContent = url ? `Address to open: ${url}` : "";
+  invisiPage.querySelector("#invisiproxy-copy").disabled = !url;
+  renderIcons();
+}
+invisiPage.querySelector("#invisiproxy-open").addEventListener("click", () => { if (!openInvisiProxy()) toast("Allow pop-ups for Polestar, or open invisiproxy.com in a browser tab."); });
+invisiPage.querySelector("#invisiproxy-copy").addEventListener("click", async () => {
+  const url = activeTab()?.invisiTarget || "";
+  if (!url) return;
+  try { await navigator.clipboard.writeText(url); toast("Address copied. Paste it inside InvisiProxy LTS."); }
+  catch { toast("Could not copy the address."); }
+});
+invisiPage.querySelector("#invisiproxy-settings").addEventListener("click", () => openInternal("settings"));
 function openInternal(name) {
   const url = "polestar://" + name;
   const existing = tabs.find(tab => tab.url === url);
@@ -1441,59 +1514,5 @@ closeTab = function(id) {
   button.classList.add("tab-leaving");
   setTimeout(() => { originalCloseTab(id); ensureNewTab(); }, settings.reducedMotion ? 0 : 180);
 };
-
-// Sidebar music widget: shares the shell player so music keeps playing across tabs.
-const sidebarMusic = {
-  root: document.querySelector("#sidebar-music"),
-  cover: document.querySelector("#sidebar-music-cover"),
-  title: document.querySelector("#sidebar-music-title"),
-  artist: document.querySelector("#sidebar-music-artist"),
-  toggle: document.querySelector("#sidebar-music-toggle"),
-  prev: document.querySelector("#sidebar-music-prev"),
-  next: document.querySelector("#sidebar-music-next"),
-  open: document.querySelector("#sidebar-music-open")
-};
-function sidebarMusicIcon(name) { const element = document.createElement("i"); element.dataset.lucide = name; return element; }
-let sidebarMusicKey = "";
-function renderSidebarMusic(state) {
-  const track = state.current;
-  const key = track ? `${track.source || ""}:${track.id}` : "";
-  sidebarMusic.root.classList.toggle("is-idle", !track);
-  if (key !== sidebarMusicKey) {
-    sidebarMusicKey = key;
-    sidebarMusic.cover.replaceChildren();
-    const fallback = () => { sidebarMusic.cover.replaceChildren(sidebarMusicIcon("music")); renderIcons(); };
-    const art = track ? artworkUrl(track) : "";
-    if (art) {
-      const image = document.createElement("img");
-      image.alt = "";
-      image.decoding = "async";
-      image.addEventListener("load", () => image.classList.add("is-loaded"));
-      image.addEventListener("error", fallback, { once: true });
-      image.src = art;
-      sidebarMusic.cover.append(image);
-    } else fallback();
-  }
-  sidebarMusic.title.textContent = track ? track.title : "Nothing playing";
-  sidebarMusic.artist.textContent = state.error ? state.error : track ? (track.artist || "Unknown artist") : "Pick a song to start";
-  sidebarMusic.artist.classList.toggle("is-error", Boolean(state.error));
-  const iconName = state.playing ? "pause" : "play";
-  if (sidebarMusic.toggle.dataset.icon !== iconName) {
-    sidebarMusic.toggle.dataset.icon = iconName;
-    sidebarMusic.toggle.replaceChildren(sidebarMusicIcon(iconName));
-    renderIcons();
-  }
-  sidebarMusic.toggle.disabled = !track;
-  sidebarMusic.prev.disabled = !track;
-  sidebarMusic.next.disabled = !track;
-  sidebarMusic.toggle.title = state.playing ? "Pause" : "Play";
-  sidebarMusic.toggle.setAttribute("aria-label", sidebarMusic.toggle.title);
-}
-sidebarMusic.prev.onclick = () => musicPlayer.prev();
-sidebarMusic.next.onclick = () => musicPlayer.next();
-sidebarMusic.toggle.onclick = () => musicPlayer.toggle();
-sidebarMusic.cover.onclick = () => openInternal("music");
-sidebarMusic.open.onclick = () => openInternal("music");
-musicPlayer.subscribe(renderSidebarMusic);
 if (!localStorage.getItem("polestar-setup-complete")) openSetup();
 

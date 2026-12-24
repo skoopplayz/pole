@@ -6,8 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js",
-    "music": "cd x8rr-music && bun index.ts"
+    "dev": "node --watch server.js"
   },
   "engines": {
     "node": ">=20.0.0"

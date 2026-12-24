@@ -1,7 +1,5 @@
 node_modules
 kyro-cloud
-x8rr-music/node_modules
-x8rr-music/data
 .git
 .env
 .env.*

@@ -1,6 +1,5 @@
 import express from "express";
 import http from "node:http";
-import https from "node:https";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -565,35 +564,6 @@ if (kyroCatalog) {
     } catch { response.sendStatus(502); }
   });
 }
-// Music backend (x8rr/music, included in x8rr-music/) is proxied under /api/music so the
-// Polestar page stays same-origin under COEP. Set MUSIC_URL to a running music service;
-// the default matches the local `npm run music` listener.
-const musicBase = (() => {
-  const raw = process.env.MUSIC_URL || process.env.MUSIC_INTERNAL_URL || "http://127.0.0.1:2010";
-  const url = new URL(raw);
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw new Error("Polestar: MUSIC_URL must be an HTTP(S) origin without credentials");
-  }
-  return url;
-})();
-const musicClient = musicBase.protocol === "https:" ? https : http;
-app.use("/api/music", (request, response) => {
-  const target = new URL(request.originalUrl, musicBase);
-  if (target.origin !== musicBase.origin) return response.status(400).json({ error: "Bad music request." });
-  const headers = { ...request.headers, host: musicBase.host };
-  const upstream = musicClient.request(target, { method: request.method, headers }, (reply) => {
-    response.writeHead(reply.statusCode || 502, reply.headers);
-    reply.pipe(response);
-  });
-  upstream.on("error", () => {
-    if (response.headersSent) response.destroy();
-    else response.status(502).json({ error: "The music service is not available. Start it with npm run music or set MUSIC_URL." });
-  });
-  response.on("close", () => { if (!response.writableEnded) upstream.destroy(); });
-  request.on("aborted", () => upstream.destroy());
-  if (request.method === "GET" || request.method === "HEAD") upstream.end();
-  else request.pipe(upstream);
-});
 const catalogSources = {
   ublock: { repo: "uBlockOrigin/uBOL-home", asset: /^uBOLite_.+\.chromium\.zip$/i }
 };

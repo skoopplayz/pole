@@ -25,6 +25,7 @@ export async function connectFallback(transport) {
 }
 export function createFallbackFrame(tab, onLoad) {
   const element = document.createElement("iframe");
+  element.dataset.proxyEngine = "ultraviolet";
   element.title = tab.title;
   element.allow = "autoplay; fullscreen; gamepad";
   element.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation");
