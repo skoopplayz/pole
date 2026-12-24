@@ -583,6 +583,10 @@ app.get("/api/catalog/:id", async (request, response) => {
     response.type("application/zip").set("Cache-Control", "no-store").send(bytes);
   } catch (error) { console.error("Polestar extension download failed:", error); response.status(502).json({ error: error.message || "Official release download unavailable." }); }
 });
+app.get(["/invisiproxy", "/invisiproxy/", "/invisiproxy/s"], (_request, response) => {
+  response.setHeader("Service-Worker-Allowed", "/invisiproxy/");
+  response.sendFile(path.join(__dirname, "public", "invisiproxy", "s.html"));
+});
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: 0 }));
 
 app.get("/api/favicon", async (request, response) => {
@@ -632,8 +636,8 @@ server.on("upgrade", (request, socket, head) => {
     kyroProxy.upgrade(request, socket, head);
     return;
   }
-  if (requestPath === "/wisp/") {
-    request.url = requestPath;
+  if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {
+    request.url = "/wisp/";
     wisp.routeRequest(request, socket, head);
     return;
   }

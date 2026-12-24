@@ -28,10 +28,11 @@ let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
 const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS" };
-const INVISIPROXY_URL = "https://invisiproxy.com/browsing";
+const INVISIPROXY_PATH = "/invisiproxy/s";
 const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
 let controller; let sapphire; let proxyTransport; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
 let persistTabs = false;
+let blankCloakDone = false;
 const tabs = [];
 
 
@@ -226,7 +227,7 @@ function showConnectionError(error) {
   elements.connection.lastChild.textContent = ` ${error.message || error}`;
 }
 
-function createTab(url = null) { const blank = !url && Boolean(settings.blankNewTab); const tab = { id: `tab-${++tabCount}`, url, title: url ? labelForUrl(url) : blank ? "about:blank" : "New Tab", frame: null, isNewTab: !url, blank }; tabs.push(tab); switchTab(tab.id); if (url) navigateTab(tab, url); return tab; }
+function createTab(url = null) { const tab = { id: `tab-${++tabCount}`, url, title: url ? labelForUrl(url) : "New Tab", frame: null, isNewTab: !url }; tabs.push(tab); switchTab(tab.id); if (url) navigateTab(tab, url); return tab; }
 const aiButton = document.querySelector("#ai-button");
 aiButton.onclick = () => openInternal("ai");
 const gamesButton = document.createElement("button");
@@ -273,12 +274,8 @@ const ai = createAiPage({
   onRender: renderIcons
 });
 gamesButton.onclick = () => openInternal("cloud");
-function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (engineReady && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
-function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1); if (tab.frame) {
-    tab.frame.element.remove();
-    const position = controller?.frames.indexOf(tab.frame) ?? -1;
-    if (position >= 0) controller.frames.splice(position, 1);
-  } if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
+function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if ((engineReady || settings.proxyEngine === "invisiproxy") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
+function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1);   if (tab.frame) removeTabFrame(tab); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
 function renderTabs() {
   if (persistTabs) {
     try {
@@ -345,7 +342,7 @@ function renderTabs() {
     if (button.dataset.favicon !== faviconKey) {
       button.dataset.favicon = faviconKey;
       const favicon = button.querySelector(".tab-favicon");
-      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "ai" ? "sparkles" : tab.internal === "invisiproxy" ? "globe" : "settings-2"}"></i>`;
+      if (tab.internal) favicon.innerHTML = `<i data-lucide="${tab.internal === "cloud" ? "cloud" : tab.internal === "ai" ? "sparkles" : "settings-2"}"></i>`;
       else if (aiTab) favicon.innerHTML = '<i data-lucide="sparkles"></i>';
       else if (tab.isNewTab) favicon.innerHTML = '<i data-lucide="plus"></i>';
       else {
@@ -410,18 +407,104 @@ function ensureFrame(tab) {
   tab.frame = controller.createFrame(iframe, { plugins });
   elements.frames.append(iframe);
 }
+function createInvisiProxyFrame(tab) {
+  const element = document.createElement("iframe");
+  element.dataset.proxyEngine = "invisiproxy";
+  element.className = "invisiproxy-frame";
+  element.title = tab.title || "InvisiProxy LTS";
+  element.allow = "autoplay; fullscreen; gamepad; clipboard-read; clipboard-write";
+  let bridge = null;
+  let timer = null;
+  let readyTimer = null;
+  let destroyed = false;
+  let pendingUrl = /^https?:\/\//i.test(tab.url || "") ? tab.url : "";
+  let lastSeenUrl = pendingUrl;
+  const stateOf = () => { try { return bridge?.state() || null; } catch { return null; } };
+  const syncState = () => {
+    if (destroyed) return;
+    const state = stateOf();
+    if (!state) return;
+    const loading = Boolean(state.loading);
+    element.classList.toggle("loading", loading);
+    let changed = false;
+    const url = /^https?:\/\//i.test(state.url || "") ? state.url : "";
+    if (url && url !== lastSeenUrl) {
+      lastSeenUrl = url;
+      tab.url = url;
+      rememberPage(url);
+      changed = true;
+    }
+    const title = String(state.title || "").trim();
+    if (title && title !== "about:blank" && title !== tab.title) {
+      tab.title = tab.gameName || title;
+      element.title = tab.title;
+      changed = true;
+    }
+    if (changed) {
+      renderTabs();
+      if (activeTabId === tab.id) syncTabUrlUi(tab);
+    }
+  };
+  const attach = () => {
+    if (destroyed || !element.contentWindow) return;
+    let candidate = null;
+    try { candidate = element.contentWindow.$polestarInvisiProxy; } catch {}
+    if (!candidate || candidate === bridge) return;
+    let state = null;
+    try { state = candidate.state(); } catch {}
+    if (!state) return;
+    bridge = candidate;
+    if (readyTimer) { clearInterval(readyTimer); readyTimer = null; }
+    if (pendingUrl && state.url !== pendingUrl) {
+      element.classList.add("loading");
+      try { bridge.navigate(pendingUrl); } catch {}
+    }
+    pendingUrl = "";
+    if (!timer) timer = setInterval(syncState, 350);
+    syncState();
+  };
+  element.addEventListener("load", () => {
+    attach();
+    if (!bridge && !readyTimer) {
+      let attempts = 0;
+      readyTimer = setInterval(() => {
+        attach();
+        if (bridge || ++attempts > 300) { clearInterval(readyTimer); readyTimer = null; }
+      }, 100);
+    }
+  });
+  element.src = pendingUrl ? `${INVISIPROXY_PATH}?url=${encodeURIComponent(pendingUrl)}` : INVISIPROXY_PATH;
+  return {
+    element,
+    go(url) {
+      pendingUrl = url;
+      element.classList.add("loading");
+      if (bridge && stateOf()) {
+        pendingUrl = "";
+        try { bridge.navigate(url); } catch {}
+      }
+    },
+    back() { try { bridge?.back(); } catch {} },
+    forward() { try { bridge?.forward(); } catch {} },
+    reload() {
+      element.classList.add("loading");
+      if (bridge && stateOf()) { try { bridge.reload(); return; } catch {} }
+      const target = pendingUrl || tab.url;
+      if (target) element.src = `${INVISIPROXY_PATH}?url=${encodeURIComponent(target)}`;
+    },
+    destroy() {
+      destroyed = true;
+      if (timer) clearInterval(timer);
+      if (readyTimer) clearInterval(readyTimer);
+    }
+  };
+}
 function navigateTab(tab, url) {
   if (!url) return;
   if (/^about:blank$/i.test(url.trim())) {
-    if (tab.frame) {
-      tab.frame.element.remove();
-      const index = controller?.frames.indexOf(tab.frame) ?? -1;
-      if (index >= 0) controller.frames.splice(index, 1);
-      tab.frame = null;
-    }
+    removeTabFrame(tab);
     tab.url = null;
     tab.internal = null;
-    tab.invisiTarget = null;
     tab.title = "about:blank";
     tab.isNewTab = true;
     tab.blank = true;
@@ -429,42 +512,34 @@ function navigateTab(tab, url) {
     return;
   }
   if (/^polestar:\/\/(cloud|settings|kyro|ai)\/?$/i.test(url)) {
-    if (tab.frame) {
-      tab.frame.element.remove();
-      const index = controller?.frames.indexOf(tab.frame) ?? -1;
-      if (index >= 0) controller.frames.splice(index, 1);
-      tab.frame = null;
-    }
+    removeTabFrame(tab);
     tab.url = url.replace(/\/$/, "").replace(/^polestar:\/\/kyro$/i, "polestar://cloud");
     tab.internal = tab.url.split("/").pop();
-    tab.invisiTarget = null;
     tab.title = tab.internal === "cloud" ? "Cloud" : tab.internal === "ai" ? "AI" : "Settings";
     tab.isNewTab = false;
     tab.blank = false;
     switchTab(tab.id);
     return;
   }
-  if (settings.proxyEngine === "invisiproxy") {
-    removeTabFrame(tab);
-    tab.internal = "invisiproxy";
-    tab.invisiTarget = url;
-    tab.proxyEngine = "invisiproxy";
-    tab.url = url;
-    tab.title = "InvisiProxy LTS";
-    tab.isNewTab = false;
-    tab.blank = false;
-    rememberPage(url);
-    renderTabs();
-    switchTab(tab.id);
-    return;
-  }
   tab.internal = null;
-  tab.invisiTarget = null;
   tab.url = url;
   tab.title = tab.gameName || labelForUrl(url);
   tab.isNewTab = false;
   tab.blank = false;
   rememberPage(url);
+  if (settings.proxyEngine === "invisiproxy") {
+    clearTimeout(tab.fallbackTimer);
+    if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "invisiproxy") {
+      removeTabFrame(tab);
+      tab.frame = createInvisiProxyFrame(tab);
+      elements.frames.append(tab.frame.element);
+    }
+    tab.proxyEngine = "invisiproxy";
+    tab.frame.element.classList.add("loading");
+    tab.frame.go(url);
+    switchTab(tab.id);
+    return;
+  }
   if (!engineReady) {
     elements.startPage.classList.remove("hidden");
     renderTabs();
@@ -503,6 +578,7 @@ function removeTabFrame(tab) {
   clearTimeout(tab.fallbackTimer);
   if (tab.frame) {
     tab.frame.element?.remove();
+    tab.frame.destroy?.();
     const index = controller?.frames.indexOf(tab.frame) ?? -1;
     if (index >= 0) controller.frames.splice(index, 1);
   }
@@ -519,11 +595,10 @@ function switchProxyEngine() {
   splitTabId = undefined;
   for (const tab of tabs) {
     if (tab.isNewTab || !tab.url) continue;
-    if (!/^https?:\/\//i.test(tab.url) && tab.internal !== "invisiproxy") continue;
+    if (!/^https?:\/\//i.test(tab.url)) continue;
     removeTabFrame(tab);
     delete tab.proxyEngine;
     tab.internal = null;
-    tab.invisiTarget = null;
     navigateTab(tab, tab.url);
   }
   if (active && tabs.some((tab) => tab.id === active)) switchTab(active);
@@ -540,11 +615,6 @@ function navigateActive(value) {
   const tab = tabs.find((item) => item.id === activeTabId);
   if (!url || !tab) return;
   tab.gameName = null;
-  if (settings.proxyEngine === "invisiproxy" && /^https?:/i.test(url)) {
-    navigateTab(tab, url);
-    openInvisiProxy();
-    return;
-  }
   navigateTab(tab, url);
 }
 function activeFrameAction(action) { const tab = tabs.find((item) => item.id === activeTabId); if (tab?.frame && typeof tab.frame[action] === "function") tab.frame[action](); }
@@ -610,7 +680,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     if (engineChanged) {
       updateStatus(engineReady);
       switchProxyEngine();
-      toast(settings.proxyEngine === "invisiproxy" ? "InvisiProxy LTS opens in a new browser tab when you open a site." : `${engineName()} is now the proxy engine.`);
+      toast(`${engineName()} is now the proxy engine.`);
     }
     if (!engineReady) await initializeEngine();
   } catch (error) {
@@ -714,8 +784,7 @@ const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
   for (const saved of savedTabs.tabs.slice(0, 50)) {
     if (!saved || (!saved.isNewTab && !/^https?:\/\//i.test(saved.url || "") && !["polestar://cloud", "polestar://settings", "polestar://kyro", "polestar://games", "polestar://ai"].includes(saved.url))) continue;
-    const restoredBlank = Boolean(saved.isNewTab && settings.blankNewTab);
-    tabs.push({ id: `tab-${++tabCount}`, url: ["polestar://games", "polestar://kyro"].includes(saved.url) ? "polestar://cloud" : saved.url, title: saved.isNewTab ? (restoredBlank ? "about:blank" : "New Tab") : (saved.title || "New Tab"), gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), blank: restoredBlank, frame: null });
+    tabs.push({ id: `tab-${++tabCount}`, url: ["polestar://games", "polestar://kyro"].includes(saved.url) ? "polestar://cloud" : saved.url, title: saved.isNewTab ? "New Tab" : (saved.title || "New Tab"), gameName: typeof saved.gameName === "string" ? saved.gameName : null, isNewTab: Boolean(saved.isNewTab), frame: null });
   }
 }
 if (tabs.length) switchTab((tabs[savedTabs.active] || tabs[0]).id);
@@ -723,6 +792,7 @@ else createTab();
 persistTabs = true;
 renderTabs();
 initializeEngine();
+if (settings.blankNewTab) startBlankLaunch();
 const moreButton = document.querySelector("#more-button");
 const shortcutDialog = document.querySelector("#shortcut-editor");
 const shortcutFields = document.querySelector("#shortcut-fields");
@@ -1431,10 +1501,9 @@ switchTab = function(id) {
   const current = activeTab();
   internalPanel.hidden = !current?.internal;
   if (current?.internal) {
-    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : current.internal === "invisiproxy" ? invisiPage : elements.settingsForm);
+    internalPanel.replaceChildren(current.internal === "cloud" ? cloud.page : current.internal === "ai" ? ai.page : elements.settingsForm);
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
-    else if (current.internal === "invisiproxy") renderInvisiProxyPage(current);
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
   if (activeTab()?.isNewTab) renderRecents();
@@ -1446,24 +1515,49 @@ const internalPanel = document.createElement("section");
 internalPanel.className = "internal-panel";
 internalPanel.hidden = true;
 document.querySelector("#viewport").append(internalPanel);
-const invisiPage = document.createElement("section");
-invisiPage.className = "invisiproxy-page";
-invisiPage.innerHTML = '<div class="invisiproxy-card"><span class="invisiproxy-icon"><i data-lucide="globe"></i></span><h2>InvisiProxy LTS</h2><p>InvisiProxy LTS runs on its own website, so Polestar opens it in a new browser tab. Search or paste your address inside InvisiProxy.</p><p class="invisiproxy-target" id="invisiproxy-target"></p><div class="invisiproxy-actions"><button type="button" id="invisiproxy-open" class="primary-button">Open InvisiProxy LTS</button><button type="button" id="invisiproxy-copy" class="secondary-button">Copy address</button><button type="button" id="invisiproxy-settings" class="secondary-button">Change engine</button></div></div>';
-function openInvisiProxy() { try { return window.open(INVISIPROXY_URL, "_blank", "noopener"); } catch { return null; } }
-function renderInvisiProxyPage(tab) {
-  const url = tab?.invisiTarget || (/^https?:/i.test(tab?.url || "") ? tab.url : "");
-  invisiPage.querySelector("#invisiproxy-target").textContent = url ? `Address to open: ${url}` : "";
-  invisiPage.querySelector("#invisiproxy-copy").disabled = !url;
-  renderIcons();
+function launchBlankCloak() {
+  if (!settings.blankNewTab || window.self !== window.top || blankCloakDone) return false;
+  let newWindow = null;
+  try {
+    newWindow = window.open("about:blank", "_blank");
+    if (!newWindow) return false;
+    const doc = newWindow.document;
+    doc.title = "about:blank";
+    doc.documentElement.style.cssText = doc.body.style.cssText = "margin:0;padding:0;overflow:hidden;background:#fff;";
+    const host = doc.createElement("div");
+    const iframe = doc.createElement("iframe");
+    Object.assign(iframe.style, { position: "fixed", inset: "0", display: "block", border: "none", width: "100%", height: "100%", margin: "0", padding: "0", overflow: "hidden" });
+    iframe.allow = "autoplay; fullscreen; gamepad; clipboard-read; clipboard-write";
+    iframe.title = document.title;
+    iframe.src = location.href;
+    host.attachShadow({ mode: "closed" }).appendChild(iframe);
+    doc.body.appendChild(host);
+    blankCloakDone = true;
+    window.location.replace("about:blank");
+    setTimeout(() => { try { window.close(); } catch {} }, 100);
+    return true;
+  } catch (error) {
+    blankCloakDone = false;
+    try { newWindow?.close(); } catch {}
+    console.error("Polestar about:blank launch failed", error);
+    return false;
+  }
 }
-invisiPage.querySelector("#invisiproxy-open").addEventListener("click", () => { if (!openInvisiProxy()) toast("Allow pop-ups for Polestar, or open invisiproxy.com in a browser tab."); });
-invisiPage.querySelector("#invisiproxy-copy").addEventListener("click", async () => {
-  const url = activeTab()?.invisiTarget || "";
-  if (!url) return;
-  try { await navigator.clipboard.writeText(url); toast("Address copied. Paste it inside InvisiProxy LTS."); }
-  catch { toast("Could not copy the address."); }
-});
-invisiPage.querySelector("#invisiproxy-settings").addEventListener("click", () => openInternal("settings"));
+function startBlankLaunch() {
+  if (!settings.blankNewTab || window.self !== window.top || blankCloakDone) return;
+  if (launchBlankCloak()) return;
+  toast("Pop-up blocked. Click the page to open Polestar in an about:blank tab, or allow pop-ups for this site.");
+  let retried = false;
+  const retry = () => {
+    if (retried || blankCloakDone) return;
+    retried = true;
+    document.removeEventListener("pointerdown", retry, true);
+    document.removeEventListener("keydown", retry, true);
+    if (!launchBlankCloak()) toast("Allow pop-ups for this site to run Polestar in an about:blank tab.");
+  };
+  document.addEventListener("pointerdown", retry, true);
+  document.addEventListener("keydown", retry, true);
+}
 function openInternal(name) {
   const url = "polestar://" + name;
   const existing = tabs.find(tab => tab.url === url);

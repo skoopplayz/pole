@@ -11,9 +11,9 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
       <div class="cloud-filter-menu" hidden></div>
       <select class="cloud-category" aria-label="Game category" hidden><option value="all">All games</option><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select>
     </div>
-    <span class="cloud-count" aria-live="polite"></span>
+    <span class="cloud-count"></span>
   </header>
-  <div class="cloud-state" role="status"></div>
+  <div class="cloud-state"></div>
   <div class="cloud-grid"></div>`;
   page.querySelector(".cloud-search-icon").append(icon("search"));
   const grid = page.querySelector(".cloud-grid");
@@ -273,7 +273,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
         more.hidden = true;
         state.replaceChildren();
         const message = document.createElement("p");
-        message.textContent = error.message || "Cloud could not connect. Check the proxy connection and retry.";
+        message.textContent = "Cloud could not connect. Try again.";
         const retry = document.createElement("button");
         retry.type = "button";
         retry.textContent = "Retry connection";

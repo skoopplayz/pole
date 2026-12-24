@@ -156,8 +156,9 @@
       games = data.games;
       render();
     } catch (error) {
+      console.error('[kyro]', error);
       catalogError = true;
-      metaEl.textContent = 'Could not load games: ' + ((error && error.message) || error);
+      metaEl.textContent = 'Could not load games. Try again.';
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn btn-ghost';
@@ -263,8 +264,8 @@
     endedPanel.hidden = true;
     launchActions.hidden = true;
     launchSpinner.hidden = false;
-    launchTitle.textContent = 'Creating account...';
-    launchText.textContent = 'Temporary email, puzzle check and email code.';
+    launchTitle.textContent = 'Preparing your game...';
+    launchText.textContent = 'Getting everything ready.';
     launchSub.textContent = '';
     timerEl.textContent = '20:00';
     timerEl.classList.remove('warn');
@@ -326,7 +327,7 @@
     timerEl.textContent = fmt(left);
     timerEl.classList.toggle('warn', left > 0 && left <= 60);
     if (left <= 0) {
-      showEnded('20 minute limit reached.', 'Your session is over. Pick a game to make a new account and play again.');
+      showEnded('20 minute limit reached.', 'Your session is over. Pick a game to play again.');
     }
   }
 
@@ -345,7 +346,7 @@
         });
         if (res.status === 404 || res.status === 410) {
           if (current === sess && !sess.ended) {
-            showEnded('Session ended.', 'The game session closed on the server. Pick a game to start a new account.');
+            showEnded('Session ended.', 'The game session closed on the server. Pick a game to play again.');
           }
           return;
         }
@@ -373,12 +374,14 @@
       });
       data = await res.json().catch(() => null);
     } catch (error) {
+      console.error('[kyro]', error);
       if (current !== sess || sess.ended) return;
-      return showLaunchError('Could not open the stream.', (error && error.message) || String(error));
+      return showLaunchError('Could not open the stream.', 'Try again in a moment.');
     }
     if (current !== sess || sess.ended) return;
     if (!res.ok || !data) {
-      return showLaunchError('Could not open the stream.', (data && data.error) || 'HTTP ' + res.status);
+      console.error('[kyro]', data && data.error, res.status);
+      return showLaunchError('Could not open the stream.', 'Try again in a moment.');
     }
 
     sess.active = true;
@@ -428,8 +431,9 @@
         signal: sess.abort.signal,
       });
     } catch (error) {
+      console.error('[kyro]', error);
       if (current !== sess || sess.ended) return;
-      return showLaunchError('Could not reach the launcher service.', (error && error.message) || String(error));
+      return showLaunchError('Could not reach the launcher service.', 'Try again in a moment.');
     }
     if (current !== sess || sess.ended) return;
 
@@ -439,8 +443,9 @@
         const json = await res.json();
         if (json && json.error) msg = json.error;
       } catch {}
+      console.error('[kyro]', msg);
       if (current !== sess) return;
-      return showLaunchError('Could not start the session.', msg);
+      return showLaunchError('Could not start the session.', 'Try again in a moment.');
     }
 
     const reader = res.body.getReader();
@@ -476,36 +481,38 @@
           if (msg.status) notifyParent('status', { status: msg.status, queue_pos: msg.queue_pos, error: msg.error });
 
           if (msg.status === 'creating_account') {
-            launchTitle.textContent = 'Creating a new account...';
-            launchText.textContent = 'Temporary email, puzzle check and email code.';
-            launchSub.textContent = 'You do not need to enter anything.';
+            launchTitle.textContent = 'Preparing your game...';
+            launchText.textContent = 'Getting everything ready.';
+            launchSub.textContent = 'This can take a moment.';
           } else if (msg.status === 'account_ready') {
-            launchTitle.textContent = 'Account ready';
-            launchText.textContent = 'Requesting a slot for ' + game.name + '...';
+            launchTitle.textContent = 'Almost ready...';
+            launchText.textContent = 'Preparing ' + game.name + '...';
             launchSub.textContent = '';
           } else if (msg.status === 'requesting_game') {
-            launchTitle.textContent = 'Requesting the game...';
-            launchText.textContent = 'Preparing ' + game.name + '.';
+            launchTitle.textContent = 'Preparing ' + game.name + '...';
+            launchText.textContent = 'Getting your game ready.';
           } else if (msg.status === 'queue') {
-            launchTitle.textContent = 'In queue...';
+            launchTitle.textContent = 'Waiting for ' + game.name + '...';
             launchText.textContent =
-              'Position ' + (msg.queue_pos != null ? msg.queue_pos : '...') + ' for ' + game.name + '.';
+              'You are number ' + (msg.queue_pos != null ? msg.queue_pos : '...') + ' in line.';
             launchSub.textContent = 'The 20 minute timer starts when the stream opens.';
           } else if (msg.status === 'finished_queue') {
             finished = true;
-            launchTitle.textContent = 'Slot ready';
-            launchText.textContent = 'Opening the stream...';
+            launchTitle.textContent = 'Almost ready...';
+            launchText.textContent = 'Opening your game...';
             await beginStream(sess);
           } else if (msg.status === 'error') {
             errored = true;
-            if (current === sess) showLaunchError('Could not start the game.', msg.error || 'Unknown error');
+            console.error('[kyro]', msg.error);
+            if (current === sess) showLaunchError('Could not start the game.', 'Try again in a moment.');
           }
         }
       }
     } catch (error) {
       if (current !== sess || sess.ended) return;
       if (error && error.name === 'AbortError') return;
-      return showLaunchError('Launch stopped.', (error && error.message) || String(error));
+      console.error('[kyro]', error);
+      return showLaunchError('Launch stopped.', 'Try again in a moment.');
     }
 
     if (current !== sess || sess.ended) return;
@@ -575,9 +582,10 @@
       }
 
       if (msg.type === 'session_error') {
+        console.error('[kyro]', msg.message);
         notifyParent('error', {
           title: 'Could not connect to the game.',
-          text: msg.message || 'The game did not start. Try again or pick another game.',
+          text: 'The game did not start. Try again or pick another game.',
         });
         sess.ended = true;
         sess.uuid = null;
@@ -593,13 +601,14 @@
         streamWrap.hidden = true;
         showLaunchError(
           'Could not connect to the game.',
-          msg.message || 'The game did not start. Try again or pick another game.'
+          'The game did not start. Try again or pick another game.'
         );
         return;
       }
 
       if (msg.type === 'session_end') {
-        showEnded('Session ended', msg.message || 'The game session ended on the server.');
+        console.error('[kyro]', msg.message);
+        showEnded('Session ended', 'The game session ended. Pick a game to play again.');
         return;
       }
 
@@ -641,7 +650,7 @@
             if (disconnectTimer) clearTimeout(disconnectTimer);
             disconnectTimer = setTimeout(() => {
               if (pc && pc.iceConnectionState === 'disconnected' && current === sess && !sess.ended) {
-                showEnded('Connection lost.', 'The game stream disconnected. Pick a game to start a new account.');
+                showEnded('Connection lost.', 'The game stream disconnected. Pick a game to play again.');
               }
             }, 4000);
           }
@@ -674,7 +683,7 @@
 
     ws.onclose = () => {
       if (current === sess && !sess.ended && !intentionalClose) {
-        showEnded('Connection closed.', 'The game stream closed. Pick a game to start a new account.');
+        showEnded('Connection closed.', 'The game stream closed. Pick a game to play again.');
       }
     };
 

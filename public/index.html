@@ -67,8 +67,8 @@
           </div>
           <div class="status-pill" id="status-pill"><i></i><span>Connecting to Polestar Wisp…</span></div>
         </section>
-        <div class="frames" id="frames" aria-live="polite"></div>
-        <div class="proxy-loading" id="proxy-loading" role="status" hidden><span class="loading-spinner"></span><span>Loading through Polestar…</span></div>
+        <div class="frames" id="frames"></div>
+        <div class="proxy-loading" id="proxy-loading" hidden><span class="loading-spinner"></span><span>Loading through Polestar…</span></div>
       </div></section>
     </main>
     <dialog class="settings-modal" id="settings-modal"><form method="dialog" class="settings-card" id="settings-form">
@@ -80,7 +80,7 @@
         <label>Proxy transport<select id="proxy-transport"><option value="libcurl">Libcurl</option><option value="epoxy">Epoxy</option></select></label>
         <p class="setting-help">Both transports use Wisp. Switching reloads open pages to replace existing network connections.</p>
         <label>Proxy engine<select id="proxy-engine"><option value="scramjet">Scramjet</option><option value="uv">Ultraviolet (UV)</option><option value="invisiproxy">InvisiProxy LTS</option></select></label>
-        <p class="setting-help" id="proxy-engine-help">Scramjet is the default. UV works for most sites, but extensions run only in Scramjet tabs. InvisiProxy LTS opens its own website in a new browser tab.</p>
+        <p class="setting-help" id="proxy-engine-help">Scramjet is the default. UV works for most sites, but extensions run only in Scramjet tabs. InvisiProxy LTS runs inside Polestar tabs through the bundled InvisiProxy engine.</p>
         <label class="toggle-row"><span><strong>Search suggestions</strong><small>Show recent searches and fetch suggestions while typing.</small></span><input id="suggestions-toggle" type="checkbox" checked><b></b></label>
         <label class="toggle-row"><span><strong>Restore tabs on startup</strong><small>Reopen your saved tabs when Polestar loads.</small></span><input id="restore-tabs-toggle" type="checkbox" checked><b></b></label>
         <div hidden><input id="wisp-url" type="url" /><button type="button" id="use-hosted-wisp">Use this host’s Wisp</button><button type="button" id="retry-connection">Retry connection</button></div>
@@ -104,7 +104,7 @@
         <label class="toggle-row"><span><strong>Start page shortcuts</strong><small>Show your shortcut row on new tabs.</small></span><input id="start-shortcuts-toggle" type="checkbox" checked><b></b></label>
         <label>Cloud card size<select id="cloud-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="large">Large</option></select></label>
       </div>
-      <div class="settings-pane" data-pane="privacy"><label class="toggle-row"><span><strong>Tab cloaking</strong><small>Use a neutral document title and favicon.</small></span><input id="cloak-toggle" type="checkbox" /><b></b></label><label class="toggle-row"><span><strong>Remember recent pages</strong><small>Keep the latest sites on the Polestar start page.</small></span><input id="recents-toggle" type="checkbox" checked /><b></b></label><label class="toggle-row"><span><strong>Always open in about:blank</strong><small>New tabs and startup open an empty page instead of the start page.</small></span><input id="blank-tabs-toggle" type="checkbox" /><b></b></label><div class="settings-data-actions"><button type="button" class="secondary-button" id="clear-cache">Clear cache</button><button type="button" class="danger-button" id="clear-all-data">Clear all data</button></div><p class="setting-help">Clear cache deletes stored site files and keeps your settings. Clear all data removes settings, favorites, tabs, recent pages and cache.</p></div>
+      <div class="settings-pane" data-pane="privacy"><label class="toggle-row"><span><strong>Tab cloaking</strong><small>Use a neutral document title and favicon.</small></span><input id="cloak-toggle" type="checkbox" /><b></b></label><label class="toggle-row"><span><strong>Remember recent pages</strong><small>Keep the latest sites on the Polestar start page.</small></span><input id="recents-toggle" type="checkbox" checked /><b></b></label><label class="toggle-row"><span><strong>Always open in about:blank</strong><small>When Polestar opens, it runs inside an about:blank browser tab. New tabs still show the start page.</small></span><input id="blank-tabs-toggle" type="checkbox" /><b></b></label><div class="settings-data-actions"><button type="button" class="secondary-button" id="clear-cache">Clear cache</button><button type="button" class="danger-button" id="clear-all-data">Clear all data</button></div><p class="setting-help">Clear cache deletes stored site files and keeps your settings. Clear all data removes settings, favorites, tabs, recent pages and cache.</p></div>
     </form></dialog>
     <dialog class="settings-modal setup-modal" id="setup-modal" aria-labelledby="setup-title">
       <form class="settings-card setup-card" id="setup-form">

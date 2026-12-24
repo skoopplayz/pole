@@ -3,12 +3,12 @@ const LOGIN_URL = OTTAPLAY + "/login?redirect_uri=" + encodeURIComponent(OTTAPLA
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const STEPS = [
-  { id: "open", label: "Open Ottaplay", title: "Opening Ottaplay", text: "Loading the Ottaplay sign-up page through the Scramjet proxy…" },
-  { id: "account", label: "Fill the sign-up form", title: "Creating the account", text: "Asking for a temporary email address and filling the form…" },
-  { id: "verify", label: "Pass the security check", title: "Solving the security check", text: "Sliding the puzzle piece into the right place…" },
-  { id: "email", label: "Get the email code", title: "Waiting for the email code", text: "Ottaplay is sending a 6-digit code. This can take up to a minute." },
-  { id: "register", label: "Finish the account", title: "Finishing the account", text: "Entering the code and signing in…" },
-  { id: "launch", label: "Open the game", title: "Opening the game", text: "The account is ready. Loading the game page…" }
+  { id: "open", label: "Connecting", title: "Preparing your game", text: "Getting everything ready…" },
+  { id: "account", label: "Setting up", title: "Setting up your game", text: "This can take a moment…" },
+  { id: "verify", label: "Checking", title: "Checking your session", text: "This can take a moment…" },
+  { id: "email", label: "Waiting", title: "Waiting for your game", text: "This can take up to a minute." },
+  { id: "register", label: "Finishing", title: "Finishing setup", text: "Almost ready…" },
+  { id: "launch", label: "Starting", title: "Starting the game", text: "Loading your game…" }
 ];
 
 function fatal(message) {
@@ -108,6 +108,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
   let loading = null;
   let frame = null;
   let currentFrame = null;
+  let pixelTimer = null;
   let busy = false;
   let generation = 0;
   let currentGame = null;
@@ -134,11 +135,15 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     spin.hidden = false;
     retryButton.hidden = true;
     cancelButton.textContent = "Cancel";
-    liveTitle.textContent = game ? game.name : "Ottaplay";
+    liveTitle.textContent = game ? game.name : "Cloud game";
     setStep("open");
   }
 
   function detachFrame() {
+    if (pixelTimer) {
+      clearInterval(pixelTimer);
+      pixelTimer = null;
+    }
     liveFrame = null;
     if (currentFrame) {
       try { currentFrame.src = "about:blank"; } catch {}
@@ -151,7 +156,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     }
   }
 
-  function fail(message) {
+  function fail() {
     detachFrame();
     loader.classList.remove("is-live");
     card.hidden = false;
@@ -164,7 +169,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
       item.classList.add("is-failed");
     });
     titleEl.textContent = "Could not start the game";
-    textEl.textContent = message || "Something went wrong. Try again.";
+    textEl.textContent = "Something went wrong. Try again.";
   }
 
   function stop() {
@@ -396,6 +401,79 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     }
   }
 
+  // Pixels is fixed at Standard (display_grade 7) in the Ottaplay player.
+  const STANDARD_PIXELS = 7;
+
+  function findCloudPlayVm(doc) {
+    try {
+      const app = doc.querySelector("#app");
+      const root = app && app.__vue__;
+      if (!root) return null;
+      const queue = [root];
+      const seen = new Set();
+      while (queue.length) {
+        const vm = queue.shift();
+        if (!vm || seen.has(vm)) continue;
+        seen.add(vm);
+        const name = vm.$options && vm.$options.name;
+        if ((name === "cloudplay" || (vm.display_grade !== undefined && vm.pixels && typeof vm.setDisplayGrade === "function")) &&
+            typeof vm.setDisplayGrade === "function") return vm;
+        for (const child of vm.$children || []) queue.push(child);
+      }
+    } catch {}
+    return null;
+  }
+
+  function lockStandardPixels(doc, allowSet) {
+    const vm = findCloudPlayVm(doc);
+    if (!vm) return;
+    const label = (vm.pixels && vm.pixels[STANDARD_PIXELS]) || "Standard";
+    if (!vm.__polestarStandard) {
+      const original = vm.setDisplayGrade;
+      vm.__polestarStandard = { original, scId: 0, attempts: 0, lastTry: 0 };
+      vm.setDisplayGrade = function () {
+        vm.display_grade = STANDARD_PIXELS;
+        return original();
+      };
+    }
+    if (Number(vm.display_grade) !== STANDARD_PIXELS) vm.display_grade = STANDARD_PIXELS;
+    const keys = Object.keys(vm.pixels || {});
+    if (keys.length !== 1 || keys[0] !== String(STANDARD_PIXELS) || vm.pixels[STANDARD_PIXELS] !== label) {
+      vm.pixels = { [STANDARD_PIXELS]: label };
+    }
+    if (!allowSet) return;
+    const video = doc.querySelector("#remoteVideo");
+    const ready = Boolean((video && video.videoWidth > 0) || vm.is_playing);
+    const scId = Number(vm.sc_id) || 0;
+    if (!ready || scId <= 0 || Number(vm.org_display_grade) === STANDARD_PIXELS) return;
+    const state = vm.__polestarStandard;
+    if (state.scId !== scId) {
+      state.scId = scId;
+      state.attempts = 0;
+      state.lastTry = 0;
+    }
+    const now = Date.now();
+    if (state.attempts >= 3 || now - state.lastTry < 1500) return;
+    state.lastTry = now;
+    state.attempts += 1;
+    try { vm.setDisplayGrade(); } catch {}
+  }
+
+  function startPixelLock(iframe, stale) {
+    if (pixelTimer) clearInterval(pixelTimer);
+    const apply = () => {
+      if (stale()) {
+        if (pixelTimer) clearInterval(pixelTimer);
+        pixelTimer = null;
+        return;
+      }
+      const current = frameDocument(iframe);
+      if (current) lockStandardPixels(current, true);
+    };
+    apply();
+    pixelTimer = setInterval(apply, 1000);
+  }
+
   // Wait for the site's own player to start the stream, following its progress text.
   async function waitForPlayer(iframe, stale) {
     const deadline = Date.now() + 90000;
@@ -406,15 +484,10 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
         await sleep(300);
         continue;
       }
+      lockStandardPixels(current, false);
       const video = current.querySelector("#remoteVideo");
       if (video && video.videoWidth > 0 && !video.paused) return true;
-      const msg = current.querySelector(".cloudplay .loading-msg");
-      const percent = current.querySelector(".cloudplay .loading-percent");
-      if (msg && msg.textContent && msg.textContent.trim()) {
-        textEl.textContent = "Starting the game… " + (percent && percent.textContent ? percent.textContent.trim() + " " : "") + msg.textContent.trim();
-      } else {
-        textEl.textContent = "Starting the game…";
-      }
+      textEl.textContent = "Starting the game…";
       const toast = launchError(current);
       if (toast) throw new Error(toast);
       const turn = current.querySelector(".queue_pup .primary-btn");
@@ -440,16 +513,17 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     resetLoader(game);
     const iframe = document.createElement("iframe");
     iframe.className = "kyro-frame";
-    iframe.title = "Ottaplay";
+    iframe.title = game && game.name ? game.name : "Cloud game";
     iframe.allow = "autoplay; fullscreen; gamepad";
     iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
     currentFrame = iframe;
     loader.insertBefore(iframe, loader.firstChild);
-    textEl.textContent = "Connecting to the Scramjet proxy…";
+    textEl.textContent = "Preparing your game…";
     try {
       frame = await createFrame(iframe);
     } catch (error) {
-      if (session === generation) fail((error && error.message) || "The Scramjet proxy is not ready yet. Wait for Polestar to connect, then try again.");
+      console.error("[kyro]", error);
+      if (session === generation) fail();
       return;
     }
     if (session !== generation) {
@@ -464,7 +538,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     } catch (error) {
       if (session === generation) {
         console.error("[kyro]", error);
-        fail(error && error.message ? error.message : "Something went wrong. Try again.");
+        fail();
       }
     }
   }
@@ -473,8 +547,8 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     const doc = () => frameDocument(iframe);
     const step = (id, text) => { if (onStep) onStep(id); if (onText && text) onText(text); };
 
-    // 1. Open the Ottaplay sign-up page through Scramjet.
-    step("open", "Loading the Ottaplay sign-up page through the Scramjet proxy…");
+    // 1. Open the sign-up page.
+    step("open", "Preparing your game…");
     frameObj.go(LOGIN_URL);
     const loginDoc = await waitFor(() => {
       const current = doc();
@@ -485,7 +559,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     }, 60000, "Ottaplay to open. Check that Polestar is connected to Wisp.", stale);
 
     // 2. Switch to the register form and fill it.
-    step("account", "Asking for a temporary email address and filling the form…");
+    step("account", "Setting up your game…");
     loginDoc.querySelector(".register-link-btn").click();
 
     await waitFor(() => {
@@ -497,7 +571,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
       return email && email.getClientRects().length ? current : null;
     }, 15000, "the sign-up form", stale);
 
-    if (onText) onText("Asking for a temporary email address…");
+    if (onText) onText("Setting up your game…");
     const mail = await openMailbox();
     const nickname = "Player" + randomHex(3);
     const password = "Aa1!" + randomHex(4);
@@ -526,7 +600,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     await sleep(150);
 
     // 3. Request the email code and solve the slide puzzle.
-    step("verify", "Sliding the puzzle piece into the right place…");
+    step("verify", "Checking your session…");
     const verifyButton = form.querySelector("#verify");
     if (!verifyButton) throw new Error("The verify button was not found.");
     verifyButton.click();
@@ -578,7 +652,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     if (!verified) throw new Error(lastStatus ? "The security check was not accepted: " + lastStatus : "The security check was not accepted. Try again.");
 
     // 4. Wait for the email code.
-    step("email", "Ottaplay is sending a 6-digit code to " + mail.address + ". This can take up to a minute.");
+    step("email", "This can take up to a minute.");
     let code = null;
     const mailDeadline = Date.now() + 95000;
     while (!code && Date.now() < mailDeadline) {
@@ -601,7 +675,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     if (!code) throw new Error("The verification email did not arrive in time. Check the mail service and try again.");
 
     // 5. Enter the code and register.
-    step("register", "Entering the code and signing in…");
+    step("register", "Finishing setup…");
     const registerDoc = doc();
     if (!registerDoc) throw new Error("The Ottaplay page closed. Try again.");
     setField(iframe.contentWindow, registerDoc.querySelector("#code"), code);
@@ -624,7 +698,7 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
     const doc = () => frameDocument(iframe);
     // 6. Open the game page and start the game in the site's player.
     if (onStep) onStep("launch");
-    if (onText) onText("The account is ready. Loading the game page…");
+    if (onText) onText("Preparing your game…");
     frame.go(OTTAPLAY + "/#/platform/cloudgame/gamedetail/" + encodeURIComponent(game.id));
     const detail = await waitFor(() => {
       const current = doc();
@@ -666,7 +740,10 @@ export function createKyroLauncher({ createFrame, releaseFrame }) {
           if (error && error.kyroFatal) throw error;
           return null;
         });
-        if (player) await waitForPlayer(iframe, stale);
+        if (player) {
+          await waitForPlayer(iframe, stale);
+          if (!stale()) startPixelLock(iframe, stale);
+        }
       }
     }
   }

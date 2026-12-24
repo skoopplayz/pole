@@ -4,7 +4,7 @@
 
 The first launch shows a setup window to pick the search engine and appearance. Settings keeps both choices editable later, and **Clear all data** resets them.
 
-Settings → Privacy adds **Always open in about:blank** (new tabs and startup open an empty page instead of the start page), **Clear cache** (deletes stored site files and keeps settings) and **Clear all data** (removes settings, favorites, tabs, recent pages, cache, IndexedDB and the service worker, then reloads). System pages (`polestar://...` and `about:blank`) cannot be favorited. Extension setup and welcome pages never open in a tab. Text, icons and buttons adapt to every theme, including Light · White.
+Settings → Privacy adds **Always open in about:blank** (when Polestar opens, it moves into an `about:blank` browser tab so the address bar shows `about:blank`; new tabs still show the start page; allow pop-ups for Polestar if the browser blocks the new tab, or click the page once to retry), **Clear cache** (deletes stored site files and keeps settings) and **Clear all data** (removes settings, favorites, tabs, recent pages, cache, IndexedDB and the service worker, then reloads). System pages (`polestar://...` and `about:blank`) cannot be favorited. Extension setup and welcome pages never open in a tab. Text, icons and buttons adapt to every theme, including Light · White.
 
 ## Cloud library
 
@@ -150,7 +150,7 @@ Deploy Polestar and Kyro Cloud as two services in one Northflank project.
 6. Resources: Chromium, Tor, Bun and Node run in this container. Use at least 1 GB RAM, 1 vCPU and 2 GB RAM if two signups can run at once (each signup starts Chromium). Kyro allows 20 sessions and 2 account creations at once, and each launch creates a new account.
 7. Persistent volume (optional): attach a volume at `/data` to keep `games-cache.json` between deployments. Without a writable volume, Kyro caches games in memory and falls back to `/tmp`.
 
-Choosing the **InvisiProxy LTS** proxy engine adds no extra Northflank service: Polestar opens InvisiProxy's own website in a new browser tab. HTTP ports on Northflank support WebSockets, which Polestar needs for `/wisp/` and Kyro needs for `/otta/v1/signal/*`. Northflank ends HTTPS at its edge, and Kyro builds the signaling URL from `X-Forwarded-Proto` and the forwarded host. Kyro has no built-in sign-in, so a public Kyro port lets anyone who finds it start sessions; choose the private service if you do not want that. These steps prepare the services but do not create or publish them. Review Northflank's current compute plans, bandwidth limits and acceptable-use policy before deploying.
+Choosing the **InvisiProxy LTS** proxy engine adds no extra Northflank service: Polestar serves the bundled InvisiProxy LTS assets at `/invisiproxy/` and sends its Wisp traffic through `/invisiproxy/wisp/` on the same Polestar service. HTTP ports on Northflank support WebSockets, which Polestar needs for `/wisp/`, `/invisiproxy/wisp/`, and Kyro needs for `/otta/v1/signal/*`. Northflank ends HTTPS at its edge, and Kyro builds the signaling URL from `X-Forwarded-Proto` and the forwarded host. Kyro has no built-in sign-in, so a public Kyro port lets anyone who finds it start sessions; choose the private service if you do not want that. These steps prepare the services but do not create or publish them. Review Northflank's current compute plans, bandwidth limits and acceptable-use policy before deploying.
 
 ### Glitch
 
@@ -162,7 +162,7 @@ Choose **Settings → General → Proxy engine**. The choice is saved in setting
 
 - **Scramjet** (default) runs the bundled Scramjet controller. Extensions and Kyro Cloud use Scramjet tabs only.
 - **Ultraviolet (UV)** runs the built-in Ultraviolet proxy over the same Wisp transport. Switching reloads open HTTP(S) tabs in the new engine; backend system pages stay open.
-- **InvisiProxy LTS** runs on its own website (`https://invisiproxy.com/browsing`), which blocks framing, so Polestar cannot load it inside a tab. When you open a site or search in this mode, Polestar opens InvisiProxy LTS in a new browser tab and shows a panel with **Open InvisiProxy LTS**, **Copy address**, and **Change engine**. Polestar cannot pass the address into InvisiProxy, so paste the copied address there. Allow pop-ups for Polestar if the new tab does not open. This mode needs no extra service or container on Northflank; the existing Polestar service is enough. These tabs are not real Polestar pages and cannot be favorited.
+- **InvisiProxy LTS** runs inside normal Polestar tabs through the bundled InvisiProxy LTS assets in `public/invisiproxy/`. Polestar serves those assets at `/invisiproxy/` and routes `/invisiproxy/wisp/` WebSocket upgrades to the same Wisp server. Polestar's tab bar, address bar and back/reload controls drive each InvisiProxy tab. This mode needs no extra service or container on Northflank; the existing Polestar service is enough. These tabs work like normal HTTP(S) tabs and can be favorited. The bundled InvisiProxy LTS files come from the InvisiProxy LTS project and are licensed under AGPL-3.0 (see `public/invisiproxy/LICENSE`).
 
 ## Epoxy and Libcurl
 
