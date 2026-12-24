@@ -21,7 +21,7 @@ const elements = {
   clearCache: document.querySelector("#clear-cache"), clearAllData: document.querySelector("#clear-all-data"), blankTabs: document.querySelector("#blank-tabs-toggle")
 };
 
-const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=" };
+const SEARCH_ENGINES = { duckduckgo: "https://duckduckgo.com/?q=", google: "https://www.google.com/search?q=", brave: "https://search.brave.com/search?q=", bing: "https://www.bing.com/search?q=", startpage: "https://www.startpage.com/sp/search?query=" };
 const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
@@ -58,14 +58,17 @@ function applyCloak(key) {
 }
 let recentPages = readStored("polestar-recents", []);
 let bookmarks = readStored("polestar-bookmarks", []).filter((item) => item && /^https?:\/\//i.test(item.url || ""));
-const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS", powermouse: "PowerMouse", rammerhead: "Rammerhead" };
+const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invisiproxy: "InvisiProxy LTS", powermouse: "PowerMouse", dynamo: "Dynamo (experimental)" };
 const INVISIPROXY_PATH = "/invisiproxy/s";
 const POWERMOUSE_PATH = "/stomp/";
 const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
 let controller; let sapphire; let proxyTransport; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
 let powerMouseController = null; let powerMousePending = null;
 let persistTabs = false;
+let lastWebTabId = null;
+function isWebTab(tab) { return Boolean(tab && !tab.internal && !tab.isNewTab && /^https?:\/\//i.test(tab.url || "")); }
 let blankCloakDone = false;
+let agentTabLock = null;
 const tabs = [];
 
 let soundEnabled = readStored("polestar-sounds", true);
@@ -102,7 +105,8 @@ function isGoogleUrl(url) { try { return /(^|\.)google\.(com|[a-z]{2,3}(\.[a-z]{
 function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
-function setStartPlaceholder() { const name = settings.searchEngine === "duckduckgo" ? "DuckDuckGo" : settings.searchEngine === "google" ? "Google" : "Brave"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
+const SEARCH_ENGINE_NAMES = { duckduckgo: "DuckDuckGo", google: "Google", brave: "Brave", bing: "Bing", startpage: "Startpage" };
+function setStartPlaceholder() { const name = SEARCH_ENGINE_NAMES[settings.searchEngine] || "DuckDuckGo"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
 const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off" };
 const iconCache = new Map();
@@ -138,8 +142,7 @@ function activeTab() { return tabs.find((tab) => tab.id === activeTabId); }
 function canFavoriteTab(tab) { return Boolean(tab && !tab.isNewTab && !tab.internal && !tab.blank && /^https?:\/\//i.test(tab.url || "")); }
 function updateBookmarkButton() { const tab = activeTab(); const allowed = canFavoriteTab(tab); const bookmarked = allowed && bookmarks.some((bookmark) => bookmark.url === tab.url); elements.bookmarkPage.disabled = !allowed; elements.bookmarkPage.classList.toggle("selected-control", Boolean(bookmarked)); elements.bookmarkPage.title = !allowed ? "System pages can't be favorited" : bookmarked ? "Remove favorite" : "Favorite page"; elements.bookmarkPage.querySelector("span").textContent = bookmarked ? "Remove favorite" : "Favorite page";   const topFavorite = document.querySelector("#page-favorite");
   topFavorite.hidden = !allowed;
-  const topExtensions = document.querySelector("#page-extensions");
-  if (topExtensions) topExtensions.hidden = false; topFavorite.classList.toggle("selected-control", Boolean(bookmarked)); topFavorite.title = bookmarked ? "Remove favorite" : "Favorite page"; topFavorite.setAttribute("aria-label", topFavorite.title); topFavorite.setAttribute("aria-pressed", String(Boolean(bookmarked))); }
+  topFavorite.classList.toggle("selected-control", Boolean(bookmarked)); topFavorite.title = bookmarked ? "Remove favorite" : "Favorite page"; topFavorite.setAttribute("aria-label", topFavorite.title); topFavorite.setAttribute("aria-pressed", String(Boolean(bookmarked))); }
 function renderRecents() {
   elements.recentGrid.replaceChildren();
   if (!settings.recents || !recentPages.length) { const message = document.createElement("p"); message.className = "empty-recents"; message.textContent = settings.recents ? "Sites you visit will appear here." : "Recent pages are disabled in Privacy settings."; elements.recentGrid.append(message); return; }
@@ -397,6 +400,75 @@ const kyro = createKyroLauncher({
     if (position >= 0) controller.frames.splice(position, 1);
   }
 });
+const searchGameCache = [];
+let searchGamesLoading = null;
+function loadSearchGames() {
+  if (searchGamesLoading) return searchGamesLoading;
+  searchGamesLoading = Promise.allSettled([
+    fetch("/api/ottaplay/games").then(response => response.ok ? response.json() : null),
+    fetch("/api/catalogs/wasmrip").then(response => response.ok ? response.json() : null),
+    fetch("/api/catalogs/gmshelf").then(response => response.ok ? response.json() : null)
+  ]).then(results => {
+    const seen = new Set();
+    for (const [provider, result] of [["ottaplay", results[0]], ["wasmrip", results[1]], ["gmshelf", results[2]]]) {
+      if (result.status !== "fulfilled" || !result.value) continue;
+      const list = Array.isArray(result.value.games) ? result.value.games : [];
+      for (const game of list) {
+        if (!game || typeof game.name !== "string" || !game.name.trim()) continue;
+        const key = provider + ":" + (game.id || game.name);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        searchGameCache.push({ ...game, provider });
+      }
+    }
+  }).catch(() => {});
+  return searchGamesLoading;
+}
+void loadSearchGames();
+function lastGameRecord() {
+  try { const game = JSON.parse(localStorage.getItem("polestar-last-game") || "null"); return game && typeof game.name === "string" && game.name ? game : null; } catch { return null; }
+}
+function launchCloudGame(game) {
+  if (!game) return;
+  const record = { id: game.id, name: game.name, provider: game.provider || "ottaplay", url: game.url || "", cover: game.cover || "", at: Date.now() };
+  try { localStorage.setItem("polestar-last-game", JSON.stringify(record)); } catch {}
+  renderLastGame();
+  if ((game.provider || "ottaplay") === "ottaplay") { void kyro.start(game); return; }
+  const target = String(game.url || "");
+  if (!target) return;
+  const tab = createTab();
+  tab.gameName = game.name;
+  navigateTab(tab, target.startsWith("/") ? location.origin + target : target);
+}
+function renderLastGame() {
+  const widget = document.querySelector("#last-game-widget");
+  if (!widget) return;
+  const game = lastGameRecord();
+  widget.hidden = !game;
+  if (!game) return;
+  widget.replaceChildren();
+  const cover = document.createElement("span");
+  cover.className = "last-game-cover";
+  if (game.cover) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = game.cover;
+    image.onerror = () => image.remove();
+    cover.append(image);
+  }
+  const copy = document.createElement("span");
+  copy.className = "last-game-copy";
+  const label = document.createElement("small");
+  label.textContent = "Last played";
+  const name = document.createElement("strong");
+  name.textContent = game.name;
+  copy.append(label, name);
+  const play = document.createElement("span");
+  play.className = "last-game-play";
+  play.textContent = "Play again";
+  widget.append(cover, copy, play);
+  widget.onclick = () => launchCloudGame(game);
+}
 const cloud = createCloudPage({
   onRender: renderIcons,
   request: async url => {
@@ -411,20 +483,274 @@ const cloud = createCloudPage({
     element.dataset.lucide = name;
     return element;
   },
-  launch: game => {
-    const tab = createTab();
-    tab.gameName = game.name;
-    navigateTab(tab, game.url.startsWith("/") ? location.origin + game.url : game.url);
-  },
-  startKyro: game => { void kyro.start(game); }
+  launch: game => { launchCloudGame(game); },
+  startKyro: game => { launchCloudGame(game); }
 });
+// Agent bridge: lets the AI page read and control the last website tab.
+const AGENT_MAX_ELEMENTS = 70;
+let agentState = { tabId: null, elements: [] };
+function agentTargetTab() {
+  const active = tabs.find((tab) => tab.id === activeTabId);
+  if (isWebTab(active)) return active;
+  const last = tabs.find((tab) => tab.id === lastWebTabId);
+  if (isWebTab(last)) return last;
+  for (let i = tabs.length - 1; i >= 0; i -= 1) if (isWebTab(tabs[i])) return tabs[i];
+  return null;
+}
+function agentDocOf(tab) {
+  try {
+    const doc = tab?.frame?.element?.contentDocument;
+    if (!doc || !doc.body || !doc.location || doc.location.href === "about:blank") return null;
+    return doc;
+  } catch { return null; }
+}
+function agentSleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+function agentLabel(el) {
+  const tag = el.tagName.toLowerCase();
+  const text = (el.getAttribute("aria-label") || el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+  const placeholder = el.getAttribute("placeholder") || "";
+  const title = el.getAttribute("title") || "";
+  const value = (tag === "input" || tag === "button") && ["submit", "button", "reset"].includes(String(el.type || "").toLowerCase()) ? el.value : "";
+  const raw = text || value || placeholder || title || el.getAttribute("name") || el.getAttribute("alt") || "";
+  return String(raw).replace(/\s+/g, " ").trim().slice(0, 90);
+}
+function agentVisible(el) {
+  try {
+    if (!el.getClientRects().length) return false;
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none";
+  } catch { return false; }
+}
+function agentDocs(tab) {
+  const docs = [];
+  const seen = new Set();
+  const walk = (doc, depth) => {
+    if (!doc || seen.has(doc) || depth > 2) return;
+    seen.add(doc);
+    docs.push(doc);
+    try {
+      for (const frame of doc.querySelectorAll("iframe")) {
+        let child = null;
+        try { child = frame.contentDocument; } catch {}
+        if (child) walk(child, depth + 1);
+      }
+    } catch {}
+  };
+  walk(tab.frame?.element?.contentDocument, 0);
+  return docs;
+}
+async function agentObserve() {
+  const tab = agentTargetTab();
+  if (!tab) return { ok: false, error: "No website tab is open. Open a website in another tab, then try again." };
+  if (!tab.frame?.element) return { ok: false, error: "The website tab is not ready yet. Open the page again and try." };
+  let doc = agentDocOf(tab);
+  if (!doc) { await agentSleep(800); doc = agentDocOf(tab); }
+  if (!doc) return { ok: false, error: "The website tab has no readable page yet. Wait for it to load and try again." };
+  const docs = agentDocs(tab);
+  const elements = [];
+  const selector = "a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=textbox], [contenteditable=true], [onclick]";
+  for (const d of docs) {
+    let nodes = [];
+    try { nodes = Array.from(d.querySelectorAll(selector)); } catch {}
+    for (const el of nodes) {
+      if (elements.length >= AGENT_MAX_ELEMENTS) break;
+      if (!agentVisible(el)) continue;
+      const tag = el.tagName.toLowerCase();
+      const type = String(el.getAttribute("type") || "").toLowerCase();
+      if (tag === "input" && type === "hidden") continue;
+      const label = agentLabel(el);
+      if (!label && tag !== "input" && tag !== "textarea" && tag !== "select") continue;
+      const parts = [`[${elements.length}] ${tag}${type ? `[type=${type}]` : ""} "${label || type || tag}"`];
+      if (el.disabled) parts.push("(disabled)");
+      if (el.getAttribute("aria-expanded")) parts.push(`(expanded=${el.getAttribute("aria-expanded")})`);
+      if (tag === "input" && (type === "checkbox" || type === "radio")) parts.push(el.checked ? "(checked)" : "(not checked)");
+      if (tag === "a" && el.getAttribute("href")) parts.push(`-> ${String(el.getAttribute("href")).slice(0, 100)}`);
+      if (tag === "input" || tag === "textarea") { const current = String(el.value || "").slice(0, 40); if (current && type !== "password") parts.push(`(value="${current.replace(/\s+/g, " ")}")`); }
+      elements.push({ el, desc: parts.join(" ") });
+    }
+    if (elements.length >= AGENT_MAX_ELEMENTS) break;
+  }
+  agentState = { tabId: tab.id, elements };
+  const text = docs.map((d) => { try { return d.body?.innerText || ""; } catch { return ""; } }).join("\n")
+    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
+  let scroll = "";
+  try {
+    const win = doc.defaultView;
+    scroll = `scroll ${Math.round(win.scrollY)} of ${Math.round(Math.max(win.scrollY + win.innerHeight, doc.documentElement?.scrollHeight || 0))}`;
+  } catch {}
+  let url = tab.url || "";
+  try { url = url || doc.location.href; } catch {}
+  return { ok: true, tabId: tab.id, url, title: tab.title || doc.title || "", text, elements: elements.map((item) => item.desc), scroll };
+}
+async function agentSettle(tab, beforeUrl) {
+  await agentSleep(900);
+  for (let i = 0; i < 40; i += 1) {
+    const frame = tab.frame?.element;
+    const loading = frame?.classList.contains("loading");
+    let ready = "complete";
+    try { ready = frame?.contentDocument?.readyState || "complete"; } catch {}
+    if (!loading && ready !== "loading") break;
+    if (tab.url !== beforeUrl && !loading && ready === "complete" && i > 2) break;
+    await agentSleep(250);
+  }
+  await agentSleep(450);
+}
+async function agentWaitForNavigation(tab, timeout = 14000) {
+  const started = Date.now();
+  await agentSleep(300);
+  while (Date.now() - started < timeout) {
+    const frame = tab.frame?.element;
+    const loading = frame?.classList.contains("loading");
+    let ready = "complete";
+    try { ready = frame?.contentDocument?.readyState || "complete"; } catch {}
+    if (!loading && ready !== "loading") { await agentSleep(500); return; }
+    await agentSleep(250);
+  }
+}
+function agentPressKey(doc, key) {
+  const win = doc.defaultView;
+  const target = doc.activeElement || doc.body;
+  try {
+    const down = new win.KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, composed: true });
+    const allowed = target.dispatchEvent(down);
+    if (key === "Enter" && allowed) {
+      const form = target.form || target.closest?.("form");
+      if (form && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else if (form.querySelector("button[type=submit], input[type=submit]")) form.querySelector("button[type=submit], input[type=submit]").click();
+      }
+    }
+    target.dispatchEvent(new win.KeyboardEvent("keypress", { key, code: key, bubbles: true, cancelable: true, composed: true }));
+    target.dispatchEvent(new win.KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true, composed: true }));
+  } catch {}
+}
+async function agentActRaw(rawAction) {
+  const action = rawAction && typeof rawAction === "object" ? rawAction : {};
+  const type = String(action.action || "").toLowerCase();
+  const tab = agentTargetTab();
+  if (!tab) return { ok: false, detail: "No website tab is open.", observation: null };
+  const fail = async (detail) => ({ ok: false, detail, observation: await agentObserve() });
+  const state = agentState.tabId === tab.id ? agentState : null;
+  const elementAt = (index) => {
+    const n = Number(index);
+    if (!state || !Number.isInteger(n)) return null;
+    const item = state.elements[n];
+    return item && item.el.isConnected ? item : null;
+  };
+  const before = tab.url;
+  let detail = "";
+  if (type === "navigate") {
+    let url = String(action.url || "").trim();
+    if (!url) return fail("No URL given.");
+    if (!/^https?:\/\//i.test(url)) {
+      if (/^[\w-]+(\.[\w-]+)+(?:[/:?#].*)?$/.test(url)) url = `https://${url}`;
+      else return fail("The URL must start with http:// or https://.");
+    }
+    navigateTab(tab, url);
+    detail = `Opened ${url}`;
+    await agentWaitForNavigation(tab);
+  } else if (type === "click") {
+    const item = elementAt(action.index);
+    if (!item) return fail("That element is not on the page now.");
+    try {
+      item.el.scrollIntoView({ block: "center", inline: "center" });
+      if (typeof item.el.focus === "function") item.el.focus({ preventScroll: true });
+      item.el.click();
+    } catch (error) { return fail(`Click failed: ${error.message}`); }
+    detail = `Clicked ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
+    await agentSettle(tab, before);
+  } else if (type === "type") {
+    const item = elementAt(action.index);
+    if (!item) return fail("That field is not on the page now.");
+    const text = String(action.text ?? "");
+    const el = item.el;
+    try {
+      el.scrollIntoView({ block: "center", inline: "center" });
+      if (typeof el.focus === "function") el.focus({ preventScroll: true });
+      const win = el.ownerDocument.defaultView;
+      if (el.isContentEditable) {
+        el.textContent = text;
+        el.dispatchEvent(new win.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+      } else {
+        const proto = el.tagName === "TEXTAREA" ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, text); else el.value = text;
+        el.dispatchEvent(new win.Event("input", { bubbles: true }));
+        el.dispatchEvent(new win.Event("change", { bubbles: true }));
+      }
+      if (action.submit) {
+        const form = el.form || el.closest?.("form");
+        if (form && typeof form.requestSubmit === "function") form.requestSubmit();
+        else agentPressKey(el.ownerDocument, "Enter");
+      }
+    } catch (error) { return fail(`Typing failed: ${error.message}`); }
+    detail = `Typed "${text.slice(0, 60)}" into ${item.desc.replace(/^\[\d+\]\s*/, "")}${action.submit ? " and submitted" : ""}`;
+    await agentSettle(tab, before);
+  } else if (type === "select") {
+    const item = elementAt(action.index);
+    if (!item || item.el.tagName !== "SELECT") return fail("That dropdown is not on the page now.");
+    const wanted = String(action.value ?? "").trim().toLowerCase();
+    const option = Array.from(item.el.options).find((entry) => entry.value.toLowerCase() === wanted || (entry.textContent || "").trim().toLowerCase() === wanted || (entry.textContent || "").trim().toLowerCase().includes(wanted));
+    if (!option) return fail("That option is not in the dropdown.");
+    const win = item.el.ownerDocument.defaultView;
+    item.el.value = option.value;
+    item.el.dispatchEvent(new win.Event("input", { bubbles: true }));
+    item.el.dispatchEvent(new win.Event("change", { bubbles: true }));
+    detail = `Selected "${(option.textContent || option.value).trim()}" in ${item.desc.replace(/^\[\d+\]\s*/, "")}`;
+    await agentSettle(tab, before);
+  } else if (type === "press") {
+    const doc = agentDocOf(tab);
+    if (!doc) return fail("The page is not ready.");
+    const key = String(action.key || "Enter");
+    agentPressKey(doc, key);
+    detail = `Pressed ${key}`;
+    await agentSettle(tab, before);
+  } else if (type === "scroll") {
+    const doc = agentDocOf(tab);
+    if (!doc) return fail("The page is not ready.");
+    const direction = String(action.direction || "down").toLowerCase() === "up" ? -1 : 1;
+    const amount = Math.min(2500, Math.max(150, Number(action.amount) || 700));
+    try { doc.defaultView.scrollBy(0, direction * amount); } catch {}
+    detail = `Scrolled ${direction > 0 ? "down" : "up"}`;
+    await agentSleep(700);
+  } else if (type === "back" || type === "forward") {
+    try { tab.frame?.[type]?.(); } catch {}
+    detail = type === "back" ? "Went back" : "Went forward";
+    await agentSettle(tab, before);
+  } else if (type === "reload") {
+    try { tab.frame?.reload?.(); } catch {}
+    detail = "Reloaded the page";
+    await agentSettle(tab, before);
+  } else {
+    return fail(`Unknown action: ${type || "(none)"}`);
+  }
+  return { ok: true, detail, observation: await agentObserve() };
+}
+async function agentAct(rawAction) {
+  const returnTab = activeTabId;
+  agentTabLock = returnTab;
+  try { return await agentActRaw(rawAction); }
+  finally {
+    agentTabLock = null;
+    if (returnTab && activeTabId !== returnTab && tabs.some((tab) => tab.id === returnTab)) switchTab(returnTab);
+  }
+}
+const agentBridge = {
+  target() {
+    const tab = agentTargetTab();
+    return tab ? { id: tab.id, url: tab.url || "", title: tab.title || "" } : null;
+  },
+  observe: agentObserve,
+  act: agentAct
+};
 const ai = createAiPage({
   icon: name => {
     const element = document.createElement("i");
     element.dataset.lucide = name;
     return element;
   },
-  onRender: renderIcons
+  onRender: renderIcons,
+  agent: agentBridge
 });
 const roblox = createRobloxPage({
   openProxyLogin: () => { createTab("https://www.roblox.com/login"); },
@@ -475,7 +801,7 @@ if (robloxButton) robloxButton.onclick = () => openInternal("roblox");
 const extensionsButton = document.querySelector("#extensions-button");
 if (extensionsButton) extensionsButton.onclick = () => openInternal("extensions");
 gamesButton.onclick = () => openInternal("cloud");
-function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if ((engineReady || settings.proxyEngine === "invisiproxy" || settings.proxyEngine === "rammerhead") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
+function switchTab(id) { const previous = activeTabId; if (id === splitTabId) splitTabId = previous; activeTabId = id; const tab = activeTab(); if (!tab) return; if (isWebTab(tab)) lastWebTabId = tab.id; if ((engineReady || settings.proxyEngine === "invisiproxy" || settings.proxyEngine === "dynamo") && tab.restorePending) { tab.restorePending = false; navigateTab(tab, tab.url); return; } if (!tabs.some((item) => item.id === splitTabId)) splitTabId = undefined; elements.frames.classList.toggle("split", Boolean(splitTabId && tab.frame)); elements.startPage.classList.toggle("hidden", !tab.isNewTab); elements.startPage.classList.toggle("blank-tab", Boolean(tab.isNewTab && tab.blank)); tabs.forEach((item) => { item.frame?.element.classList.toggle("active", item.id === id); item.frame?.element.classList.toggle("split-secondary", item.id === splitTabId); }); elements.address.value = tab.isNewTab ? (tab.blank ? "about:blank" : "polestar://newtab") : tab.url; renderTabs(); updateBookmarkButton(); }
 function closeTab(id) { const index = tabs.findIndex((tab) => tab.id === id); if (index === -1) return; const [tab] = tabs.splice(index, 1);   if (tab.frame) removeTabFrame(tab); if (activeTabId === id) { const next = tabs[index] || tabs[index - 1] || createTab(); if (next.id !== activeTabId) switchTab(next.id); } switchTab(activeTabId); }
 function renderTabs() {
   if (persistTabs) {
@@ -595,80 +921,90 @@ function createLocalGameFrame(tab, url) {
     destroy() { element.remove(); }
   };
 }
-function createRammerheadFrame(tab) {
+let dynamoReady = null;
+function ensureDynamo() {
+  if (!dynamoReady) {
+    dynamoReady = new Promise((resolve, reject) => {
+      if (window.Dynamo) return resolve(window.Dynamo);
+      const script = document.createElement("script");
+      script.src = "/dynamo/host.js";
+      script.onload = () => resolve(window.Dynamo);
+      script.onerror = () => reject(new Error("Dynamo could not load."));
+      document.head.append(script);
+    }).then(async (Dynamo) => {
+      if (!Dynamo) throw new Error("Dynamo is not available.");
+      const search = `${SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.duckduckgo}%s`;
+      const instance = new Dynamo({ base: "/dynamo/", transport: "auto", search });
+      await instance.ready;
+      return instance;
+    }).catch((error) => { dynamoReady = null; throw error; });
+  }
+  return dynamoReady;
+}
+function createDynamoFrame(tab) {
   const element = document.createElement("iframe");
-  element.dataset.proxyEngine = "rammerhead";
-  element.className = "rammerhead-frame";
-  element.title = tab.title || "Rammerhead";
+  element.dataset.proxyEngine = "dynamo";
+  element.className = "dynamo-frame";
+  element.title = tab.title || "Dynamo";
   element.allow = "autoplay; fullscreen; gamepad; clipboard-read; clipboard-write";
-  let sessionId = null;
-  let sessionPromise = null;
+  // Dynamo's worker removes isolation headers from proxied pages. A
+  // credentialless frame can still load inside Polestar's isolated page.
+  element.setAttribute("credentialless", "");
   let destroyed = false;
+  let dyFrame = null;
+  let detachNavigate = null;
   let navigating = false;
   let pending = /^https?:\/\//i.test(tab.url || "") ? tab.url : "";
-  let lastUrl = pending;
-  const ensureSession = () => sessionPromise || (sessionPromise = fetch("/api/rammerhead/session", { cache: "no-store" }).then((response) => {
-    if (!response.ok) throw new Error("Rammerhead is not available.");
-    return response.json();
-  }).then((data) => {
-    if (!data || !data.id) throw new Error("Rammerhead is not available.");
-    sessionId = data.id;
-    return data.id;
-  }));
-  const targetFromFrame = () => {
-    try {
-      if (!sessionId) return "";
-      const path = element.contentWindow.location.pathname || "";
-      const prefix = `/${sessionId}/`;
-      if (!path.startsWith(prefix)) return "";
-      const raw = path.slice(prefix.length);
-      return /^https?:\/\//i.test(raw) ? raw : "";
-    } catch { return ""; }
-  };
-  const sync = () => {
+  let ready = null;
+  const syncTab = () => {
     if (destroyed) return;
-    const url = targetFromFrame();
-    if (url && url !== lastUrl) {
-      lastUrl = url;
-      tab.url = url;
-      tab.gameName = null;
-      rememberPage(url);
-      if (activeTabId === tab.id) syncTabUrlUi(tab);
-    }
+    try {
+      const url = dyFrame?.url;
+      if (url && /^https?:/i.test(url) && url !== tab.url) {
+        tab.url = url;
+        tab.gameName = null;
+        rememberPage(url);
+        if (activeTabId === tab.id) syncTabUrlUi(tab);
+      }
+    } catch {}
     try {
       const title = element.contentDocument?.title?.trim();
       if (title && title !== "about:blank" && title !== tab.title) { tab.title = title; element.title = title; }
-      if (activeTabId === tab.id) renderTabs();
     } catch {}
+    renderTabs();
   };
+  const ensure = () => ready || (ready = ensureDynamo().then((dy) => {
+    if (destroyed) return null;
+    dyFrame = dy.frame(element);
+    detachNavigate = dyFrame.onnavigate?.(() => { element.classList.remove("loading"); syncTab(); });
+    syncTab();
+    return dyFrame;
+  }));
   element.addEventListener("load", () => {
-    if (!navigating) return;
-    navigating = false;
-    element.classList.remove("loading");
-    sync();
+    if (navigating) { navigating = false; element.classList.remove("loading"); }
+    syncTab();
   });
   return {
     element,
     go(target) {
       pending = target;
       element.classList.add("loading");
-      ensureSession().then(() => {
-        if (destroyed) return;
+      ensure().then((frame) => {
+        if (destroyed || !frame) return;
         navigating = true;
-        const next = `/${sessionId}/${pending}`;
-        element.src = next;
+        frame.go(pending);
       }).catch((error) => {
-        console.error("Rammerhead failed", error);
+        console.error("Dynamo failed", error);
         if (destroyed) return;
         element.classList.remove("loading");
-        toast(error.message || "Rammerhead could not start.");
+        toast(error.message || "Dynamo could not start.");
         useFallback(tab);
       });
     },
-    back() { try { element.contentWindow.history.back(); } catch {} },
-    forward() { try { element.contentWindow.history.forward(); } catch {} },
-    reload() { element.classList.add("loading"); try { element.contentWindow.location.reload(); } catch { element.src = element.src; } },
-    destroy() { destroyed = true; element.remove(); }
+    back() { try { dyFrame?.back(); } catch {} },
+    forward() { try { dyFrame?.forward(); } catch {} },
+    reload() { element.classList.add("loading"); try { dyFrame?.reload(); } catch { try { dyFrame?.go(pending); } catch {} } },
+    destroy() { destroyed = true; try { detachNavigate?.(); } catch {} element.remove(); }
   };
 }
 function ensureFrame(tab) {
@@ -871,15 +1207,15 @@ function navigateTab(tab, url) {
   const wantUltraviolet = !forcePowerMouse && (forceUltraviolet || settings.proxyEngine === "uv" || tab.uvFallback);
   const wantPowerMouse = forcePowerMouse || (settings.proxyEngine === "powermouse" && !wantUltraviolet);
   const wantInvisiProxy = !forcePowerMouse && !wantUltraviolet && settings.proxyEngine === "invisiproxy";
-  const wantRammerhead = !forcePowerMouse && !wantUltraviolet && settings.proxyEngine === "rammerhead";
-  if (wantRammerhead) {
+  const wantDynamo = !forcePowerMouse && !wantUltraviolet && settings.proxyEngine === "dynamo";
+  if (wantDynamo) {
     clearTimeout(tab.fallbackTimer);
-    if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "rammerhead") {
+    if (!tab.frame || tab.frame.element?.dataset.proxyEngine !== "dynamo") {
       removeTabFrame(tab);
-      tab.frame = createRammerheadFrame(tab);
+      tab.frame = createDynamoFrame(tab);
       elements.frames.append(tab.frame.element);
     }
-    tab.proxyEngine = "rammerhead";
+    tab.proxyEngine = "dynamo";
     tab.frame.element.classList.add("loading");
     tab.frame.go(url);
     switchTab(tab.id);
@@ -1195,7 +1531,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
       }
     }
     settings = next;
-    localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); renderCloakPresets(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); renderSettingsProxyEngine(); if (elements.settings.open) elements.settings.close();
+    localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); renderCloakPresets(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); renderSettingsProxyEngine(); renderSettingsTransport(); if (elements.settings.open) elements.settings.close();
     if (engineChanged) {
       updateStatus(engineReady);
       switchProxyEngine();
@@ -1209,7 +1545,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsProxyEngine(); }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
 function renderCloakPresets() {
   const container = elements.cloakPresets;
   if (!container) return;
@@ -1333,7 +1669,7 @@ divider.addEventListener("pointermove", (event) => { if (!divider.hasPointerCapt
 divider.addEventListener("pointerup", () => elements.frames.classList.remove("resizing"));
 divider.addEventListener("lostpointercapture", () => elements.frames.classList.remove("resizing"));
 divider.addEventListener("keydown", (event) => { if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return; event.preventDefault(); const width = parseFloat(elements.frames.style.getPropertyValue("--split-width")) || 50; elements.frames.style.setProperty("--split-width", `${Math.max(25, Math.min(75, width + (event.key === "ArrowLeft" ? -5 : 5)))}%`); });
-updateClock(); setInterval(updateClock, 1000); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderBookmarks(); renderIcons();
+updateClock(); setInterval(updateClock, 1000); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderBookmarks(); renderLastGame(); renderIcons();
 initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
@@ -1350,7 +1686,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/ottaplay-logo.png", "/rammerhead-logo.svg", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/ottaplay-logo.png", "/dynamo-logo.png", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/bing-logo.svg", "/startpage-logo.svg", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));
@@ -1428,6 +1764,17 @@ function renderShortcuts(group) {
     add.setAttribute("aria-label", add.title);
     add.innerHTML = '<i data-lucide="plus"></i>';
     add.addEventListener("click", () => document.querySelector("#add-pin-modal").showModal());
+    group.container.append(add);
+    renderIcons();
+  }
+  if (group.key === "polestar-start-shortcuts") {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "quick-add";
+    add.title = "Add shortcut";
+    add.setAttribute("aria-label", "Add shortcut");
+    add.innerHTML = '<span class="quick-icon"><i data-lucide="plus"></i></span><span>Add shortcut</span>';
+    add.addEventListener("click", () => { editShortcuts(group); addShortcutFields(); });
     group.container.append(add);
     renderIcons();
   }
@@ -1584,12 +1931,13 @@ async function initializeSapphire() {
       return info(tab).id;
     },
     closeTab: (id) => { const tab = findTab(id); if (tab) closeTab(tab.id); },
-    activateTab: (id) => { const tab = findTab(id); if (tab) switchTab(tab.id); },
+    activateTab: (id) => { if (agentTabLock) return; const tab = findTab(id); if (tab) switchTab(tab.id); },
     reloadTab: (id) => findTab(id)?.frame?.reload(),
     goBack: (id) => findTab(id)?.frame?.back(),
     goForward: (id) => findTab(id)?.frame?.forward(),
     openPopup: (id, tabId) => { void showExtensionPopup(id, tabId); return true; },
     closePopup: () => closeExtensionPopup(),
+    openSidePanel: (id, path, tabId) => { void showExtensionSidePanel(id, path, tabId); return true; },
     requestPermissions: () => false
   }});
   await sapphire.init();
@@ -1606,7 +1954,7 @@ async function initializeSapphire() {
 }
 document.querySelector("#open-web-store").addEventListener("click", () => { document.querySelector("#more-menu").hidden = true; openInternal("extensions"); });
 const engineMenu = document.querySelector("#engine-menu");
-const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"] };
+const engineLabels = { duckduckgo: ["DuckDuckGo", "duckduckgo.com"], google: ["Google", "google.com"], brave: ["Brave", "brave.com"], bing: ["Bing", "bing.com"], startpage: ["Startpage", "startpage.com"] };
 function renderSettingsEngines() {
   const container = document.querySelector("#settings-engine-options");
   container.replaceChildren();
@@ -1640,7 +1988,7 @@ function renderSettingsEngines() {
   container.append(trigger, options);
   renderIcons();
 }
-const PROXY_ENGINES = [["scramjet", "Scramjet"], ["uv", "Ultraviolet (UV)"], ["invisiproxy", "InvisiProxy LTS"], ["powermouse", "PowerMouse"], ["rammerhead", "Rammerhead"]];
+const PROXY_ENGINES = [["scramjet", "Scramjet"], ["uv", "Ultraviolet (UV)"], ["invisiproxy", "InvisiProxy LTS"], ["powermouse", "PowerMouse"], ["dynamo", "Dynamo (experimental)"]];
 function renderSettingsProxyEngine() {
   const container = document.querySelector("#proxy-engine-options");
   const select = document.querySelector("#proxy-engine");
@@ -1677,7 +2025,44 @@ function renderSettingsProxyEngine() {
   container.append(trigger, options);
   renderIcons();
 }
-elements.settingsButton.addEventListener("click", () => { renderSettingsEngines(); renderSettingsProxyEngine(); });
+const TRANSPORTS = [["libcurl", "Libcurl"], ["epoxy", "Epoxy"]];
+function renderSettingsTransport() {
+  const container = document.querySelector("#proxy-transport-options");
+  const select = document.querySelector("#proxy-transport");
+  if (!container || !select) return;
+  container.replaceChildren();
+  const current = select.value || "libcurl";
+  const entry = TRANSPORTS.find(([key]) => key === current) || TRANSPORTS[0];
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "settings-engine-trigger";
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML = `<span>${entry[1]}</span><i data-lucide="chevron-down"></i>`;
+  const options = document.createElement("div");
+  options.className = "settings-engine-menu";
+  options.hidden = true;
+  trigger.onclick = () => { options.hidden = !options.hidden; trigger.setAttribute("aria-expanded", String(!options.hidden)); };
+  for (const [key, name] of TRANSPORTS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-engine-option";
+    button.setAttribute("aria-pressed", String(current === key));
+    button.append(document.createTextNode(name));
+    button.onclick = () => {
+      options.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+      if (select.value === key) return;
+      select.value = key;
+      renderSettingsTransport();
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      void applySettings();
+    };
+    options.append(button);
+  }
+  container.append(trigger, options);
+  renderIcons();
+}
+elements.settingsButton.addEventListener("click", () => { renderSettingsEngines(); renderSettingsTransport(); renderSettingsProxyEngine(); });
 function renderEnginePicker() {
   const [label, icon] = engineLabels[settings.searchEngine] || engineLabels.duckduckgo;
   engineButton.innerHTML = `${engineLogo(settings.searchEngine)}<span>${label}</span><i data-lucide="chevron-down"></i>`;
@@ -1705,6 +2090,7 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape") cl
 elements.settings.addEventListener("close", renderEnginePicker);
 renderEnginePicker();
 renderSettingsProxyEngine();
+renderSettingsTransport();
 const setupModal = document.querySelector("#setup-modal");
 const setupForm = document.querySelector("#setup-form");
 let setupEngine = settings.searchEngine;
@@ -1800,12 +2186,15 @@ document.querySelector("#page-forward").onclick = () => activeFrameAction("forwa
 document.querySelector("#page-reload").onclick = () => activeFrameAction("reload");
 document.querySelector("#page-fullscreen").onclick = toggleFullscreen;
 document.querySelector("#page-favorite").onclick = toggleBookmark;
-document.querySelector("#page-extensions")?.addEventListener("click", () => openInternal("extensions"));
 document.querySelector("#page-split").onclick = toggleSplitScreen;
 document.querySelector("#page-store")?.remove();
 
 let extensionPopup;
 function fitExtensionPopup(panel, frame, anchor, options) {
+  let observer = null;
+  let mutationObserver = null;
+  let stopped = false;
+  let scheduled = false;
   const place = () => {
     const currentAnchor = [...document.querySelectorAll(".extension-action")].find(button => button.dataset.extensionId === anchor?.dataset.extensionId) || anchor;
     const bounds = currentAnchor?.getBoundingClientRect();
@@ -1818,33 +2207,62 @@ function fitExtensionPopup(panel, frame, anchor, options) {
     panel.style.top = `${Math.max(8, top)}px`;
     panel.style.right = "auto";
   };
-  let observer;
   const measure = () => {
+    if (stopped) return;
     try {
-      const body = frame.contentDocument?.body;
-      if (!body || options) { place(); return; }
-      const rect = body.getBoundingClientRect();
-      // Fit the panel to the extension popup content (uBlock Origin Lite uses a fixed 273px body).
-      const width = Math.ceil(Math.max(body.scrollWidth, rect.width));
-      const height = Math.ceil(Math.max(body.scrollHeight, rect.height));
-      const headerHeight = panel.querySelector(".extension-popup-header").offsetHeight;
-      if (width > 0) panel.style.width = `${Math.max(200, Math.min(width + 2, 560, innerWidth - 16))}px`;
-      if (height > 0) panel.style.height = `min(${height + headerHeight + 2}px, calc(100dvh - 16px))`;
+      if (options) { place(); return; }
+      const doc = frame.contentDocument;
+      const body = doc?.body;
+      const root = doc?.documentElement;
+      if (!body || !root) { place(); return; }
+      const bodyRect = body.getBoundingClientRect();
+      const width = Math.ceil(Math.max(body.scrollWidth, root.scrollWidth, bodyRect.width));
+      const height = Math.ceil(Math.max(body.scrollHeight, root.scrollHeight, bodyRect.height));
+      const headerHeight = panel.querySelector(".extension-popup-header")?.offsetHeight || 0;
+      if (width > 0) panel.style.width = `${Math.max(180, Math.min(width + 2, 560, innerWidth - 16))}px`;
+      if (height > 0) panel.style.height = `${Math.max(60, Math.min(height + headerHeight + 2, innerHeight - 16))}px`;
       place();
     } catch { place(); }
   };
-  frame.addEventListener("load", () => {
-    observer?.disconnect();
+  const schedule = () => {
+    if (scheduled || stopped) return;
+    scheduled = true;
+    requestAnimationFrame(() => { scheduled = false; measure(); });
+  };
+  const attach = () => {
     try {
-      const body = frame.contentDocument?.body;
-      if (body && !options) { observer = new ResizeObserver(measure); observer.observe(body); }
+      const doc = frame.contentDocument;
+      const body = doc?.body;
+      const root = doc?.documentElement;
+      if (!body || !root || observer) return;
+      observer = new ResizeObserver(schedule);
+      observer.observe(body);
+      observer.observe(root);
+      mutationObserver = new MutationObserver(schedule);
+      mutationObserver.observe(body, { childList: true, subtree: true, attributes: true, characterData: true });
     } catch {}
-    measure();
-  });
+  };
+  const tick = () => { attach(); measure(); };
+  frame.addEventListener("load", tick);
+  const startedAt = Date.now();
+  const interval = setInterval(() => {
+    tick();
+    if (Date.now() - startedAt > 1500) clearInterval(interval);
+  }, 60);
   window.addEventListener("resize", place);
   window.addEventListener("scroll", place, true);
-  place();
-  return () => { observer?.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  tick();
+  const cleanup = () => {
+    stopped = true;
+    clearInterval(interval);
+    observer?.disconnect();
+    mutationObserver?.disconnect();
+    frame.removeEventListener("load", tick);
+    window.removeEventListener("resize", place);
+    window.removeEventListener("scroll", place, true);
+  };
+  cleanup.measure = tick;
+  return cleanup;
 }
 function closeExtensionPopup() {
   if (!extensionPopup) return;
@@ -1853,6 +2271,54 @@ function closeExtensionPopup() {
   cleanup?.();
   sapphire?.unmountExtensionPopup(frame);
   panel.remove();
+}
+let extensionSidePanel;
+function closeExtensionSidePanel() {
+  if (!extensionSidePanel) return;
+  const { panel, frame } = extensionSidePanel;
+  extensionSidePanel = null;
+  sapphire?.unmountExtensionPopup(frame);
+  panel.remove();
+}
+async function showExtensionSidePanel(id, path, tabId = null) {
+  const targetTabId = tabId ?? (activeTab() ? Number(activeTab().id.split("-")[1]) : null);
+  if (extensionSidePanel?.id === id && extensionSidePanel.tabId === targetTabId) return true;
+  closeExtensionSidePanel();
+  const extension = sapphire?.getInstalledExtensions(targetTabId).find(item => item.id === id);
+  const panel = document.createElement("aside");
+  panel.className = "extension-sidepanel";
+  panel.setAttribute("aria-label", `${extension?.name || "Extension"} side panel`);
+  const header = document.createElement("div");
+  header.className = "extension-popup-header";
+  const title = document.createElement("span");
+  title.textContent = extension?.name || "Extension";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "Close side panel");
+  header.append(title, close);
+  const frame = document.createElement("iframe");
+  frame.title = `${extension?.name || "Extension"} side panel`;
+  frame.allow = "clipboard-read; clipboard-write";
+  panel.append(header, frame);
+  document.body.append(panel);
+  const entry = { panel, frame, id, tabId: targetTabId };
+  extensionSidePanel = entry;
+  close.onclick = closeExtensionSidePanel;
+  try {
+    const mounted = await sapphire.mountSidePanel(frame, id, targetTabId);
+    if (!mounted) {
+      if (extensionSidePanel === entry) closeExtensionSidePanel();
+      toast("This extension does not provide a side panel.");
+      return false;
+    }
+    if (extensionSidePanel !== entry) sapphire.unmountExtensionPopup(frame);
+    return true;
+  } catch (error) {
+    if (extensionSidePanel === entry) closeExtensionSidePanel();
+    toast(error.message || "Could not open side panel.");
+    return false;
+  }
 }
 async function showExtensionPopup(id, tabId, full = false) {
   if (extensionPopup?.id === id && !full) return true;
@@ -1897,6 +2363,11 @@ async function showExtensionPopup(id, tabId, full = false) {
       return false;
     }
     if (extensionPopup?.frame !== frame) sapphire.unmountExtensionPopup(frame);
+    else {
+      cleanup.measure?.();
+      requestAnimationFrame(() => cleanup.measure?.());
+      setTimeout(() => cleanup.measure?.(), 120);
+    }
     return true;
   } catch (error) {
     if (extensionPopup?.frame === frame) closeExtensionPopup();
@@ -1927,6 +2398,12 @@ function renderExtensionToolbar() {
       if (extensionPopup?.id === extension.id) { closeExtensionPopup(); return; }
       closeExtensionPopup();
       const tabId = activeTab() ? Number(activeTab().id.split("-")[1]) : null;
+      const sidePanelPath = extension.manifest?.side_panel?.default_path;
+      if (!extension.hasPopup && sidePanelPath) {
+        if (extensionSidePanel?.id === extension.id && extensionSidePanel.tabId === tabId) closeExtensionSidePanel();
+        else void showExtensionSidePanel(extension.id, sidePanelPath, tabId);
+        return;
+      }
       void showExtensionPopup(extension.id, tabId);
     };
     actions.prepend(button);
@@ -2164,8 +2641,15 @@ document.addEventListener("keydown", event => {
 });
 renderToolbarEngine();
 const suggestionOptions = {
-  localResults: query => !settings.suggestions ? [] : recentPages.filter(page => page.title.toLowerCase().includes(query.toLowerCase()) ||
-    page.url.toLowerCase().includes(query.toLowerCase())).slice(0, 2).map(page => ({ label: page.title, value: page.url })),
+  localResults: query => {
+    const needle = query.toLowerCase();
+    const games = searchGameCache.filter(game => game.name.toLowerCase().includes(needle)).slice(0, 3)
+      .map(game => ({ label: `Play ${game.name}`, value: "polestar://play/" + encodeURIComponent(game.name), action: () => launchCloudGame(game) }));
+    if (!settings.suggestions) return games;
+    const pages = recentPages.filter(page => page.title.toLowerCase().includes(needle) ||
+      page.url.toLowerCase().includes(needle)).slice(0, 2).map(page => ({ label: page.title, value: page.url }));
+    return [...games, ...pages];
+  },
   remoteResults: async (query, signal) => {
     if (!settings.suggestions || !proxyTransport) return [];
     const url = new URL("https://duckduckgo.com/ac/");

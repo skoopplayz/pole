@@ -123,7 +123,7 @@ export function bindSuggestions({ input, list, surface, localResults, remoteResu
     if (!query) return;
     list.replaceChildren();
     const results = localResults(query);
-    results.forEach(item => append(item.label, item.value));
+    results.forEach(item => append(item.label, item.value, item.action));
     append("Search for “" + query + "”", query);
     appendAskAi(query);
     show();
@@ -135,7 +135,7 @@ export function bindSuggestions({ input, list, surface, localResults, remoteResu
         const phrases = await remoteResults(query, request.signal);
         if (generation !== current || input.value.trim() !== query || document.activeElement !== input) return;
         list.replaceChildren();
-        results.slice(0, 2).forEach(item => append(item.label, item.value));
+        results.slice(0, 6).forEach(item => append(item.label, item.value, item.action));
         [...new Set(phrases)].filter(phrase => typeof phrase === "string" && phrase.toLowerCase() !== query.toLowerCase())
           .slice(0, 4).forEach(phrase => append(phrase, phrase));
         append("Search for “" + query + "”", query);

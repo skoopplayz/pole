@@ -13,7 +13,7 @@ import { createBareServer } from "@tomphttp/bare-server-node";
 import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
 import { createKyroProxy } from "./kyro-proxy.js";
 import { createBloxHandler } from "./blox.js";
-import { ensureRammerhead, isRammerheadPath } from "./rammerhead.js";
+import { dynamo } from "dynamo-proxy";
 import { chat as duckChat } from "./lib/duckai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -36,15 +36,14 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Polest
 if (defaultWispUrl && !/^wss?:\/\//.test(defaultWispUrl)) throw new Error("Polestar: WISP_URL must use ws:// or wss://");
 const dirOf = (specifier) => path.dirname(require.resolve(specifier));
 const isGmshelfGamePath = (requestPath) => /^\/(?:seraph|truffled|ugs|ckv|covers)\//.test(requestPath);
+const dynamoProxy = dynamo({ base: "/dynamo/", impersonate: false, turn: false });
 
 app.disable("x-powered-by");
 app.use((request, response, next) => {
   // The Kyro launcher runs in its own browser tab and uses WebRTC, so it must
   // not carry the proxy isolation headers (they would block remote game images).
   const requestPath = request.path;
-  if (isRammerheadPath(requestPath)) {
-    response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
-  } else if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
+  if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
     // These run in a frame inside the isolated Polestar page. Credentialless COEP
     // lets the frame load under that policy and still fetch remote game assets.
     response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
@@ -376,18 +375,18 @@ const AI_FALCON_SIGNIN_URL = `${AI_FALCON_BASE}/api/v1/auths/firebase-signin`;
 const AI_FALCON_CHAT_URL = `${AI_FALCON_BASE}/api/chat/completions`;
 const AI_FALCON_TOKEN_AGE = 5 * 60 * 60 * 1000;
 const AI_MODELS = [
-  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "gpt-6-luna", description: "Free OpenAI model on Duck.ai" },
-  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Anthropic", makerLogo: "/anthropic-logo.svg", upstream: "claude-haiku-5-5", description: "Free Anthropic model on Duck.ai" },
-  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "gpt-5.4-mini", description: "Free OpenAI model on Duck.ai" },
+  { id: "goose-gpt-6-luna", name: "GPT-6 Luna", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "gpt-6-luna", vision: true, description: "Free OpenAI model on Duck.ai" },
+  { id: "goose-claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Anthropic", makerLogo: "/anthropic-logo.svg", upstream: "claude-haiku-5-5", vision: true, description: "Free Anthropic model on Duck.ai" },
+  { id: "goose-gpt-5-4-mini", name: "GPT-5.4 Mini", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "gpt-5.4-mini", vision: true, description: "Free OpenAI model on Duck.ai" },
   { id: "goose-mistral-small", name: "Mistral Small 4", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Mistral AI", makerLogo: "/mistral-logo.svg", upstream: "mistral-small-2603", description: "Free Mistral model on Duck.ai" },
-  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Google", makerLogo: "/google-logo.svg", upstream: "tinfoil/gemma4-31b", description: "Free Google model on Duck.ai" },
+  { id: "goose-gemma-4-31b", name: "Gemma 4 31B", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "Google", makerLogo: "/google-logo.svg", upstream: "tinfoil/gemma4-31b", vision: true, description: "Free Google model on Duck.ai" },
   { id: "goose-gpt-oss-120b", name: "GPT OSS 120B", provider: "goose", providerName: "Duck AI", logo: "/duckduckgo-logo.svg", maker: "OpenAI", makerLogo: "/openai-logo.svg", upstream: "tinfoil/gpt-oss-120b", description: "Free open OpenAI model on Duck.ai" },
   { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", provider: "obscurify", providerName: "Obscurify.ai", logo: "/obscurify-logo.png", maker: "DeepSeek", makerLogo: "/deepseek-logo.svg", upstream: "deepseek/deepseek-v4-flash", description: "Free guest model · 30 messages per hour" },
   { id: "falcon-7b", name: "Falcon 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-7b-instruct", description: "Falcon-H1 7B Instruct on Falcon Chat (TII)" },
   { id: "falcon-reasoning-7b", name: "Falcon Reasoning 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1r-7b", description: "Falcon-H1R 7B reasoning model on Falcon Chat (TII)" },
   { id: "falcon-intelligent-qa", name: "Falcon Intelligent QA", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-intelligent-qa", description: "Falcon Intelligent QA on Falcon Chat (TII)" },
   { id: "falcon-emirati-7b", name: "Falcon Emirati 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-7b-emirati", description: "Falcon-Emirati 7B on Falcon Chat (TII)" },
-  { id: "falcon-vision-7b", name: "Falcon 3 Vision 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon3-vision-7b-instruct", description: "Falcon 3 Vision 7B on Falcon Chat (TII)" },
+  { id: "falcon-vision-7b", name: "Falcon 3 Vision 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon3-vision-7b-instruct", vision: true, description: "Falcon 3 Vision 7B on Falcon Chat (TII)" },
   { id: "falcon-arabic-3b", name: "Falcon Arabic 3B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-arabic-3b-instruct", description: "Falcon-H1 Arabic 3B on Falcon Chat (TII)" },
   { id: "falcon-arabic-7b", name: "Falcon Arabic 7B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-arabic-7b-instruct", description: "Falcon-H1 Arabic 7B on Falcon Chat (TII)" },
   { id: "falcon-arabic-34b", name: "Falcon Arabic 34B", provider: "falcon", providerName: "TII · Falcon Chat", logo: "/falcon-logo.png", maker: "TII", makerLogo: "/falcon-logo.png", upstream: "falcon-h1-arabic-34b-instruct", description: "Falcon-H1 Arabic 34B on Falcon Chat (TII)" },
@@ -424,6 +423,14 @@ function aiStripThinking(text) {
   } while (value !== previous);
   return value.replace(/<think(?:ing)?>[\s\S]*$/i, "").replace(/<reasoning>[\s\S]*$/i, "").replace(/<thought>[\s\S]*$/i, "").trim();
 }
+function aiCleanImage(value) {
+  if (typeof value !== "string") return "";
+  const url = value.trim();
+  // Only inline image data URLs, up to 8 MB each. Remote URLs are not fetched.
+  if (url.length > 8_500_000) return "";
+  if (!/^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(url)) return "";
+  return url.replace(/\s+/g, "");
+}
 function aiNormalizeMessages(raw) {
   const list = Array.isArray(raw) ? raw : [];
   let messages = [];
@@ -432,9 +439,17 @@ function aiNormalizeMessages(raw) {
     const role = item.role === "assistant" || item.role === "system" ? item.role : "user";
     let content = typeof item.content === "string" ? item.content.replace(/\u0000/g, "").trim() : "";
     if (role === "assistant") content = aiStripThinking(content);
-    if (!content) continue;
+    const images = [];
+    if (role === "user" && Array.isArray(item.images)) {
+      for (const value of item.images.slice(0, 2)) {
+        const url = aiCleanImage(value);
+        if (url) images.push(url);
+      }
+    }
+    if (!content && !images.length) continue;
+    if (!content) content = "Look at the attached image.";
     if (content.length > 24000) content = content.slice(-24000);
-    messages.push({ role, content });
+    messages.push({ role, content, images });
   }
   while (messages.length > 0 && messages[0].role !== "user") messages.shift();
   messages = messages.slice(-40);
@@ -447,8 +462,43 @@ function aiNormalizeMessages(raw) {
       messages.shift();
     }
   }
+  const lastUser = messages.map((message) => message.role).lastIndexOf("user");
+  messages.forEach((message, index) => { if (index !== lastUser) message.images = []; });
   if (messages.length === 0 || messages[messages.length - 1].role !== "user") return null;
   return messages;
+}
+function aiGooseMessages(messages) {
+  return messages.map((message) => {
+    const role = message.role === "assistant" ? "assistant" : "user";
+    if (message.role === "user" && message.images && message.images.length) {
+      return {
+        role,
+        content: [
+          { type: "text", text: message.content },
+          ...message.images.map((url) => ({
+            type: "image",
+            image: url,
+            mimeType: (url.match(/^data:(image\/[a-z0-9.+-]+);/i) || [])[1] || "image/png"
+          }))
+        ]
+      };
+    }
+    return { role, content: message.content };
+  });
+}
+function aiFalconMessages(messages) {
+  return messages.map((message) => {
+    if (message.role === "user" && message.images && message.images.length) {
+      return {
+        role: "user",
+        content: [
+          { type: "text", text: message.content },
+          ...message.images.map((url) => ({ type: "image_url", image_url: { url } }))
+        ]
+      };
+    }
+    return { role: message.role, content: message.content };
+  });
 }
 function aiUpstreamError(status, text, headers) {
   const raw = String(text || "").trim();
@@ -552,6 +602,7 @@ function aiRequestFalcon(upstreamModel, messages, token, signal) {
   });
 }
 async function aiHandleObscurify(response, model, messages) {
+  const cleanMessages = messages.map(({ role, content }) => ({ role, content }));
   const controller = new AbortController();
   let clientClosed = false;
   const timer = setTimeout(() => { try { controller.abort(); } catch {} }, 180000);
@@ -562,7 +613,7 @@ async function aiHandleObscurify(response, model, messages) {
     upstream = await fetch(AI_OBSCURIFY_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream", Origin: "https://obscurify.ai", Referer: AI_OBSCURIFY_REFERER, "User-Agent": AI_USER_AGENT },
-      body: JSON.stringify({ messages, model: model.upstream, stream: true }),
+      body: JSON.stringify({ messages: cleanMessages, model: model.upstream, stream: true }),
       signal: controller.signal
     });
   } catch (error) {
@@ -604,6 +655,7 @@ async function aiHandleObscurify(response, model, messages) {
   if (!response.writableEnded) response.end();
 }
 async function aiHandleFalcon(response, model, messages) {
+  const falconMessages = aiFalconMessages(messages);
   const controller = new AbortController();
   let clientClosed = false;
   const timer = setTimeout(() => { try { controller.abort(); } catch {} }, 180000);
@@ -612,10 +664,10 @@ async function aiHandleFalcon(response, model, messages) {
   let upstream;
   try {
     let token = await aiGetFalconToken();
-    upstream = await aiRequestFalcon(model.upstream, messages, token, controller.signal);
+    upstream = await aiRequestFalcon(model.upstream, falconMessages, token, controller.signal);
     if (upstream.status === 401 || upstream.status === 403) {
       token = await aiGetFalconToken(true);
-      upstream = await aiRequestFalcon(model.upstream, messages, token, controller.signal);
+      upstream = await aiRequestFalcon(model.upstream, falconMessages, token, controller.signal);
     }
   } catch (error) {
     clearTimeout(timer);
@@ -659,8 +711,11 @@ async function aiHandleGoose(response, model, messages) {
   response.on("close", () => { if (!response.writableEnded) { clientClosed = true; try { controller.abort(); } catch {} } });
   aiStartStream(response);
   const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
-  const chatMessages = messages.filter((message) => message.role !== "system").map((message) => ({ role: message.role === "assistant" ? "assistant" : "user", content: message.content }));
-  if (system && chatMessages.length && chatMessages[0].role === "user") chatMessages[0].content = `System instructions: ${system}\n\n${chatMessages[0].content}`;
+  const chatMessages = aiGooseMessages(messages.filter((message) => message.role !== "system"));
+  if (system && chatMessages.length && chatMessages[0].role === "user") {
+    if (typeof chatMessages[0].content === "string") chatMessages[0].content = `System instructions: ${system}\n\n${chatMessages[0].content}`;
+    else if (Array.isArray(chatMessages[0].content) && chatMessages[0].content[0]?.type === "text") chatMessages[0].content[0].text = `System instructions: ${system}\n\n${chatMessages[0].content[0].text}`;
+  }
   let streamError = null;
   try {
     await duckChat({
@@ -688,7 +743,7 @@ async function aiHandleGoose(response, model, messages) {
 app.get("/api/ai/models", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.json({
-    models: AI_MODELS.map(({ id, name, provider, providerName, logo, maker, makerLogo, description }) => ({ id, name, provider, providerName, logo, maker, makerLogo, description })),
+    models: AI_MODELS.map(({ id, name, provider, providerName, logo, maker, makerLogo, description, vision }) => ({ id, name, provider, providerName, logo, maker, makerLogo, description, vision: Boolean(vision) })),
     default: AI_DEFAULT_MODEL
   });
 });
@@ -706,9 +761,14 @@ app.post("/api/ai/chat", async (request, response) => {
   const requested = typeof body.model === "string" && body.model.trim() ? body.model.trim() : AI_DEFAULT_MODEL;
   const model = AI_MODELS.find((item) => item.id === requested);
   if (!model) return response.status(400).json({ error: "Unknown model." });
-  if (model.provider === "falcon") await aiHandleFalcon(response, model, messages);
-  else if (model.provider === "goose") await aiHandleGoose(response, model, messages);
-  else await aiHandleObscurify(response, model, messages);
+  if (messages.some((message) => message.images && message.images.length) && !model.vision) {
+    return response.status(400).json({ error: "This model cannot read images. Pick a Vision model." });
+  }
+  const system = typeof body.system === "string" ? body.system.replace(/\u0000/g, "").trim().slice(0, 12000) : "";
+  const allMessages = system ? [{ role: "system", content: system }, ...messages] : messages;
+  if (model.provider === "falcon") await aiHandleFalcon(response, model, allMessages);
+  else if (model.provider === "goose") await aiHandleGoose(response, model, allMessages);
+  else await aiHandleObscurify(response, model, allMessages);
 });
 const kyroProxy = kyroCatalog ? createKyroProxy(kyroCatalog.internal) : null;
 if (kyroCatalog) {
@@ -940,34 +1000,23 @@ app.get("/health", (_request, response) => {
   response.json({ name: "Polestar", wisp: "/wisp/", status: "ready" });
 });
 
-app.get("/api/rammerhead/session", async (_request, response) => {
-  response.setHeader("Cache-Control", "no-store");
-  try {
-    const service = await ensureRammerhead();
-    response.json({ id: service.createSession() });
-  } catch (error) {
-    console.error("Polestar Rammerhead start failed:", error && error.message);
-    response.status(503).json({ error: "Rammerhead is not available." });
-  }
-});
-
 const bare = process.env.BARE_TOKEN ? createBareServer("/bare/") : null;
 function bareAuthorized(request) {
   return Boolean(process.env.BARE_TOKEN && request.headers.authorization === `Bearer ${process.env.BARE_TOKEN}`);
 }
 const server = http.createServer((request, response) => {
   const requestPath = new URL(request.url || "/", "http://localhost").pathname;
+  if (requestPath === "/dynamo" || requestPath.startsWith("/dynamo/")) {
+    // Dynamo runs inside Polestar frames, so its documents need the same
+    // isolation policy as the main app.
+    response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    if (dynamoProxy.handle(request, response)) return;
+  }
   if (requestPath.startsWith("/bare/")) {
     if (!bare || !bareAuthorized(request)) { response.writeHead(403).end(); return; }
     bare.routeRequest(request, response).catch(() => { if (!response.headersSent) response.writeHead(502); response.end(); });
-    return;
-  }
-  if (isRammerheadPath(requestPath)) {
-    ensureRammerhead().then((service) => service.proxyRequest(request, response)).catch((error) => {
-      console.error("Polestar Rammerhead start failed:", error && error.message);
-      if (!response.headersSent) response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" });
-      response.end("Rammerhead is not available.");
-    });
     return;
   }
   app(request, response);
@@ -991,9 +1040,8 @@ server.on("upgrade", (request, socket, head) => {
     kyroProxy.upgrade(request, socket, head);
     return;
   }
-  if (isRammerheadPath(requestPath)) {
-    ensureRammerhead().then((service) => service.upgrade(request, socket, head)).catch(() => socket.destroy());
-    return;
+  if (requestPath === "/dynamo" || requestPath.startsWith("/dynamo/")) {
+    if (dynamoProxy.upgrade(request, socket, head)) return;
   }
   if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {
     request.url = "/wisp/";

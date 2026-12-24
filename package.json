@@ -24,11 +24,11 @@
     "@titaniumnetwork-dev/ultraviolet": "^3.2.10",
     "@tomphttp/bare-server-node": "^2.0.6",
     "@x8r/sapphire": "^0.1.4",
+    "dynamo-proxy": "^0.5.0",
     "express": "^5.1.0",
     "geist": "^1.9.2",
     "lucide": "^1.72.0",
     "npm": "^12.2.2",
-    "rammerhead": "^1.2.64",
     "run": "^2.1.13"
   },
   "devDependencies": {

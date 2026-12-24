@@ -1,5 +1,5 @@
-const searchEngines = new Set(["duckduckgo", "google", "brave"]);
-const proxyEngines = new Set(["scramjet", "uv", "invisiproxy", "powermouse", "rammerhead"]);
+const searchEngines = new Set(["duckduckgo", "google", "brave", "bing", "startpage"]);
+const proxyEngines = new Set(["scramjet", "uv", "invisiproxy", "powermouse", "dynamo"]);
 
 export function engineLogo(key) {
   if (!searchEngines.has(key)) return "";
@@ -8,6 +8,6 @@ export function engineLogo(key) {
 
 export function proxyEngineLogo(key) {
   if (!proxyEngines.has(key)) return "";
-  if (key === "rammerhead") return `<img class="engine-mark proxy-mark" src="/rammerhead-logo.svg" alt="" aria-hidden="true">`;
+  if (key === "dynamo") return `<img class="engine-mark proxy-mark" src="/dynamo-logo.png" alt="" aria-hidden="true">`;
   return `<img class="engine-mark proxy-mark" src="/${key}-logo.png" alt="" aria-hidden="true">`;
 }

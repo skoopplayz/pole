@@ -1,5 +1,83 @@
 const THREAD_KEY = "polestar-ai-thread";
 const MODEL_KEY = "polestar-ai-model";
+const VISION_KEY = "polestar-ai-vision-model";
+const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If there is no clear question, describe what is on the screen and tell me what I can do next.";
+const AGENT_MAX_STEPS = 8;
+const AGENT_SYSTEM_PROMPT = `You are Polestar Agent. You control the user's website tab through actions.
+Reply with exactly one JSON object and no other text.
+Allowed actions:
+{"action":"navigate","url":"https://..."} open a URL in the tab.
+{"action":"click","index":12} click an element from the current element list.
+{"action":"type","index":4,"text":"hello","submit":true} type into a field. submit is optional; true submits the form.
+{"action":"select","index":7,"value":"Option text or value"} choose an option in a dropdown.
+{"action":"press","key":"Enter"} press a key.
+{"action":"scroll","direction":"down","amount":700} scroll the page.
+{"action":"back"}, {"action":"forward"}, {"action":"reload"}
+{"action":"done","message":"..."} finish the task and answer the user.
+Rules:
+- Use only element indices from the latest observation.
+- Do one action per reply. Small steps are best: read, click, read again.
+- Close cookie banners or popups first when they block the page.
+- If the user asks a question, answer with {"action":"done","message":"your answer"} without acting.
+- When the task is complete, send done with a short summary of what you did.`;
+const VISION_CSS = `
+.vision-pip { display:flex; flex-direction:column; height:100%; padding:12px; gap:10px; color:#f6f5fb; font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:radial-gradient(520px 220px at 82% -8%, rgba(143,92,255,.3), transparent 62%), #131218; }
+.vision-pip * { box-sizing:border-box; }
+.vision-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; flex:none; }
+.vision-title { display:flex; align-items:center; gap:7px; font-weight:600; letter-spacing:.01em; white-space:nowrap; }
+.vision-dot { width:7px; height:7px; border-radius:50%; background:#57e08a; box-shadow:0 0 0 3px rgba(87,224,138,.18); animation:vision-pulse 1.6s ease-in-out infinite; }
+@keyframes vision-pulse { 50% { opacity:.45; } }
+.vision-head-right { display:flex; align-items:center; gap:7px; min-width:0; }
+.vision-model { color:#a8a6b3; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:130px; }
+.vision-stop { flex:none; height:26px; padding:0 10px; border-radius:8px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); color:#f6f5fb; font-size:11px; cursor:pointer; }
+.vision-stop:hover { background:rgba(255,255,255,.12); }
+.vision-preview { position:relative; flex:1; min-height:0; border-radius:12px; overflow:hidden; background:#000; border:1px solid rgba(255,255,255,.1); }
+.vision-preview video { width:100%; height:100%; object-fit:contain; display:block; }
+.vision-form { display:flex; gap:6px; align-items:center; flex:none; }
+.vision-input { flex:1; min-width:0; height:36px; padding:0 11px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); color:#f6f5fb; font:inherit; font-size:12.5px; outline:none; }
+.vision-input:focus { border-color:rgba(255,255,255,.35); }
+.vision-input::placeholder { color:#8f8d9a; }
+.vision-answer { flex:none; height:36px; padding:0 14px; border:0; border-radius:10px; background:#f6f5fb; color:#14131a; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
+.vision-answer:hover { opacity:.86; }
+.vision-answer:disabled { opacity:.45; cursor:default; }
+`;
+
+function parseAgentAction(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  const candidates = [];
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  if (fence) candidates.push(fence[1].trim());
+  candidates.push(text);
+  const start = text.indexOf("{");
+  if (start >= 0) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i += 1) {
+      const character = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') inString = true;
+      else if (character === "{") depth += 1;
+      else if (character === "}") {
+        depth -= 1;
+        if (depth === 0) { candidates.push(text.slice(start, i + 1)); break; }
+      }
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      const value = JSON.parse(candidate);
+      if (value && typeof value === "object" && !Array.isArray(value) && typeof value.action === "string") return value;
+    } catch {}
+  }
+  return null;
+}
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
@@ -324,14 +402,17 @@ function makeSkeleton() {
   return skeleton;
 }
 
-export function createAiPage({ icon, onRender }) {
+export function createAiPage({ icon, onRender, agent = null }) {
   const page = document.createElement("section");
   page.className = "ai-page";
   page.innerHTML = `<div class="ai-main">
     <header class="ai-toolbar">
-      <div class="ai-model">
-        <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><img class="ai-model-maker" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
-        <div class="ai-model-menu" role="listbox" hidden></div>
+      <div class="ai-toolbar-left">
+        <div class="ai-model">
+          <button class="ai-model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><img class="ai-model-logo" alt="" hidden><span class="ai-model-label">Loading models…</span></button>
+          <div class="ai-model-menu" role="listbox" hidden></div>
+        </div>
+        <button class="ai-agent-toggle" type="button" aria-pressed="false" title="Let the AI control the active website tab"><span class="ai-agent-icon"></span><span>Agent</span></button>
       </div>
       <button class="ai-clear" type="button" aria-label="Clear chat"><span class="ai-clear-icon"></span><span>Clear chat</span></button>
     </header>
@@ -339,6 +420,7 @@ export function createAiPage({ icon, onRender }) {
     <div class="ai-thread" aria-live="polite"></div>
     <form class="ai-composer" autocomplete="off">
       <textarea rows="1" maxlength="16000" placeholder="Type a prompt" aria-label="Prompt"></textarea>
+      <button class="ai-action ai-vision" type="button" aria-label="Share screen" title="Share your screen with a Vision model"><span class="ai-vision-icon"></span></button>
       <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
   </div>
@@ -353,9 +435,10 @@ export function createAiPage({ icon, onRender }) {
     <iframe class="ai-preview-frame" title="Code preview" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe>
   </aside>`;
   page.querySelector(".ai-clear-icon").append(icon("trash"));
+  page.querySelector(".ai-vision-icon").append(icon("monitor"));
+  page.querySelector(".ai-agent-icon").append(icon("bot"));
   const modelTrigger = page.querySelector(".ai-model-trigger");
   const modelLogo = page.querySelector(".ai-model-logo");
-  const modelMaker = page.querySelector(".ai-model-maker");
   const modelLabel = page.querySelector(".ai-model-label");
   const previewPane = page.querySelector(".ai-preview-pane");
   const previewFrame = page.querySelector(".ai-preview-frame");
@@ -368,9 +451,12 @@ export function createAiPage({ icon, onRender }) {
   const composer = page.querySelector(".ai-composer");
   const input = page.querySelector("textarea");
   const sendButton = page.querySelector(".ai-send");
+  const visionButton = page.querySelector(".ai-vision");
+  const agentToggle = page.querySelector(".ai-agent-toggle");
   const clearButton = page.querySelector(".ai-clear");
 
-  const stateData = { messages: [], models: [], model: "", streaming: false, controller: null, runId: 0 };
+  const stateData = { messages: [], models: [], model: "", defaultModel: "", streaming: false, controller: null, runId: 0, agentMode: false };
+  const vision = { active: false, stream: null, pipWindow: null, root: null, video: null, input: null, answer: null, modelEl: null, cleanup: null };
   let loaded = false;
   let loading = null;
   const streamWaiters = [];
@@ -378,6 +464,52 @@ export function createAiPage({ icon, onRender }) {
 
   function currentModel() {
     return stateData.models.find((model) => model.id === stateData.model) || stateData.models[0] || null;
+  }
+
+  function visionModel() {
+    const visionModels = stateData.models.filter((model) => model.vision);
+    if (!visionModels.length) return null;
+    let saved = "";
+    try { saved = localStorage.getItem(VISION_KEY) || ""; } catch {}
+    return visionModels.find((model) => model.id === saved)
+      || visionModels.find((model) => model.id === stateData.model)
+      || visionModels.find((model) => model.id === stateData.defaultModel)
+      || visionModels[0];
+  }
+
+  function ensureVisionModel() {
+    const current = currentModel();
+    if (current && current.vision) {
+      try { localStorage.setItem(VISION_KEY, current.id); } catch {}
+      return current;
+    }
+    const next = visionModel();
+    if (!next) return null;
+    stateData.model = next.id;
+    try { localStorage.setItem(MODEL_KEY, next.id); localStorage.setItem(VISION_KEY, next.id); } catch {}
+    updateTrigger();
+    return next;
+  }
+
+  function formatObservation(observation) {
+    const lines = [];
+    lines.push(`URL: ${observation.url || "(unknown)"}`);
+    lines.push(`Title: ${observation.title || "(none)"}`);
+    if (observation.scroll) lines.push(`Page: ${observation.scroll}`);
+    lines.push("", "Interactive elements:");
+    if (observation.elements && observation.elements.length) lines.push(...observation.elements);
+    else lines.push("(none found)");
+    lines.push("", "Page text:", observation.text || "(empty)");
+    return lines.join("\n");
+  }
+
+  function pushNotice(text) {
+    const notice = document.createElement("div");
+    notice.className = "ai-notice";
+    notice.textContent = text;
+    thread.append(notice);
+    scrollToBottom(true);
+    setTimeout(() => { try { notice.remove(); } catch {} }, 6000);
   }
 
   function saveThread() {
@@ -425,7 +557,23 @@ export function createAiPage({ icon, onRender }) {
     const turn = document.createElement("div");
     if (message.role === "user") {
       turn.className = "ai-turn ai-user";
-      turn.textContent = message.content;
+      if (message.images && message.images.length) {
+        const images = document.createElement("div");
+        images.className = "ai-user-images";
+        for (const url of message.images) {
+          const image = document.createElement("img");
+          image.src = url;
+          image.alt = "Shared image";
+          images.append(image);
+        }
+        turn.append(images);
+      }
+      if (message.content) {
+        const text = document.createElement("div");
+        text.className = "ai-user-text";
+        text.textContent = message.content;
+        turn.append(text);
+      }
       return turn;
     }
     turn.className = "ai-turn ai-assistant";
@@ -505,7 +653,20 @@ export function createAiPage({ icon, onRender }) {
     sendButton.disabled = stateData.streaming || !hasText;
     input.disabled = stateData.streaming;
     modelTrigger.disabled = stateData.streaming || !stateData.models.length;
-    clearButton.disabled = !stateData.messages.length;
+    clearButton.disabled = !stateData.messages.length && !stateData.streaming;
+    agentToggle.disabled = stateData.streaming;
+    input.placeholder = stateData.agentMode ? "Tell the AI what to do in the website tab…" : "Type a prompt";
+    page.classList.toggle("agent-mode", stateData.agentMode);
+  }
+
+  function updateVisionUi() {
+    page.classList.toggle("vision-active", vision.active);
+    visionButton.classList.toggle("is-active", vision.active);
+    visionButton.setAttribute("aria-pressed", String(vision.active));
+    if (vision.modelEl) {
+      const model = currentModel();
+      vision.modelEl.textContent = model ? model.name : "";
+    }
   }
 
   function resizeInput() {
@@ -517,23 +678,17 @@ export function createAiPage({ icon, onRender }) {
     const model = currentModel();
     if (model) {
       modelLabel.textContent = model.name;
-      if (model.logo) {
-        modelLogo.src = model.logo;
-        modelLogo.alt = model.providerName ? `${model.providerName} logo` : "";
+      const logo = model.logo || model.makerLogo;
+      if (logo) {
+        modelLogo.src = logo;
+        modelLogo.alt = model.name ? `${model.name} logo` : "";
         modelLogo.hidden = false;
       } else {
         modelLogo.hidden = true;
       }
-      if (model.makerLogo) {
-        modelMaker.src = model.makerLogo;
-        modelMaker.alt = model.maker ? `${model.maker} logo` : "";
-        modelMaker.title = model.maker || "";
-        modelMaker.hidden = false;
-      } else {
-        modelMaker.hidden = true;
-      }
     }
     for (const button of modelMenu.querySelectorAll("[data-model]")) button.setAttribute("aria-selected", String(button.dataset.model === stateData.model));
+    updateVisionUi();
   }
 
   function closeModelMenu() {
@@ -564,7 +719,7 @@ export function createAiPage({ icon, onRender }) {
       button.type = "button";
       button.dataset.model = model.id;
       button.setAttribute("role", "option");
-      const iconUrl = model.makerLogo || model.logo;
+      const iconUrl = model.logo || model.makerLogo;
       if (iconUrl) {
         const maker = document.createElement("img");
         maker.className = "ai-maker-logo";
@@ -575,14 +730,25 @@ export function createAiPage({ icon, onRender }) {
       }
       const label = document.createElement("span");
       label.className = "ai-model-option";
+      const nameRow = document.createElement("span");
+      nameRow.className = "ai-model-name-row";
       const strong = document.createElement("strong");
       strong.textContent = model.name;
-      label.append(strong);
+      nameRow.append(strong);
+      if (model.vision) {
+        const tag = document.createElement("span");
+        tag.className = "ai-model-tag";
+        tag.textContent = "Vision";
+        nameRow.append(tag);
+      }
+      label.append(nameRow);
       button.append(label, icon("check"));
       button.onclick = () => {
         stateData.model = model.id;
         try { localStorage.setItem(MODEL_KEY, model.id); } catch {}
+        if (model.vision) { try { localStorage.setItem(VISION_KEY, model.id); } catch {} }
         updateTrigger();
+        updateVisionUi();
         closeModelMenu();
       };
       section.append(button);
@@ -632,14 +798,29 @@ export function createAiPage({ icon, onRender }) {
     input.focus();
   }
 
-  async function sendMessage() {
+  async function sendMessage(options = {}) {
     if (stateData.streaming) return;
-    const text = input.value.trim();
-    if (!text) return;
-    const model = currentModel();
+    const fromVision = Boolean(options.fromVision);
+    const text = String(options.text ?? input.value).trim();
+    const images = Array.isArray(options.images) ? options.images.filter((value) => typeof value === "string" && value).slice(0, 2) : [];
+    if (!text && !images.length) return;
+    if (stateData.agentMode && !fromVision && !images.length) return runAgent(text);
+    let model = currentModel();
     if (!model) return;
+    if (images.length) {
+      model = ensureVisionModel();
+      if (!model) {
+        const base = currentModel();
+        stateData.messages.push(
+          { role: "user", content: text, images },
+          { role: "assistant", content: "", error: "No Vision model is available.", model: base?.id || "", providerName: base?.providerName || "AI", logo: base?.logo || "" }
+        );
+        renderThread();
+        return;
+      }
+    }
     const runId = ++stateData.runId;
-    const userMessage = { role: "user", content: text };
+    const userMessage = { role: "user", content: text, images: images.length ? images : undefined };
     const replyMessage = {
       role: "assistant",
       content: "",
@@ -653,11 +834,17 @@ export function createAiPage({ icon, onRender }) {
     const history = stateData.messages
       .slice(0, -1)
       .filter((message) => !message.error && !message.pending && message.content)
-      .map((message) => ({ role: message.role, content: message.role === "assistant" ? stripThinking(message.content) : message.content }))
+      .map((message) => ({
+        role: message.role,
+        content: message.role === "assistant" ? stripThinking(message.content) : message.content,
+        ...(message.role === "user" && message.images && message.images.length ? { images: message.images } : {})
+      }))
       .filter((message) => message.content)
       .slice(-40);
-    input.value = "";
-    resizeInput();
+    if (!fromVision) {
+      input.value = "";
+      resizeInput();
+    }
     const empty = thread.querySelector(".ai-empty");
     if (empty) empty.remove();
     const userTurn = createTurn(userMessage);
@@ -762,6 +949,341 @@ export function createAiPage({ icon, onRender }) {
     finalizeReply(replyMessage, replyTurn, reply);
   }
 
+  async function completeChat({ model, messages, system, signal, onDelta }) {
+    const response = await fetch("/api/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: model.id, messages, ...(system ? { system } : {}) }),
+      signal
+    });
+    if (!response.ok) {
+      let message = `Request failed (${response.status}).`;
+      try { const data = await response.json(); if (data && typeof data.error === "string") message = data.error; } catch {}
+      throw new Error(message);
+    }
+    if (!response.body) throw new Error("This browser cannot read the reply stream.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let errorText = "";
+    const handleLine = (line) => {
+      if (!line) return;
+      let event;
+      try { event = JSON.parse(line); } catch { return; }
+      if (event.type === "delta" && typeof event.text === "string") { if (onDelta) onDelta(event.text); }
+      else if (event.type === "error") errorText = typeof event.message === "string" ? event.message : "The model returned an error.";
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline).trim());
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer.trim());
+    if (errorText) throw new Error(errorText);
+  }
+
+  async function runAgent(text) {
+    if (stateData.streaming) return;
+    if (!agent) { pushNotice("Agent mode is not available."); return; }
+    if (typeof agent.target === "function" && !agent.target()) {
+      pushNotice("Open a website tab first. The agent controls a website tab, not an internal page.");
+      return;
+    }
+    const model = currentModel();
+    if (!model) return;
+    const runId = ++stateData.runId;
+    const userMessage = { role: "user", content: text };
+    const replyMessage = { role: "assistant", content: "", pending: true, finished: false, model: model.id, providerName: model.providerName, logo: model.logo };
+    stateData.messages.push(userMessage, replyMessage);
+    input.value = "";
+    resizeInput();
+    const empty = thread.querySelector(".ai-empty");
+    if (empty) empty.remove();
+    const userTurn = createTurn(userMessage);
+    const replyTurn = document.createElement("div");
+    replyTurn.className = "ai-turn ai-assistant is-loading";
+    const meta = document.createElement("div");
+    meta.className = "ai-turn-meta";
+    if (model.logo) {
+      const image = document.createElement("img");
+      image.className = "ai-provider-logo";
+      image.src = model.logo;
+      image.alt = "";
+      meta.append(image);
+    }
+    const metaName = document.createElement("span");
+    metaName.textContent = `Agent · ${model.providerName || "AI"}`;
+    meta.append(metaName);
+    const reply = document.createElement("div");
+    reply.className = "ai-reply";
+    replyTurn.append(meta, reply);
+    thread.append(userTurn, replyTurn);
+    stateData.streaming = true;
+    updateComposer();
+    scrollToBottom(true);
+    const controller = new AbortController();
+    stateData.controller = controller;
+    const steps = [];
+    let finalText = "";
+    const renderAgent = (status) => {
+      const parts = [];
+      if (steps.length) parts.push(steps.map((line) => `- ${line}`).join("\n"));
+      if (status) parts.push(status);
+      reply.innerHTML = renderMarkdown(parts.join("\n\n") || "Working…");
+      scrollToBottom();
+    };
+    renderAgent("Reading the website tab…");
+    try {
+      let observation = await agent.observe();
+      if (runId !== stateData.runId) return;
+      if (!observation || !observation.ok) throw new Error((observation && observation.error) || "Could not read the website tab.");
+      const taskPrefix = `Task: ${text}`;
+      const conversation = [{ role: "user", content: `${taskPrefix}\n\nObservation 1:\n${formatObservation(observation)}` }];
+      let step = 0;
+      while (step < AGENT_MAX_STEPS && runId === stateData.runId) {
+        step += 1;
+        renderAgent("Thinking…");
+        let raw = "";
+        await completeChat({ model, messages: conversation, system: AGENT_SYSTEM_PROMPT, signal: controller.signal, onDelta: (chunk) => { raw += chunk; } });
+        if (runId !== stateData.runId) return;
+        const action = parseAgentAction(raw);
+        if (!action) { finalText = stripThinking(raw).trim(); break; }
+        const verb = String(action.action || "").toLowerCase();
+        if (verb === "done") { finalText = String(action.message || "").trim() || "Done."; break; }
+        renderAgent("Working…");
+        const result = await agent.act(action);
+        if (runId !== stateData.runId) return;
+        if (result && result.ok) {
+          steps.push(result.detail || "Step done");
+          renderAgent("Reading the page…");
+          const nextObs = result.observation && result.observation.ok ? result.observation : await agent.observe();
+          if (!nextObs || !nextObs.ok) throw new Error((nextObs && nextObs.error) || "The website tab is not readable now.");
+          conversation.push({ role: "assistant", content: raw });
+          conversation.push({ role: "user", content: `${taskPrefix}\n\nObservation ${step + 1} after your action:\n${formatObservation(nextObs)}` });
+        } else {
+          const detail = (result && result.detail) || "The action failed.";
+          steps.push(`Could not: ${detail}`);
+          renderAgent("Reading the page…");
+          const nextObs = result && result.observation && result.observation.ok ? result.observation : await agent.observe();
+          if (!nextObs || !nextObs.ok) throw new Error((nextObs && nextObs.error) || "The website tab is not readable now.");
+          conversation.push({ role: "assistant", content: raw });
+          conversation.push({ role: "user", content: `${taskPrefix}\n\nObservation ${step + 1} after your action failed (${detail}):\n${formatObservation(nextObs)}` });
+        }
+      }
+      if (!finalText && runId === stateData.runId) finalText = `I stopped after ${AGENT_MAX_STEPS} steps. Check the tab to see the result.`;
+    } catch (error) {
+      if (runId !== stateData.runId) return;
+      if (error && error.name === "AbortError") {
+        if (!steps.length) {
+          const index = stateData.messages.indexOf(replyMessage);
+          if (index >= 0) stateData.messages.splice(index, 1);
+          replyTurn.remove();
+          finishStream();
+          if (!stateData.messages.length) renderEmpty();
+          return;
+        }
+        finalText = "Stopped.";
+      } else {
+        const message = error && error.message ? error.message : "Something went wrong.";
+        if (steps.length) finalText = `Stopped: ${message}`;
+        else replyMessage.error = message;
+      }
+    }
+    if (runId !== stateData.runId) return;
+    if (!replyMessage.error) {
+      const stepMarkdown = steps.length ? steps.map((line) => `- ${String(line).replace(/[`*_]/g, "")}`).join("\n") : "";
+      replyMessage.content = [stepMarkdown, finalText].filter(Boolean).join("\n\n");
+      if (!replyMessage.content) replyMessage.error = "No reply was received.";
+    }
+    replyMessage.pending = false;
+    replyMessage.finished = true;
+    finalizeReply(replyMessage, replyTurn, reply);
+  }
+
+  function captureVisionFrame() {
+    const video = vision.video;
+    if (!video || !video.videoWidth || !video.videoHeight) return "";
+    const scale = Math.min(1, 1280 / video.videoWidth);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    try { ctx.drawImage(video, 0, 0, canvas.width, canvas.height); } catch { return ""; }
+    let url = canvas.toDataURL("image/webp", 0.82);
+    if (!url.startsWith("data:image/webp")) url = canvas.toDataURL("image/png");
+    if (url.length > 8_000_000) {
+      const factor = Math.sqrt(6_000_000 / url.length);
+      const small = document.createElement("canvas");
+      small.width = Math.max(1, Math.round(canvas.width * factor));
+      small.height = Math.max(1, Math.round(canvas.height * factor));
+      const smallCtx = small.getContext("2d");
+      if (smallCtx) {
+        smallCtx.drawImage(canvas, 0, 0, small.width, small.height);
+        url = small.toDataURL("image/webp", 0.7);
+        if (!url.startsWith("data:image/webp")) url = small.toDataURL("image/png");
+      }
+    }
+    return url;
+  }
+
+  function buildVisionRoot(doc) {
+    const root = doc.createElement("div");
+    root.className = "vision-pip";
+    root.innerHTML = `<div class="vision-head"><div class="vision-title"><span class="vision-dot"></span><span>Vision · live</span></div><div class="vision-head-right"><span class="vision-model"></span><button type="button" class="vision-stop" title="Stop sharing">Stop</button></div></div><div class="vision-preview"><video autoplay muted playsinline></video></div><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about your screen, or leave empty" autocomplete="off" maxlength="2000"><button type="submit" class="vision-answer">Answer</button></form>`;
+    return root;
+  }
+
+  function closeVisionPip() {
+    if (vision.cleanup) {
+      const cleanup = vision.cleanup;
+      vision.cleanup = null;
+      try { cleanup(); } catch {}
+    }
+    vision.root = null;
+    vision.video = null;
+    vision.input = null;
+    vision.answer = null;
+    vision.modelEl = null;
+    vision.pipWindow = null;
+  }
+
+  async function openVisionPip() {
+    closeVisionPip();
+    let doc = document;
+    let pipWindow = null;
+    try {
+      if ("documentPictureInPicture" in window) {
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 380, height: 340 });
+        doc = pipWindow.document;
+        doc.documentElement.style.cssText = "height:100%;background:#111116;color-scheme:dark";
+        doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:#111116";
+        const title = doc.createElement("title");
+        title.textContent = "Polestar Vision";
+        doc.head.append(title);
+        const style = doc.createElement("style");
+        style.textContent = VISION_CSS;
+        doc.head.append(style);
+        pipWindow.addEventListener("pagehide", () => { if (vision.pipWindow === pipWindow) stopVision(); });
+      }
+    } catch (error) {
+      console.warn("Vision PiP failed", error);
+      pipWindow = null;
+      doc = document;
+    }
+    if (!pipWindow) {
+      if (!document.getElementById("ai-vision-style")) {
+        const style = document.createElement("style");
+        style.id = "ai-vision-style";
+        style.textContent = VISION_CSS;
+        document.head.append(style);
+      }
+      doc = document;
+    }
+    const root = buildVisionRoot(doc);
+    if (pipWindow) {
+      root.style.height = "100vh";
+      doc.body.append(root);
+    } else {
+      root.classList.add("ai-vision-pip");
+      page.append(root);
+    }
+    const video = root.querySelector("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = vision.stream;
+    try { await video.play(); } catch {}
+    vision.pipWindow = pipWindow;
+    vision.root = root;
+    vision.video = video;
+    vision.input = root.querySelector(".vision-input");
+    vision.answer = root.querySelector(".vision-answer");
+    vision.modelEl = root.querySelector(".vision-model");
+    vision.cleanup = () => {
+      try { root.remove(); } catch {}
+      if (pipWindow && !pipWindow.closed) { try { pipWindow.close(); } catch {} }
+    };
+    root.querySelector(".vision-stop").onclick = () => stopVision();
+    root.querySelector(".vision-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      void answerVision();
+    });
+    updateVisionUi();
+    try { vision.input.focus(); } catch {}
+  }
+
+  function stopVision() {
+    if (!vision.active) return;
+    vision.active = false;
+    closeVisionPip();
+    if (vision.stream) {
+      const stream = vision.stream;
+      vision.stream = null;
+      try { for (const track of stream.getTracks()) track.stop(); } catch {}
+    }
+    updateVisionUi();
+  }
+
+  async function startVision() {
+    if (vision.active) { stopVision(); return; }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+      pushNotice("Screen sharing is not available in this browser.");
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5 }, audio: false });
+    } catch (error) {
+      if (error && error.name !== "NotAllowedError" && error.name !== "AbortError") {
+        pushNotice(`Screen sharing failed: ${error.message || error.name}`);
+      }
+      return;
+    }
+    vision.stream = stream;
+    vision.active = true;
+    const track = stream.getVideoTracks()[0];
+    if (track) track.addEventListener("ended", () => { if (vision.stream === stream) stopVision(); }, { once: true });
+    if (!stateData.models.length) await load();
+    const model = currentModel();
+    if (!model || !model.vision) {
+      const next = ensureVisionModel();
+      if (!next) pushNotice("No Vision model is available.");
+    } else {
+      try { localStorage.setItem(VISION_KEY, model.id); } catch {}
+    }
+    updateVisionUi();
+    await openVisionPip();
+    updateVisionUi();
+  }
+
+  async function answerVision() {
+    if (stateData.streaming || !vision.active) return;
+    const custom = vision.input ? vision.input.value.trim() : "";
+    const image = captureVisionFrame();
+    if (!image) {
+      if (vision.input) {
+        vision.input.value = "";
+        vision.input.placeholder = "Screen is not ready yet, try again";
+      }
+      return;
+    }
+    if (vision.input) {
+      vision.input.value = "";
+      vision.input.placeholder = "Ask about your screen, or leave empty";
+    }
+    const model = currentModel();
+    if (!model || !model.vision) ensureVisionModel();
+    updateVisionUi();
+    await sendMessage({ text: custom || DEFAULT_VISION_PROMPT, images: [image], fromVision: true });
+  }
+
   async function load() {
     resizeInput();
     if (loaded || loading) return loading;
@@ -775,10 +1297,12 @@ export function createAiPage({ icon, onRender }) {
         const models = Array.isArray(data && data.models) ? data.models : [];
         if (!models.length) throw new Error("No models are available.");
         stateData.models = models;
+        stateData.defaultModel = data.default || models[0].id;
         let saved = "";
         try { saved = localStorage.getItem(MODEL_KEY) || ""; } catch {}
         stateData.model = models.some((model) => model.id === saved) ? saved : data.default || models[0].id;
         buildModelMenu();
+        updateVisionUi();
         state.hidden = true;
         loaded = true;
         renderThread();
@@ -855,6 +1379,14 @@ export function createAiPage({ icon, onRender }) {
   document.addEventListener("pointerdown", (event) => { if (!page.querySelector(".ai-model").contains(event.target)) closeModelMenu(); });
   page.querySelector(".ai-model").addEventListener("keydown", (event) => { if (event.key === "Escape") { closeModelMenu(); modelTrigger.focus(); } });
   composer.addEventListener("submit", (event) => { event.preventDefault(); void sendMessage(); });
+  visionButton.onclick = () => { void startVision(); };
+  agentToggle.onclick = () => {
+    stateData.agentMode = !stateData.agentMode;
+    agentToggle.setAttribute("aria-pressed", String(stateData.agentMode));
+    agentToggle.classList.toggle("is-active", stateData.agentMode);
+    updateComposer();
+    input.focus();
+  };
   clearButton.onclick = clearChat;
   input.addEventListener("input", () => { resizeInput(); updateComposer(); });
   input.addEventListener("keydown", (event) => {
