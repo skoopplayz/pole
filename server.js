@@ -14,7 +14,7 @@ import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
 import { createKyroProxy } from "./kyro-proxy.js";
 import { createBloxHandler } from "./blox.js";
 import { createWtWs } from "./wt-relay.mjs";
-import { startRustWisp } from "./rust-wisp.js";
+import { hasRustWispBinary, startRustWisp } from "./rust-wisp.js";
 import { dynamo } from "dynamo-proxy";
 import { chat as duckChat } from "./lib/duckai.js";
 
@@ -40,6 +40,24 @@ const dirOf = (specifier) => path.dirname(require.resolve(specifier));
 const isGmshelfGamePath = (requestPath) => /^\/(?:seraph|truffled|ugs|ckv|covers)\//.test(requestPath);
 const dynamoProxy = dynamo({ base: "/dynamo/", impersonate: false, turn: false });
 let rustWisp = null;
+let rustWispPromise = null;
+// finalwisp is opt-in from Settings. Start it only when a browser requests
+// /wisp-rust/, so the default wisp-js path does not spawn an extra process.
+function ensureRustWisp() {
+  if (rustWisp?.ready) return Promise.resolve(rustWisp);
+  if (!rustWispPromise) {
+    rustWispPromise = startRustWisp()
+      .then((instance) => {
+        rustWisp = instance;
+        if (instance) console.log(`  Rust Wisp: finalwisp ready on 127.0.0.1:${instance.port} (${instance.socket ? "Unix socket" : "TCP"} tunnel)`);
+        else console.log("  Rust Wisp: finalwisp binary is not available; wisp-js stays in use");
+        return instance;
+      })
+      .catch((error) => { console.warn("Polestar: Rust Wisp failed to start:", error?.message || error); return null; })
+      .finally(() => { rustWispPromise = null; });
+  }
+  return rustWispPromise;
+}
 
 app.disable("x-powered-by");
 app.use((request, response, next) => {
@@ -78,11 +96,18 @@ app.get("/api/config", (_request, response) => {
   const kyroPrivate = Boolean(kyroCatalog);
   response.json({
     wispUrl: defaultWispUrl,
+    rustWispAvailable: hasRustWispBinary(),
     kyroCloudUrl: kyroPrivate ? null : (kyroCloudUrl?.origin || null),
     kyroEnabled: Boolean(kyroCatalog || kyroCloudUrl),
     kyroPrivate,
     kyroLauncherUrl: kyroPrivate ? "/kyro/launcher.html" : null
   });
+});
+app.post("/api/wisp/rust", async (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  if (!hasRustWispBinary()) return response.json({ available: false });
+  const instance = await ensureRustWisp();
+  response.json({ available: Boolean(instance?.ready) });
 });
 app.get("/api/ottaplay/games", async (_request, response) => {
   try {
@@ -1003,7 +1028,14 @@ app.get("/api/favicon", async (request, response) => {
 });
 
 app.get("/health", (_request, response) => {
-  response.json({ name: "Polestar", wisp: "/wisp/", wispBackend: rustWisp?.ready ? "finalwisp" : "wisp-js", status: "ready" });
+  response.json({
+    name: "Polestar",
+    wisp: "/wisp/",
+    wispBackend: "wisp-js",
+    rustWispAvailable: hasRustWispBinary(),
+    rustWispRunning: Boolean(rustWisp?.ready),
+    status: "ready"
+  });
 });
 
 const bare = process.env.BARE_TOKEN ? createBareServer("/bare/") : null;
@@ -1038,12 +1070,8 @@ wisp.options.wisp_version = 2;
 wisp.options.allow_udp_streams = true;
 // Larger Wisp flow-control window for uploads on the wisp-js fallback.
 wisp.options.send_buffer_size = 512;
-// Use the Rust Wisp backend (finalwisp) when its binary is present. It runs on
-// 127.0.0.1 and /wisp/ upgrades are tunneled to it; otherwise wisp-js serves
-// /wisp/ as before.
-rustWisp = await startRustWisp();
-if (rustWisp) console.log(`  Wisp backend: finalwisp (Rust) on 127.0.0.1:${rustWisp.port} (${rustWisp.socket ? "Unix socket" : "TCP"} tunnel)`);
-else console.log("  Wisp backend: wisp-js (install finalwisp or set RUST_WISP_BIN to use the Rust Wisp)");
+// /wisp/ always uses wisp-js by default. /wisp-rust/ starts finalwisp on
+// demand when a user turns on "Use Rust Wisp" in Settings.
 const sockets = new Set();
 server.on("connection", (socket) => {
   socket.setNoDelay(true);
@@ -1051,7 +1079,7 @@ server.on("connection", (socket) => {
   sockets.add(socket);
   socket.on("close", () => sockets.delete(socket));
 });
-server.on("upgrade", (request, socket, head) => {
+server.on("upgrade", async (request, socket, head) => {
   const requestPath = new URL(request.url ?? "/", "http://localhost").pathname;
   if (requestPath.startsWith("/bare/")) {
     if (!bare || !bareAuthorized(request)) { socket.end(); return; }
@@ -1065,10 +1093,17 @@ server.on("upgrade", (request, socket, head) => {
   if (requestPath === "/dynamo" || requestPath.startsWith("/dynamo/")) {
     if (dynamoProxy.upgrade(request, socket, head)) return;
   }
+  if (requestPath === "/wisp-rust/" || requestPath === "/wisp-rust") {
+    request.url = "/wisp/";
+    const instance = await ensureRustWisp();
+    if (socket.destroyed) return;
+    if (instance?.ready) instance.proxyUpgrade(request, socket, head);
+    else wisp.routeRequest(request, socket, head);
+    return;
+  }
   if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {
     request.url = "/wisp/";
-    if (rustWisp?.ready) rustWisp.proxyUpgrade(request, socket, head);
-    else wisp.routeRequest(request, socket, head);
+    wisp.routeRequest(request, socket, head);
     return;
   }
   if (requestPath === "/wt-ws/" || requestPath.startsWith("/wt-ws/")) {
@@ -1080,7 +1115,7 @@ server.on("upgrade", (request, socket, head) => {
 
 server.listen(port, host, () => {
   console.log(`✦ Polestar is ready at http://localhost:${port}`);
-  console.log(`  Polestar listening on ${host}:${port}; Wisp mounted at /wisp/ (${rustWisp?.ready ? "finalwisp Rust backend" : "wisp-js backend"})`);
+  console.log(`  Polestar listening on ${host}:${port}; Wisp mounted at /wisp/ (wisp-js default); Rust Wisp is opt-in from Settings`);
 });
 
 function shutdown() {

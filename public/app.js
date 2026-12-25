@@ -16,6 +16,7 @@ import { initBootScreen, warmAssets } from "./preloader.js";
 import { createSoundKit } from "./sound.js";
 
 const elements = {
+  rustWisp: document.querySelector("#rust-wisp-toggle"),
   addressForm: document.querySelector("#address-form"), address: document.querySelector("#address-input"), back: document.querySelector("#back-button"), forward: document.querySelector("#forward-button"), reload: document.querySelector("#reload-button"), bookmarkPage: document.querySelector("#bookmark-page"), splitButton: document.querySelector("#split-button"), fullscreenButton: document.querySelector("#fullscreen-button"),
   tabs: document.querySelector("#tab-list"), frames: document.querySelector("#frames"), startPage: document.querySelector("#start-page"), newTab: document.querySelector("#new-tab-button"), sidebar: document.querySelector("#sidebar"), sidebarToggle: document.querySelector("#sidebar-toggle"),
   settings: document.querySelector("#settings-modal"), settingsButton: document.querySelector("#settings-button"), settingsForm: document.querySelector("#settings-form"), searchEngine: document.querySelector("#search-engine"), wispUrl: document.querySelector("#wisp-url"), cloakPreset: document.querySelector("#cloak-preset"), cloakPresets: document.querySelector("#cloak-presets"), glass: document.querySelector("#glass-toggle"), motion: document.querySelector("#motion-toggle"), recentsToggle: document.querySelector("#recents-toggle"), connection: document.querySelector("#connection-state"),
@@ -28,7 +29,7 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "epoxy", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudStreamQuality: "standard", cloudAccountPool: true, blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", rustWisp: false, searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudStreamQuality: "standard", cloudAccountPool: true, blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
@@ -67,7 +68,7 @@ const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invi
 const INVISIPROXY_PATH = "/invisiproxy/s";
 const POWERMOUSE_PATH = "/stomp/";
 const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
-let controller; let sapphire; let proxyTransport; let httpCachePlugin; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
+let controller; let sapphire; let proxyTransport; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
 let powerMouseController = null; let powerMousePending = null;
 let persistTabs = false;
 let lastWebTabId = null;
@@ -226,12 +227,28 @@ function withTimeout(promise, milliseconds, message) {
     new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), milliseconds); })
   ]).finally(() => clearTimeout(timer));
 }
+function effectiveWispUrl(config = settings) {
+  const url = new URL(normalizeWispUrl(config.wispUrl || ""));
+  if (config.rustWisp && url.host === location.host && url.pathname === "/wisp/") url.pathname = "/wisp-rust/";
+  return url.href;
+}
+function usesRustWisp(url) {
+  try { const parsed = new URL(url); return parsed.host === location.host && parsed.pathname === "/wisp-rust/"; } catch { return false; }
+}
+async function prepareRustWisp(url) {
+  if (!usesRustWisp(url)) return true;
+  try {
+    const response = await fetch("/api/wisp/rust", { method: "POST", cache: "no-store" });
+    const data = response.ok ? await response.json() : null;
+    return Boolean(data && data.available);
+  } catch { return false; }
+}
 function powerMouseTransport(wispUrl, transportName) {
   return transportName === "epoxy"
     ? { module: "/epoxy/index.mjs", options: [{ wisp: wispUrl }] }
     : { module: "/libcurl/index.mjs", options: [{ wisp: wispUrl, connections: [500, 400, 200] }] };
 }
-async function ensurePowerMouse(wispUrl = settings.wispUrl, transportName = settings.transport) {
+async function ensurePowerMouse(wispUrl = effectiveWispUrl(settings), transportName = settings.transport) {
   if (powerMouseController) return powerMouseController;
   if (powerMousePending) return powerMousePending;
   powerMousePending = (async () => {
@@ -327,8 +344,14 @@ async function startEngine() {
       if (!response.ok) throw new Error("Restart the Polestar server to load its deployment configuration.");
       settings.wispUrl = normalizeWispUrl((await response.json()).wispUrl);
     } else settings.wispUrl = normalizeWispUrl(settings.wispUrl);
+    let wispUrl = effectiveWispUrl(settings);
+    if (usesRustWisp(wispUrl) && !(await prepareRustWisp(wispUrl))) {
+      settings.rustWisp = false;
+      wispUrl = effectiveWispUrl(settings);
+      console.warn("Rust Wisp is not available on this server. Using wisp-js.");
+    }
     // Check the Wisp endpoint while the service worker starts, so both waits overlap.
-    const wispProbe = probeWisp(settings.wispUrl);
+    const wispProbe = probeWisp(wispUrl);
     wispProbe.catch(() => {});
     const registration = await withTimeout(
       navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }),
@@ -365,9 +388,8 @@ async function startEngine() {
       }), 15000, "Service worker did not take control. Reload Polestar once.");
     }
     await wispProbe;
-    const transport = await createTransport(settings);
+    const transport = await createTransport({ ...settings, wispUrl });
     const api = window.$scramjetController; const utils = window.$scramjetUtils;
-    httpCachePlugin = utils?.HttpCachePlugin ? new utils.HttpCachePlugin() : null;
     controller = new api.Controller({
       serviceworker: navigator.serviceWorker.controller || registration.active,
       transport,
@@ -380,11 +402,11 @@ async function startEngine() {
     catch (error) { console.error("Ultraviolet fallback unavailable", error); toast("Scramjet is ready; Ultraviolet fallback could not initialize."); }
     engineReady = true; window.polestarUtils = utils; checkWisp();
     if (settings.proxyEngine === "powermouse") {
-      try { await ensurePowerMouse(settings.wispUrl, settings.transport); }
+      try { await ensurePowerMouse(wispUrl, settings.transport); }
       catch (error) { console.error("PowerMouse failed to start", error); toast(error.message || "PowerMouse could not start."); showConnectionError(error); }
     } else if (settings.searchEngine === "qwant" || settings.searchEngine === "bing" || isQwantHost(activeTab()?.url || "") || isBingHost(activeTab()?.url || "")) {
       // Qwant and Bing use PowerMouse for searches, even when another engine is set.
-      void ensurePowerMouse(settings.wispUrl, settings.transport).catch((error) => console.error("PowerMouse failed to start", error));
+      void ensurePowerMouse(wispUrl, settings.transport).catch((error) => console.error("PowerMouse failed to start", error));
     }
     void initializeSapphire().catch(error => console.error("Sapphire initialization failed", error));
     const selected = activeTabId;
@@ -698,7 +720,7 @@ const ai = createAiPage({
   }
 });
 const roblox = createRobloxPage({
-  getWisp: () => { try { return normalizeWispUrl(settings.wispUrl || ""); } catch { return ""; } },
+  getWisp: () => { try { return effectiveWispUrl(settings); } catch { return ""; } },
   playSound: (name) => sound.play(name)
 });
 const extensions = createExtensionsPage({
@@ -967,9 +989,7 @@ function ensureFrame(tab) {
     renderTabs();
   });
   const utils = window.polestarUtils;
-  const plugins = [];
-  if (httpCachePlugin) plugins.push(httpCachePlugin);
-  if (sapphire) plugins.push(sapphire.createPlugin(Number(tab.id.split("-")[1])));
+  const plugins = sapphire ? [sapphire.createPlugin(Number(tab.id.split("-")[1]))] : [];
   const robloxLaunchPlugin = createRobloxLaunchPlugin(utils, launch => openBloxPlayer(launch));
   if (robloxLaunchPlugin) plugins.push(robloxLaunchPlugin);
   const adClickPlugin = createAdClickPlugin(utils);
@@ -1473,29 +1493,36 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape") cl
 function toggleSplitScreen() { if (splitTabId) { splitTabId = undefined; } else { const other = tabs.find((tab) => tab.frame && tab.id !== activeTabId); if (!other || !activeTab()?.frame) return toast("Open two websites, then choose split view."); splitTabId = other.id; } switchTab(activeTabId); }
 async function toggleFullscreen() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { toast("Fullscreen is unavailable in this browser."); } }
 let savingSettings = false;
-async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
+async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", rustWisp: Boolean(elements.rustWisp?.checked), searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
   restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudStreamQuality: document.querySelector("#cloud-stream-quality").value, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
     next.wispUrl = normalizeWispUrl(next.wispUrl);
+    let nextWispUrl = effectiveWispUrl(next);
+    if (usesRustWisp(nextWispUrl) && !(await prepareRustWisp(nextWispUrl))) {
+      next.rustWisp = false;
+      nextWispUrl = effectiveWispUrl(next);
+      if (elements.rustWisp) elements.rustWisp.checked = false;
+      toast("Rust Wisp is not available on this server. Using wisp-js.");
+    }
     const engineChanged = next.proxyEngine !== settings.proxyEngine;
-    const changed = next.transport !== settings.transport || next.wispUrl !== settings.wispUrl;
+    const changed = next.transport !== settings.transport || nextWispUrl !== effectiveWispUrl(settings);
     if (engineReady && changed) {
-      await probeWisp(next.wispUrl);
-      const transport = await createTransport(next);
+      await probeWisp(nextWispUrl);
+      const transport = await createTransport({ ...next, wispUrl: nextWispUrl });
       controller.setTransport(transport);
       await connectFallback(transport);
       proxyTransport = transport;
       if (powerMouseController) {
-        try { await powerMouseController.setTransport(powerMouseTransport(next.wispUrl, next.transport)); }
+        try { await powerMouseController.setTransport(powerMouseTransport(nextWispUrl, next.transport)); }
         catch (error) { console.error("PowerMouse transport update failed", error); toast(error.message || "PowerMouse could not change transport."); }
       }
       tabs.forEach((tab) => tab.frame?.reload());
     }
     if (next.proxyEngine === "powermouse" && engineReady && !powerMouseController) {
-      try { await ensurePowerMouse(next.wispUrl, next.transport); }
+      try { await ensurePowerMouse(nextWispUrl, next.transport); }
       catch (error) {
         console.error("PowerMouse could not start", error);
         toast(error.message || "PowerMouse could not start. Your previous settings are unchanged.");
@@ -1521,7 +1548,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-stream-quality").value = settings.cloudStreamQuality; document.querySelector("#cloud-account-pool-toggle").checked = Boolean(settings.cloudAccountPool); document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; if (elements.rustWisp) elements.rustWisp.checked = Boolean(settings.rustWisp); elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-stream-quality").value = settings.cloudStreamQuality; document.querySelector("#cloud-account-pool-toggle").checked = Boolean(settings.cloudAccountPool); document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
 function renderCloakPresets() {
   const container = elements.cloakPresets;
   if (!container) return;
@@ -1606,7 +1633,7 @@ let connectionGeneration = 0;
 async function checkWisp() {
   const generation = ++connectionGeneration;
   try {
-    await probeWisp(normalizeWispUrl(settings.wispUrl));
+    await probeWisp(effectiveWispUrl(settings));
     if (generation === connectionGeneration) updateStatus(engineReady);
   } catch (error) { if (generation === connectionGeneration) showConnectionError(error); }
 }
@@ -1986,13 +2013,13 @@ function renderSettingsProxyEngine() {
   container.append(trigger, options);
   renderIcons();
 }
-const TRANSPORTS = [["epoxy", "Epoxy"], ["libcurl", "Libcurl"]];
+const TRANSPORTS = [["libcurl", "Libcurl"], ["epoxy", "Epoxy"]];
 function renderSettingsTransport() {
   const container = document.querySelector("#proxy-transport-options");
   const select = document.querySelector("#proxy-transport");
   if (!container || !select) return;
   container.replaceChildren();
-  const current = select.value || "epoxy";
+  const current = select.value || "libcurl";
   const entry = TRANSPORTS.find(([key]) => key === current) || TRANSPORTS[0];
   const trigger = document.createElement("button");
   trigger.type = "button";

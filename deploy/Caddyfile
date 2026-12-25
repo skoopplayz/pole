@@ -1,22 +1,10 @@
-# Polestar with Caddy in front of Node and finalwisp (Rust Wisp).
-# Start Polestar with RUST_WISP_PORT=6001 so finalwisp always listens on
-# 127.0.0.1:6001. Replace example.com with your domain.
-# Caddy must share the host or container network namespace with Polestar.
+# Polestar with Caddy in front of Polestar Node.
+# Caddy proxies all HTTP and WebSocket requests to Node on 127.0.0.1:8080.
+# Node serves wisp-js on /wisp/ by default and tunnels /wisp-rust/ to finalwisp
+# when a user turns on "Use Rust Wisp" in Settings. Replace example.com.
 
 example.com {
-	# Send Wisp WebSocket upgrades directly to finalwisp. Caddy proxies
-	# WebSocket connections automatically.
-	handle /wisp/* {
-		reverse_proxy 127.0.0.1:6001
-	}
-
-	handle /invisiproxy/wisp/* {
-		reverse_proxy 127.0.0.1:6001
-	}
-
-	handle {
-		reverse_proxy 127.0.0.1:8080 {
-			flush_interval -1
-		}
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
 	}
 }

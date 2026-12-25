@@ -15,6 +15,8 @@ const READY_TIMEOUT_MS = 5000;
 // Big socket buffers keep Node's byte copy from throttling fast Wisp streams.
 const HIGH_WATER_MARK = 1024 * 1024;
 
+export function hasRustWispBinary() { return Boolean(resolveBinary()); }
+
 function resolveBinary() {
   const candidates = [
     process.env.RUST_WISP_BIN,
