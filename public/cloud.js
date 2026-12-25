@@ -4,7 +4,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   page.innerHTML = `<header class="cloud-toolbar">
     <div class="cloud-search" role="search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search games…" aria-label="Search cloud games" autocomplete="off"><button class="cloud-search-clear" type="button" aria-label="Clear search" hidden></button></div>
     <div class="cloud-provider">
-      <button class="cloud-provider-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Cloud provider"><img class="cloud-provider-logo" alt="Ottaplay logo" src="/ottaplay-logo.png"><span>Ottaplay</span></button>
+      <button class="cloud-provider-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Cloud provider"><img class="cloud-provider-logo" alt="" src="/ottaplay-logo.png"><span>Ottaplay</span></button>
       <div class="cloud-provider-menu" role="listbox" hidden></div>
     </div>
     <div class="cloud-filter"><button class="cloud-filter-trigger" type="button" aria-expanded="false"><span>All games</span></button>
@@ -96,7 +96,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
     provider = entry.value;
     providerLabel.textContent = entry.name;
     providerLogo.src = entry.logo;
-    providerLogo.alt = entry.name + " logo";
+    providerLogo.alt = "";
     for (const item of providerMenu.children) item.setAttribute("aria-selected", String(item.dataset.value === provider));
     if (!reload || !changed) return;
     loaded = false;

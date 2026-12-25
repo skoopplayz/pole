@@ -28,7 +28,7 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "qwant", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudAccountPool: true, blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudAccountPool: true, blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
@@ -1995,7 +1995,7 @@ renderSettingsProxyEngine();
 renderSettingsTransport();
 const setupModal = document.querySelector("#setup-modal");
 const setupForm = document.querySelector("#setup-form");
-let setupEngine = settings.searchEngine;
+let setupEngine = "duckduckgo";
 function renderSetupEngines() {
   const container = document.querySelector("#setup-engines");
   container.replaceChildren();
@@ -2016,7 +2016,7 @@ function renderSetupEngines() {
   }
 }
 function openSetup() {
-  setupEngine = settings.searchEngine;
+  setupEngine = "duckduckgo";
   renderSetupEngines();
   setupModal.querySelectorAll('input[name="setup-theme"]').forEach((radio) => {
     radio.checked = radio.value === settings.theme;
@@ -2297,7 +2297,7 @@ function renderExtensionToolbar() {
     button.title = extension.name;
     const image = document.createElement("img");
     image.src = extension.iconUrl || "";
-    image.alt = extension.name;
+    image.alt = "";
     button.append(image);
     button.onclick = () => {
       if (extensionPopup?.id === extension.id) { closeExtensionPopup(); return; }

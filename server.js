@@ -46,13 +46,16 @@ app.use((request, response, next) => {
   // The Kyro launcher runs in its own browser tab and uses WebRTC, so it must
   // not carry the proxy isolation headers (they would block remote game images).
   const requestPath = request.path;
+  const isMainDocument = requestPath === "/" || requestPath === "/index.html";
   if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
     // These run in a frame inside the isolated Polestar page. Credentialless COEP
     // lets the frame load under that policy and still fetch remote game assets.
     response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
   } else if (!requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/")) {
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-    response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    // The main page loads the Hilltop Ads popunder script, which has no CORP
+    // header. Credentialless COEP still isolates the page and lets it load.
+    response.setHeader("Cross-Origin-Embedder-Policy", isMainDocument ? "credentialless" : "require-corp");
   }
   response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   next();

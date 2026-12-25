@@ -720,7 +720,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
       const logo = modelIcon(model);
       if (logo) {
         modelLogo.src = logo;
-        modelLogo.alt = model.maker ? `${model.maker} logo` : (model.name ? `${model.name} logo` : "");
+        modelLogo.alt = "";
         modelLogo.hidden = false;
       } else {
         modelLogo.hidden = true;
@@ -788,7 +788,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
           const maker = document.createElement("img");
           maker.className = "ai-maker-logo";
           maker.src = iconUrl;
-          maker.alt = model.maker ? `${model.maker} logo` : "";
+          maker.alt = "";
           maker.title = model.maker || "";
           button.append(maker);
         }
