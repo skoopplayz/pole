@@ -1,10 +1,17 @@
 # Polestar with Caddy in front of Polestar Node.
-# Caddy proxies all HTTP and WebSocket requests to Node on 127.0.0.1:8080.
-# Node serves wisp-js on /wisp/ by default and tunnels /wisp-rust/ to finalwisp
-# when a user turns on "Use Rust Wisp" in Settings. Replace example.com.
+# Caddy serves HTTPS and proxies all HTTP, WebSocket, Wisp and Scramjet traffic
+# to Node on 127.0.0.1:8080. Node serves wisp-js on /wisp/ by default and tunnels
+# /wisp-rust/ to finalwisp when a user turns on "Use Rust Wisp" in Settings.
+#
+# flush_interval -1 disables response buffering for cloud game streams, SSE and
+# long Wisp WebSocket connections. HTTP/1.1 keeps WebSocket upgrades working to
+# Node. Replace example.com with your domain.
 
 example.com {
 	reverse_proxy 127.0.0.1:8080 {
 		flush_interval -1
+		transport http {
+			versions 1.1
+		}
 	}
 }

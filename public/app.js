@@ -120,6 +120,9 @@ function isBingUrl(url) { try { return /(^|\.)bing\.com$/i.test(new URL(url).hos
 function isBingHost(url) {
   try { return /^https?:\/\//i.test(url) && /(^|\.)bing\.com$/i.test(new URL(url).hostname); } catch { return false; }
 }
+function isSpotifyUrl(url) {
+  try { const parsed = new URL(url); return /^https?:$/.test(parsed.protocol) && /(^|\.)spotify\.com$/i.test(parsed.hostname); } catch { return false; }
+}
 function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
 function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
@@ -404,8 +407,8 @@ async function startEngine() {
     if (settings.proxyEngine === "powermouse") {
       try { await ensurePowerMouse(wispUrl, settings.transport); }
       catch (error) { console.error("PowerMouse failed to start", error); toast(error.message || "PowerMouse could not start."); showConnectionError(error); }
-    } else if (settings.searchEngine === "qwant" || settings.searchEngine === "bing" || isQwantHost(activeTab()?.url || "") || isBingHost(activeTab()?.url || "")) {
-      // Qwant and Bing use PowerMouse for searches, even when another engine is set.
+    } else if (settings.searchEngine === "qwant" || settings.searchEngine === "bing" || isQwantHost(activeTab()?.url || "") || isBingHost(activeTab()?.url || "") || isSpotifyUrl(activeTab()?.url || "")) {
+      // Qwant, Bing, Spotify, Instagram and forced Google use PowerMouse, even when another engine is set.
       void ensurePowerMouse(wispUrl, settings.transport).catch((error) => console.error("PowerMouse failed to start", error));
     }
     void initializeSapphire().catch(error => console.error("Sapphire initialization failed", error));
@@ -416,6 +419,7 @@ async function startEngine() {
     switchTab(selected);
     bootEngineDone = true;
     finishBootIfReady();
+    window.setTimeout(resumeSavedCloudGame, 0);
   } catch (error) { engineReady = false; proxyTransport = null; console.error("Polestar engine failed to initialize", error); showConnectionError(error); boot.fail("Could not connect. Check your connection, then try again."); }
 }
 
@@ -1149,11 +1153,11 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
-  // Instagram, Qwant, Bing and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
+  // Spotify, Instagram, Qwant, Bing and Google searches always use PowerMouse; Brave Search uses Ultraviolet.
   // Only undo a forced engine when the tab moves to a URL that does not need it.
   const bypass = tab.forceBypass === url;
   if (bypass) tab.forceBypass = null;
-  const forcePowerMouse = !bypass && (isInstagramUrl(url) || isQwantUrl(url) || isBingUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
+  const forcePowerMouse = !bypass && (isSpotifyUrl(url) || isInstagramUrl(url) || isQwantUrl(url) || isBingUrl(url) || (settings.searchEngine === "google" && isGoogleUrl(url)));
   const forceUltraviolet = !bypass && !forcePowerMouse && settings.searchEngine === "brave" && isBraveSearchUrl(url);
   const forced = forcePowerMouse ? "powermouse" : forceUltraviolet ? "ultraviolet" : null;
   if (tab.forcedEngine !== forced) {
@@ -1610,7 +1614,7 @@ async function clearAllBrowserData() {
 
 elements.addressForm.addEventListener("submit", (event) => { event.preventDefault(); navigateActive(elements.address.value); });
 elements.startSearchForm.addEventListener("submit", (event) => { event.preventDefault(); navigateActive(elements.startSearch.value); elements.startSearch.value = ""; });
-elements.newTab.addEventListener("click", () => createTab()); elements.back.addEventListener("click", () => activeFrameAction("back")); elements.forward.addEventListener("click", () => activeFrameAction("forward")); elements.reload.addEventListener("click", () => activeFrameAction("reload")); elements.bookmarkPage.addEventListener("click", toggleBookmark); elements.splitButton.addEventListener("click", toggleSplitScreen); elements.fullscreenButton.addEventListener("click", toggleFullscreen); elements.sidebarToggle.addEventListener("click", () => toggleSidebar());
+elements.newTab.addEventListener("click", () => createTab()); elements.back.addEventListener("click", () => activeFrameAction("back")); elements.forward.addEventListener("click", () => activeFrameAction("forward")); elements.reload.addEventListener("click", () => reloadActivePage()); elements.bookmarkPage.addEventListener("click", toggleBookmark); elements.splitButton.addEventListener("click", toggleSplitScreen); elements.fullscreenButton.addEventListener("click", toggleFullscreen); elements.sidebarToggle.addEventListener("click", () => toggleSidebar());
 document.querySelectorAll("[data-url]").forEach((button) => button.addEventListener("click", () => navigateActive(button.dataset.url)));
 elements.settingsButton.addEventListener("click", () => { populateSettings(); elements.settings.showModal(); }); elements.settingsForm.addEventListener("submit", (event) => { if (event.submitter?.id === "save-settings") { event.preventDefault(); applySettings(); } }); document.querySelectorAll(".settings-tab").forEach((tab) => tab.addEventListener("click", () => { document.querySelectorAll(".settings-tab,.settings-pane").forEach((item) => item.classList.toggle("active", item.dataset.pane === tab.dataset.pane)); }));
 elements.clearRecents.addEventListener("click", () => { recentPages = []; localStorage.removeItem("polestar-recents"); renderRecents(); });
@@ -1858,9 +1862,17 @@ document.addEventListener("change", (event) => {
     tip.hidden = true;
     tip.textContent = "";
   }
-  document.addEventListener("pointerover", (event) => {
+  // Page frames carry the tab title in their title attribute for accessibility.
+  // They are not controls, so never show that title or URL as a bottom tooltip.
+  const tooltipTarget = (event) => {
     const element = event.target?.closest?.("[title]");
-    if (!element || element === target) return;
+    if (!element || element.tagName === "IFRAME" || element.closest?.("#frames")) return null;
+    return element;
+  };
+  document.addEventListener("pointerover", (event) => {
+    const element = tooltipTarget(event);
+    if (!element) { if (target) hide(); return; }
+    if (element === target) return;
     if (target) hide();
     show(element);
   });
@@ -1868,8 +1880,8 @@ document.addEventListener("change", (event) => {
     if (target && !target.contains(event.relatedTarget)) hide();
   });
   document.addEventListener("focusin", (event) => {
-    const element = event.target?.closest?.("[title]");
-    if (!element) return;
+    const element = tooltipTarget(event);
+    if (!element) { if (target) hide(); return; }
     if (target && target !== element) hide();
     if (element.matches(":focus-visible")) show(element, 120);
   });
@@ -2174,7 +2186,7 @@ if (pageLoadLine) pageLoadLine.dataset.ready = "1";
 document.querySelector("#page-sidebar").onclick = () => toggleSidebar();
 document.querySelector("#page-back").onclick = () => activeFrameAction("back");
 document.querySelector("#page-forward").onclick = () => activeFrameAction("forward");
-document.querySelector("#page-reload").onclick = () => activeFrameAction("reload");
+document.querySelector("#page-reload").onclick = () => reloadActivePage();
 document.querySelector("#page-fullscreen").onclick = toggleFullscreen;
 document.querySelector("#page-favorite").onclick = toggleBookmark;
 document.querySelector("#page-split").onclick = toggleSplitScreen;
@@ -2792,6 +2804,17 @@ function openInternal(name) {
   else createTab(url);
   if (name === "cloud") window.setTimeout(() => { try { kyro.prepareAccount?.(); } catch {} }, 1200);
 }
+function resumeSavedCloudGame() {
+  const game = kyro?.savedGame?.();
+  if (!game) return false;
+  openInternal("cloud");
+  void kyro.start(game);
+  return true;
+}
+function reloadActivePage() {
+  if (activeTab()?.internal === "cloud" && kyro?.restart?.()) return;
+  activeFrameAction("reload");
+}
 elements.settingsButton.addEventListener("click", event => {
   event.stopImmediatePropagation();
   openInternal("settings");
@@ -2910,7 +2933,7 @@ initContextPanel({
     favorite: () => toggleBookmark(),
     back: () => activeFrameAction("back"),
     forward: () => activeFrameAction("forward"),
-    reload: () => activeFrameAction("reload"),
+    reload: () => reloadActivePage(),
     openTab: (url) => { createTab(url); },
     copy: contextCopy,
     download: contextDownload,

@@ -334,6 +334,9 @@ body.reduce-motion :is(.cloud-skeleton,.cloud-cover-placeholder,.cloud-cover-pla
 /* Center on the area below the top bar, not under it. Live mode keeps the frame on top. */
 .kyro-loader:not(.is-live) { top:var(--kyro-top,0px); }
 .kyro-loader[hidden] { display:none; }
+/* A live game and native full screen fill the whole window, above the sidebar. */
+.kyro-loader.is-live,
+.kyro-loader:fullscreen { inset:0 !important; width:100vw; height:100vh; }
 .kyro-loader.is-live { background:#000; }
 .kyro-loader.is-live .kyro-loader-page, .kyro-loader.is-live .kyro-loader-bg, .kyro-loader.is-live::before { display:none; }
 .kyro-frame {

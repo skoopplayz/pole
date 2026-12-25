@@ -82,6 +82,9 @@ function frameDocument(iframe) {
 const PLAYER_HIDE_STYLE_ID = "polestar-ottahide";
 const PLAYER_HIDE_STYLE = `
 .setting_icon, #videoSetting, .play_info, .gamingtips, .el-notification, .el-message { display:none !important; }
+.cloudplay { background:#000 !important; }
+.videoContent { display:block !important; visibility:visible !important; opacity:1 !important; z-index:1 !important; }
+#remoteVideo { display:block !important; visibility:visible !important; opacity:1 !important; z-index:1 !important; }
 `;
 
 function injectPlayerTheme(iframe) {
@@ -126,7 +129,10 @@ export function cloudPlayEnded(doc) {
     const root = app && app.__vue__;
     const route = (vm && vm.$route && vm.$route.name) || (root && root.$route && root.$route.name) || "";
     if (route && route !== "play") return true;
-    return !doc.querySelector("#remoteVideo");
+    if (doc.querySelector("#remoteVideo")) return false;
+    // A missing video element is not an ended session while the player is still active.
+    if (vm && (vm.is_playing || (Number(vm.sc_id) > 0 && !vm.has_backed && !vm.is_stopping))) return false;
+    return true;
   } catch {
     return false;
   }
@@ -172,6 +178,32 @@ function launchError(doc) {
 const ACCOUNT_POOL_KEY = "polestar-otta-accounts";
 const ACCOUNT_POOL_MAX = 1;
 const ACCOUNT_POOL_TTL = 20 * 60 * 1000;
+
+// Keep the running game in this browser tab so a refresh restarts it.
+const ACTIVE_GAME_KEY = "polestar-cloud-active-game";
+function rememberActiveGame(game) {
+  if (!game || game.id === undefined || game.id === null || game.id === "") return;
+  try {
+    sessionStorage.setItem(ACTIVE_GAME_KEY, JSON.stringify({
+      id: game.id,
+      name: game.name || "Cloud game",
+      provider: "ottaplay",
+      cover: game.cover || game.img || game.icon || ""
+    }));
+  } catch {}
+}
+function forgetActiveGame() {
+  try { sessionStorage.removeItem(ACTIVE_GAME_KEY); } catch {}
+}
+function readActiveGame() {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(ACTIVE_GAME_KEY) || "null");
+    if (data && data.id !== undefined && data.id !== null && data.id !== "" && (data.provider || "ottaplay") === "ottaplay") {
+      return { ...data, provider: "ottaplay" };
+    }
+  } catch {}
+  return null;
+}
 
 function readAccountPool() {
   try {
@@ -265,12 +297,10 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   window.addEventListener("resize", syncPanelBox);
   function syncMount() {
     const host = hostElement();
-    if (host) {
-      if (loader.parentElement !== host) host.append(loader);
-      host.classList.toggle("is-playing", !loader.hidden);
-    } else if (!loader.isConnected) {
-      document.body.append(loader);
-    }
+    if (host) host.classList.toggle("is-playing", !loader.hidden);
+    // Keep the overlay on the page body so the live game stays visible and
+    // above the sidebar even when another internal view is opened.
+    if (loader.parentElement !== document.body) document.body.append(loader);
     observePanel();
     syncPanelBox();
   }
@@ -370,6 +400,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function detachFrame() {
     stopPlayerStyling();
+    cleanupFullscreenRetry();
     if (pixelTimer) {
       clearInterval(pixelTimer);
       pixelTimer = null;
@@ -388,7 +419,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function fail() {
     detachFrame();
-    releaseFullscreenGuard();
+    exitCloudFullscreen();
     loader.classList.remove("is-live");
     loader.classList.add("has-error");
     liveBar.hidden = true;
@@ -402,7 +433,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     generation += 1;
     liveStartedAt = 0;
     detachFrame();
-    releaseFullscreenGuard();
+    exitCloudFullscreen();
+    forgetActiveGame();
     endedAlert.hidden = true;
     loader.hidden = true;
     loader.classList.remove("is-live", "has-error");
@@ -433,6 +465,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let fsPressTimer = 0;
   let fsLocked = false;
   let fsFrameDoc = null;
+  let fsRetryCleanup = null;
 
   function fullscreenOn() {
     try { return Boolean(document.fullscreenElement); } catch { return false; }
@@ -474,6 +507,53 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   function exitCloudFullscreen() {
     releaseFullscreenGuard();
     try { if (document.fullscreenElement) void document.exitFullscreen(); } catch {}
+  }
+  // Make the game fill the screen automatically. The browser only allows this
+  // from a click or key press, so try now and retry on the first input if needed.
+  function requestCloudFullscreen() {
+    if (loader.hidden || fullscreenOn()) return;
+    try {
+      const result = loader.requestFullscreen({ navigationUI: "hide" });
+      if (result && typeof result.catch === "function") result.catch(() => {});
+    } catch {}
+  }
+  function cleanupFullscreenRetry() {
+    const cleanup = fsRetryCleanup;
+    fsRetryCleanup = null;
+    if (cleanup) cleanup();
+  }
+  function armFullscreenRetry(iframe) {
+    cleanupFullscreenRetry();
+    if (fullscreenOn()) return;
+    let doc = null;
+    try { doc = frameDocument(iframe); } catch {}
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("pointerdown", retry, true);
+      window.removeEventListener("keydown", retry, true);
+      try {
+        doc?.removeEventListener("pointerdown", retry, true);
+        doc?.removeEventListener("keydown", retry, true);
+      } catch {}
+      if (fsRetryCleanup === cleanup) fsRetryCleanup = null;
+    };
+    const retry = (event) => {
+      if (event && event.target && event.target.closest && event.target.closest(".kyro-live-exit")) return;
+      if (!livePlaying() || fullscreenOn()) { cleanup(); return; }
+      cleanup();
+      requestCloudFullscreen();
+    };
+    window.addEventListener("pointerdown", retry, true);
+    window.addEventListener("keydown", retry, true);
+    try {
+      if (doc) {
+        doc.addEventListener("pointerdown", retry, true);
+        doc.addEventListener("keydown", retry, true);
+      }
+    } catch {}
+    fsRetryCleanup = cleanup;
   }
   function handleFullscreenEscape(event) {
     if (event.type !== "keydown" || event.key !== "Escape") return false;
@@ -857,8 +937,37 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     }
   }
 
+  // Keep the game video visible if its wrapper loses size or visibility.
+  function ensurePlayerWindow(doc) {
+    try {
+      const video = doc.querySelector("#remoteVideo");
+      if (!video) return;
+      const win = doc.defaultView || window;
+      for (let node = video; node && node !== doc.documentElement; node = node.parentElement) {
+        const style = win.getComputedStyle(node);
+        if (style.display === "none") node.style.setProperty("display", "block", "important");
+        if (style.visibility === "hidden") node.style.setProperty("visibility", "visible", "important");
+        if (Number(style.opacity) === 0) node.style.setProperty("opacity", "1", "important");
+      }
+      const rect = video.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) {
+        const wrap = video.parentElement;
+        if (wrap) {
+          wrap.style.setProperty("position", "fixed", "important");
+          wrap.style.setProperty("inset", "0", "important");
+          wrap.style.setProperty("width", "100%", "important");
+          wrap.style.setProperty("height", "100%", "important");
+          wrap.style.setProperty("z-index", "1", "important");
+        }
+        video.style.setProperty("width", "100%", "important");
+        video.style.setProperty("height", "100%", "important");
+      }
+    } catch {}
+  }
+
   function startPixelLock(iframe, stale) {
     if (pixelTimer) clearInterval(pixelTimer);
+    let endedChecks = 0;
     const apply = () => {
       if (stale()) {
         if (pixelTimer) clearInterval(pixelTimer);
@@ -868,6 +977,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       const current = frameDocument(iframe);
       // A blank frame after the stream started means Ottaplay closed the player.
       if (!current || cloudPlayEnded(current)) {
+        endedChecks += 1;
+        // Wait a moment so a short re-render or quality change does not close a live game.
+        if (endedChecks < 3) return;
         const elapsed = liveStartedAt ? Date.now() - liveStartedAt : 0;
         const limited = elapsed >= 18 * 60 * 1000;
         stop();
@@ -875,6 +987,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         else showEndedAlert("Game session ended", "Ottaplay closed this game session. Pick a game to play again.");
         return;
       }
+      endedChecks = 0;
+      ensurePlayerWindow(current);
       if (liveStartedAt) {
         const left = 20 * 60 * 1000 - (Date.now() - liveStartedAt);
         if (left > 0 && left <= 60 * 1000) liveHint.textContent = "Less than 1 minute left in this 20-minute session";
@@ -1130,6 +1244,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     const session = ++generation;
     detachFrame();
     resetLoader(game);
+    rememberActiveGame(game);
     const iframe = document.createElement("iframe");
     iframe.className = "kyro-frame";
     iframe.title = game && game.name ? game.name : "Cloud game";
@@ -1137,6 +1252,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
     currentFrame = iframe;
     loader.insertBefore(iframe, loader.firstChild);
+    requestCloudFullscreen();
     textEl.textContent = "";
     try {
       frame = await createFrame(iframe);
@@ -1388,10 +1504,20 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     liveBar.hidden = false;
     liveStartedAt = Date.now();
     liveFrame = iframe;
+    requestCloudFullscreen();
     startPlayerStyling(iframe);
+    armFullscreenRetry(iframe);
     syncFullscreenGuard();
     focusGame(iframe);
   }
 
-  return { start, stop, prepareAccount, isLive: () => Boolean(liveFrame) };
+  function restart() {
+    const game = currentGame || readActiveGame();
+    if (!game) return false;
+    stop();
+    void start(game);
+    return true;
+  }
+
+  return { start, stop, restart, prepareAccount, savedGame: readActiveGame, isLive: () => Boolean(liveFrame) };
 }

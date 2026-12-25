@@ -1,5 +1,11 @@
+# Caddy serves Kyro Cloud HTTPS and proxies the launcher, API and WebRTC
+# signaling WebSocket to Kyro Node. flush_interval -1 keeps signaling and
+# session streams unbuffered; HTTP/1.1 keeps WebSocket upgrades working.
 launcher.example.com {
     reverse_proxy 127.0.0.1:3012 {
         flush_interval -1
+        transport http {
+            versions 1.1
+        }
     }
 }

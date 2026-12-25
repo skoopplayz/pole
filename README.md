@@ -98,7 +98,7 @@ With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automaticall
 
 ### Reverse proxy (Nginx or Caddy)
 
-Put Nginx or Caddy in front of Node and send all HTTP and WebSocket requests to `127.0.0.1:8080`. Node serves wisp-js on `/wisp/` by default and handles `/wisp-rust/` for users who turn on Rust Wisp. Use [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile) as the starting point, and set your domain and TLS paths in the proxy.
+Put Nginx or Caddy in front of Node and send all HTTP and WebSocket requests to `127.0.0.1:8080`. Node serves wisp-js on `/wisp/` by default and handles `/wisp-rust/` for users who turn on Rust Wisp. Use [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile) as the starting point, and set your domain and TLS paths in the proxy. The Caddy example uses `flush_interval -1` and HTTP/1.1 to Node so Wisp, Scramjet and cloud game streams and WebSocket signaling are not buffered.
 
 There is no direct proxy rule for finalwisp in the example configs because finalwisp starts only when a user enables Rust Wisp. Node tunnels `/wisp-rust/` to finalwisp on `127.0.0.1` or its Unix socket. Check `GET /health` for `rustWispRunning` after a user enables the setting.
 
@@ -210,7 +210,7 @@ Choose **Settings → General → Proxy engine**. The choice is saved in setting
 - **Scramjet** (default) runs the bundled Scramjet controller. Extensions and Kyro Cloud use Scramjet tabs only.
 - **Ultraviolet (UV)** runs the built-in Ultraviolet proxy over the same Wisp transport. Switching reloads open HTTP(S) tabs in the new engine; backend system pages stay open.
 - **InvisiProxy LTS** runs inside normal Polestar tabs through the bundled InvisiProxy LTS assets in `public/invisiproxy/`. Polestar serves those assets at `/invisiproxy/` and routes `/invisiproxy/wisp/` WebSocket upgrades to the same Wisp server. Polestar's tab bar, address bar and back/reload controls drive each InvisiProxy tab. This mode needs no extra service or container on Northflank; the existing Polestar service is enough. These tabs work like normal HTTP(S) tabs and can be favorited. The bundled InvisiProxy LTS files come from the InvisiProxy LTS project and are licensed under AGPL-3.0 (see `public/invisiproxy/LICENSE`).
-- **PowerMouse** runs inside normal Polestar tabs through the bundled [STomp](https://github.com/Fracital/powerMouse) controller (`@sysce/stomp`), served at `/stomp/`. It uses the selected Wisp transport (Libcurl or Epoxy). Polestar's tab bar, address bar and back/forward/reload controls drive each PowerMouse tab, and new-window links open in a new Polestar tab. If a site cannot load, the error page offers **Try again** and **Open with Ultraviolet**. Extensions run only in Scramjet tabs. STomp is licensed under GPL-3.0.
+- **PowerMouse** runs inside normal Polestar tabs through the bundled [STomp](https://github.com/Fracital/powerMouse) controller (`@sysce/stomp`), served at `/stomp/`. It uses the selected Wisp transport (Libcurl or Epoxy). Spotify, Instagram, Qwant, Bing and Google searches always use PowerMouse. Polestar's tab bar, address bar and back/forward/reload controls drive each PowerMouse tab, and new-window links open in a new Polestar tab. If a site cannot load, the error page offers **Try again** and **Open with Ultraviolet**. Extensions run only in Scramjet tabs. STomp is licensed under GPL-3.0.
 
 ## Roblox (WebBlox)
 
@@ -250,7 +250,7 @@ server.js                    Express assets, health/config, Kyro proxy, Wisp upg
 rust-wisp.js                 Optional finalwisp (Rust Wisp) runner and /wisp-rust/ tunnel
 scripts/fetch-finalwisp.mjs  Downloads finalwisp for Linux x86_64 into bin/finalwisp
 deploy/nginx.conf            Nginx example: /wisp/ straight to finalwisp, rest to Node
-deploy/Caddyfile             Caddy example: /wisp/ straight to finalwisp, rest to Node
+deploy/Caddyfile             Caddy example: HTTPS, Wisp, Scramjet and cloud streams to Node
 deploy/sysctl-10g.conf       Linux BBR and TCP buffer tuning for a 10 Gbps host
 kyro-catalog.js              Ottaplay and private Kyro catalog helpers
 kyro-proxy.js                Private Kyro HTTP and WebSocket proxy
