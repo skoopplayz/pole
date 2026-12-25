@@ -5,7 +5,7 @@ const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If 
 const VISION_CSS = `
 .vision-pip {
   position:relative; display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%;
-  overflow:hidden; color:var(--ink,#f6f5fb); font-family:inherit;
+  overflow:hidden; color:var(--ink,#f6f5fb); font-family:'Google Sans',Outfit,Geist,system-ui,sans-serif;
   background-color:var(--chrome-panel,#15151bf7);
   background-image:radial-gradient(ellipse at 70% 120%,var(--accent-soft,rgba(143,92,255,.25)),transparent 62%);
   animation:vision-in .38s cubic-bezier(.22,1.35,.36,1) both;
@@ -28,7 +28,7 @@ const VISION_CSS = `
   flex:none; display:grid; place-items:center; width:28px; height:28px;
   border:1px solid var(--chrome-edge,#ffffff1c); border-radius:8px; background:var(--chrome-tile,#ffffff0c); color:var(--muted,#9795a2);
 }
-.vision-site-icon svg { display:block; width:15px; height:15px; }
+.vision-site-icon svg { display:block; flex:none; width:15px; height:15px; }
 .vision-title {
   flex:1; min-width:0; overflow:hidden; color:var(--ink,#f6f5fb); font-size:13px; font-weight:600;
   letter-spacing:-.01em; line-height:1.2; text-overflow:ellipsis; white-space:nowrap;
@@ -38,7 +38,7 @@ const VISION_CSS = `
   padding:4px 8px; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:8px;
   background:var(--chrome-panel,#15151bf7); color:var(--muted,#9795a2); font-size:10.5px; font-weight:600;
 }
-.vision-model-logo { width:14px; height:14px; flex:none; object-fit:contain; border-radius:4px; }
+.vision-model-logo { display:block; width:14px; height:14px; flex:none; object-fit:contain; border-radius:4px; }
 .vision-model-logo[hidden] { display:none; }
 .vision-model-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .vision-head-actions { flex:none; display:flex; align-items:center; gap:2px; }
@@ -47,7 +47,7 @@ const VISION_CSS = `
   background:transparent; color:var(--muted,#9795a2); cursor:pointer;
   transition:background .16s ease, color .16s ease, border-color .16s ease, transform .2s cubic-bezier(.34,1.56,.64,1);
 }
-.vision-icon-button svg { display:block; width:16px; height:16px; }
+.vision-icon-button svg { display:block; flex:none; width:16px; height:16px; }
 .vision-icon-button:hover { background:var(--chrome-tile,#ffffff0c); border-color:var(--chrome-edge,#ffffff1c); color:var(--ink,#f6f5fb); }
 .vision-icon-button:active { transform:scale(.92); }
 .vision-body {
@@ -58,7 +58,7 @@ const VISION_CSS = `
   display:grid; place-items:center; width:44px; height:44px; margin-bottom:6px;
   border:1px solid var(--chrome-edge,#ffffff1c); border-radius:13px; background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb);
 }
-.vision-intro-icon svg { display:block; width:21px; height:21px; }
+.vision-intro-icon svg { display:block; flex:none; width:21px; height:21px; }
 .vision-intro-title { margin:0; color:var(--ink,#f6f5fb); font-size:18px; font-weight:500; letter-spacing:-.03em; line-height:1.3; }
 .vision-intro-text { margin:0; max-width:250px; color:var(--muted,#9795a2); font-size:12.5px; line-height:1.5; }
 .vision-response {
@@ -94,13 +94,13 @@ const VISION_CSS = `
   background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb); cursor:pointer;
   font:inherit; transition:background .2s, opacity .2s, transform .2s;
 }
-.vision-action svg { width:16px; height:16px; }
+.vision-action svg { display:block; flex:none; width:16px; height:16px; }
 .vision-action:hover:not(:disabled) { background:var(--chrome-edge,#ffffff1c); }
 .vision-action:active:not(:disabled) { transform:scale(.94); }
 .vision-action:disabled { opacity:.35; cursor:default; }
 .vision-solve {
-  display:flex; width:auto; padding:0 11px; gap:5px; border-color:transparent;
-  background:var(--accent-soft,rgba(143,92,255,.25)); font-size:11.5px; font-weight:600;
+  display:flex; align-items:center; justify-content:center; width:auto; padding:0 11px; gap:5px; border-color:transparent;
+  background:var(--accent-soft,rgba(143,92,255,.25)); font-size:11.5px; font-weight:600; line-height:1;
 }
 .vision-solve:hover:not(:disabled) { background:var(--accent-soft,rgba(143,92,255,.25)); filter:brightness(1.12); }
 .vision-send { border-color:transparent; background:var(--ink,#f6f5fb); color:var(--chrome-panel,#15151bf7); }
