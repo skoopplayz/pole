@@ -1012,7 +1012,7 @@ function bareAuthorized(request) {
 }
 // WebBlox game traffic is tunneled through /wt-ws/ to the WebTransport relay.
 const wtWs = createWtWs();
-const server = http.createServer((request, response) => {
+const server = http.createServer({ highWaterMark: 1024 * 1024 }, (request, response) => {
   const requestPath = new URL(request.url || "/", "http://localhost").pathname;
   if (requestPath === "/dynamo" || requestPath.startsWith("/dynamo/")) {
     // Dynamo runs inside Polestar frames, so its documents need the same
@@ -1036,15 +1036,18 @@ wisp.options.dns_result_order = "ipv4first";
 // client asks for them. WebBlox game traffic uses /wt-ws/ instead (below).
 wisp.options.wisp_version = 2;
 wisp.options.allow_udp_streams = true;
+// Larger Wisp flow-control window for uploads on the wisp-js fallback.
+wisp.options.send_buffer_size = 512;
 // Use the Rust Wisp backend (finalwisp) when its binary is present. It runs on
 // 127.0.0.1 and /wisp/ upgrades are tunneled to it; otherwise wisp-js serves
 // /wisp/ as before.
 rustWisp = await startRustWisp();
-if (rustWisp) console.log(`  Wisp backend: finalwisp (Rust) on 127.0.0.1:${rustWisp.port}`);
+if (rustWisp) console.log(`  Wisp backend: finalwisp (Rust) on 127.0.0.1:${rustWisp.port} (${rustWisp.socket ? "Unix socket" : "TCP"} tunnel)`);
 else console.log("  Wisp backend: wisp-js (install finalwisp or set RUST_WISP_BIN to use the Rust Wisp)");
 const sockets = new Set();
 server.on("connection", (socket) => {
   socket.setNoDelay(true);
+  socket.setKeepAlive(true, 30000);
   sockets.add(socket);
   socket.on("close", () => sockets.delete(socket));
 });

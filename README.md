@@ -55,7 +55,7 @@ Drag the sidebar's right edge to resize; click the edge to collapse or expand. D
 
 More → Extensions opens the catalog. Enable, disable, or remove installed extensions there. Extensions may access visited sites; only install ones you trust.
 
-The browser bundle `public/sapphire.js` is checked in for production Docker builds. After changing Sapphire or its entry point, run `npx esbuild sapphire-entry.ts --bundle --format=esm --platform=browser --outfile=public/sapphire.js --minify`. Sapphire requires the pinned Scramjet controller version in `package.json`. Restart the server after dependency changes and reload Polestar. Permission requests are denied by default; extensions requiring additional permissions or unsupported browser UI may not work.
+The browser bundle `public/sapphire.js` is checked in for production Docker builds. After changing Sapphire or its entry point, run `npx esbuild sapphire-entry.ts --bundle --format=esm --platform=browser --outfile=public/sapphire.js --minify`. `package.json` overrides Sapphire's older controller peer so Sapphire uses the pinned Scramjet 2.1.0 controller (0.1.0); the checked-in bundle talks to `$scramjetController`. Restart the server after dependency changes and reload Polestar. Permission requests are denied by default; extensions requiring additional permissions or unsupported browser UI may not work.
 
 ## Bare compatibility
 
@@ -63,7 +63,7 @@ Set a strong `BARE_TOKEN` environment variable to enable the separate TOMP Bare 
 
 The Chrome Web Store link opens the catalog in Polestar. A web page cannot install or execute Chrome extensions; supporting extension APIs requires a separate browser runtime. [Chemical](https://github.com/chemicaljs/chemical) is a separate Svelte proxy application, not a Chrome extension runtime.
 
-A vertical-tab browser shell using Scramjet 2, selectable Epoxy/Libcurl transports, and a bundled Wisp WebSocket server. Requires a long-running Node server or Docker container, not static hosting or short-lived serverless functions.
+A vertical-tab browser shell using Scramjet 2.1.0, Epoxy (default) or Libcurl transports, and a Rust (finalwisp) or Node (wisp-js) Wisp backend. Requires a long-running Node server or Docker container, not static hosting or short-lived serverless functions.
 
 ## Run locally
 
@@ -89,18 +89,33 @@ docker run --rm -p 8080:8080 polestar
 | `HOST` | `0.0.0.0` | Bind address; keep this for containers. |
 | `WISP_URL` | unset | Optional public `wss://your-wisp.example/wisp/` endpoint for new profiles. Never put secrets here: this value is sent to the browser. |
 | `RUST_WISP_BIN` | `bin/finalwisp` or `/usr/local/bin/finalwisp` if present | Path to a [finalwisp](https://github.com/theogbob/finalwisp) Rust Wisp binary. Polestar runs it on `127.0.0.1` and tunnels `/wisp/` upgrades to it. Without it, the bundled wisp-js server handles `/wisp/`. |
+| `RUST_WISP_PORT` | unset (random port) | Fixed finalwisp TCP port on `127.0.0.1`. Set it when Nginx or Caddy proxies `/wisp/` directly to finalwisp. |
+| `RUST_WISP_SOCKET` | unset (temp socket) | Fixed finalwisp Unix socket path. Use it when a reverse proxy shares the socket instead of TCP. |
 
 With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automatically choosing `wss://` on HTTPS and `ws://` on localhost. No hard-coded third-party demo server is required. Existing saved settings are preserved: choose **Settings → General → Use this host’s Wisp → Save changes** to migrate an older profile. A custom endpoint must actually implement Wisp, allow your origin, and accept TCP streams. Use its exact path; trailing slashes are normalized. Both transports require an endpoint without query parameters or embedded credentials.
 
 `GET /health` is a process health check, not proof an external Wisp server or destination website is reachable. `GET /api/config` provides only the public default endpoint. Both transports and their WASM assets are served locally under `/epoxy/` and `/libcurl/`.
 
+### Reverse proxy (Nginx or Caddy)
+
+Node's `/wisp/` tunnel is enough on Northflank, Render, Fly.io and other hosts that expose one port. To remove the Node byte-copy hop on your own VPS, put Nginx or Caddy in front and send `/wisp/` and `/invisiproxy/wisp/` WebSocket upgrades directly to finalwisp:
+
+1. Start Polestar with a fixed finalwisp port: `RUST_WISP_PORT=6001 npm start` (or set `RUST_WISP_PORT=6001` in the service environment).
+2. Use [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile) as the starting point. Set your domain and TLS paths. Nginx or Caddy must share the host or container network namespace with Polestar because finalwisp listens on `127.0.0.1:6001`.
+3. Keep `/` (HTTP, service worker, Kyro WebSocket `/otta/v1/signal/*`) on Node at `127.0.0.1:8080`.
+4. Reload the proxy and check `GET /health` for `"wispBackend":"finalwisp"`. If `RUST_WISP_PORT` is not set (or finalwisp cannot bind), Polestar keeps using wisp-js and direct proxy requests to port 6001 fail.
+
+Instead of a fixed port, set `RUST_WISP_SOCKET=/run/polestar/wisp.sock` and point `proxy_pass http://unix:/run/polestar/wisp.sock;` (Nginx) or `reverse_proxy unix//run/polestar/wisp.sock` (Caddy) at that socket. The socket directory must be writable by the Polestar user.
+
 ## Rust Wisp and proxy speed
 
 Polestar uses [finalwisp](https://github.com/theogbob/finalwisp), a multi-threaded Rust Wisp server, when its binary is present at `bin/finalwisp`, `/usr/local/bin/finalwisp`, or `RUST_WISP_BIN`. The Docker image downloads finalwisp v2.1.0 for Linux x86_64 during the build with `node scripts/fetch-finalwisp.mjs`. On macOS or ARM, build or download a Rust Wisp binary and point `RUST_WISP_BIN` at it; without one, Polestar falls back to its bundled wisp-js server.
 
-Polestar starts finalwisp on `127.0.0.1` with `--preset none` (no rate limits), one worker per CPU, and finalwisp's auto-tuned speed defaults (BBR, zero-copy, UDP GRO/GSO). The Node server only copies bytes between the `/wisp/` WebSocket and finalwisp. Scramjet, Ultraviolet, InvisiProxy, and WebBlox all keep using the same-origin `/wisp/` URL. `GET /health` reports `wispBackend` as `finalwisp` or `wisp-js`.
+Polestar starts finalwisp on `127.0.0.1` with `--preset none` (no rate limits), one worker per CPU, and finalwisp's auto-tuned speed defaults (BBR, zero-copy, UDP GRO/GSO). It also opens a Unix socket, and Node tunnels `/wisp/` upgrades over that socket with 1 MiB socket buffers when finalwisp supports it. The wisp-js fallback raises its Wisp upload window (`wisp.options.send_buffer_size = 512`), and the HTTP server uses 1 MiB socket buffers with TCP keepalive. Scramjet 2.1.0, Ultraviolet, InvisiProxy, and WebBlox all keep using the same-origin `/wisp/` URL. `GET /health` reports `wispBackend` as `finalwisp` or `wisp-js`.
 
-For faster Scramjet loads, the Libcurl transport allows 500 active, 400 cached, and 200 per-host connections, and Epoxy uses a 64 KiB read buffer. Speed still depends on server CPU, the network port, the browser's WebAssembly TLS work, and the destination site; these settings do not guarantee a fixed speed.
+For faster Scramjet loads, Epoxy (default) uses a 64 KiB read buffer and Wisp v2 on this host, and Libcurl uses a 128 active / 64 cached / 32 per-host connection pool. Scramjet tabs also install `HttpCachePlugin` from `@mercuryworkshop/scramjet-utils`, which caches responses that allow HTTP caching. Speed still depends on server CPU, the network port, the browser's WebAssembly TLS work, and how many TCP connections the hosting edge allows. One browser tab uses one Wisp WebSocket, so a single speed test can be limited by one TCP connection. On Linux hosts, load `tcp_bbr` and raise the TCP buffer limits for 10 Gbps links; finalwisp reads these kernel settings automatically. These settings do not guarantee a fixed speed.
+
+Settings → Cloud adds **Cloud stream quality** (Standard, High, Very-High, or Top). Higher grades use more cloud bandwidth and server resources. Ottaplay can refuse higher grades on new accounts, so the stream falls back to Standard when that happens. Adaptive stream quality still lowers and raises the grade around the selected target.
 
 ## Deployment
 
@@ -188,7 +203,7 @@ Scramjet handles proxied pages. A Scramjet frame plugin catches `roblox.com` lau
 
 ## Epoxy and Libcurl
 
-Choose **Settings → General → Proxy transport**. The application imports the selected engine directly into the Scramjet 2 controller; it does not pass `epoxy` as Libcurl's internal transport type. Libcurl explicitly uses its `wisp` backend. Epoxy uses Wisp v1 mode for compatibility with both v1 and v2 endpoints, without requiring a UDP extension.
+Choose **Settings → General → Proxy transport**. **Epoxy** is the default; **Libcurl** stays selectable. The application imports the selected engine directly into the Scramjet 2.1.0 controller; it does not pass `epoxy` as Libcurl's internal transport type. Libcurl explicitly uses its `wisp` backend. Epoxy uses Wisp v2 when the Wisp endpoint is on this host (finalwisp and wisp-js both support v2) and Wisp v1 for external endpoints, without requiring a UDP extension.
 
 Changing transport validates the Wisp handshake before installing the new engine, then reloads existing frames so their old WebSockets cannot keep using the previous transport. Tabs remain open, but scroll position and unsaved page forms may reset during this explicit change. Ordinary tab switching does not reload pages. Failed startup can be retried from Settings instead of requiring a cleared browser profile.
 
@@ -198,7 +213,7 @@ Troubleshooting:
 - **Wisp timeout:** verify the exact path, wake the host if sleeping, and click Retry connection. The status badge confirms a Wisp handshake and initialized Scramjet, not that every remote site works.
 - **Mixed content:** an HTTPS app must use `wss://`, never `ws://`.
 - **SSL connect error / Libcurl code 35:** the destination TLS connection failed. Try the other transport and your own Wisp endpoint. This is not fixed by disabling TLS verification; Polestar does not do so. Some destinations block proxy/datacenter traffic.
-- **Scramjet rewriting error:** this project pins an alpha Scramjet build. Site-specific rewriting bugs can still occur independently of a healthy transport.
+- **Scramjet rewriting error:** this project uses Scramjet 2.1.0 with its matching controller. Site-specific rewriting bugs can still occur independently of a healthy transport.
 
 Before exposing an instance publicly, add an authentication/access-control layer that covers **both HTTP and WebSocket upgrades**, plus suitable rate limits. The bundled Wisp server blocks loopback/private destinations by default but is not a complete security boundary or multi-user service. Do not deploy it on a network containing sensitive services without proper network isolation. Hosting compatibility is not a promise that a provider permits public proxies.
 
@@ -217,6 +232,8 @@ fly.toml                     Fly deployment template
 server.js                    Express assets, health/config, Kyro proxy, Wisp upgrade
 rust-wisp.js                 Optional finalwisp (Rust Wisp) runner and /wisp/ tunnel
 scripts/fetch-finalwisp.mjs  Downloads finalwisp for Linux x86_64 into bin/finalwisp
+deploy/nginx.conf            Nginx example: /wisp/ straight to finalwisp, rest to Node
+deploy/Caddyfile             Caddy example: /wisp/ straight to finalwisp, rest to Node
 kyro-catalog.js              Ottaplay and private Kyro catalog helpers
 kyro-proxy.js                Private Kyro HTTP and WebSocket proxy
 kyro-cloud/                  Full Kyro Cloud backend (server, launcher, Tor, malq)

@@ -28,12 +28,13 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudAccountPool: true, blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "epoxy", proxyEngine: "scramjet", searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudStreamQuality: "standard", cloudAccountPool: true, blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
 // Startpage is gone. Saved settings that used it now use Qwant.
 if (!SEARCH_ENGINES[settings.searchEngine]) settings.searchEngine = DEFAULT_SETTINGS.searchEngine;
+if (!["standard", "high", "veryhigh", "top"].includes(settings.cloudStreamQuality)) settings.cloudStreamQuality = DEFAULT_SETTINGS.cloudStreamQuality;
 if (!settings.cloakPreset && settings.cloak) settings.cloakPreset = "newtab";
 const CLOAK_PRESETS = {
   off: { name: "Off", title: "New Tab", lucide: "eye-off" },
@@ -66,7 +67,7 @@ const PROXY_ENGINE_LABELS = { scramjet: "Scramjet", uv: "Ultraviolet (UV)", invi
 const INVISIPROXY_PATH = "/invisiproxy/s";
 const POWERMOUSE_PATH = "/stomp/";
 const engineName = () => PROXY_ENGINE_LABELS[settings.proxyEngine] || "Scramjet";
-let controller; let sapphire; let proxyTransport; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
+let controller; let sapphire; let proxyTransport; let httpCachePlugin; let engineReady = false; let activeTabId; let splitTabId; let tabCount = 0;
 let powerMouseController = null; let powerMousePending = null;
 let persistTabs = false;
 let lastWebTabId = null;
@@ -366,6 +367,7 @@ async function startEngine() {
     await wispProbe;
     const transport = await createTransport(settings);
     const api = window.$scramjetController; const utils = window.$scramjetUtils;
+    httpCachePlugin = utils?.HttpCachePlugin ? new utils.HttpCachePlugin() : null;
     controller = new api.Controller({
       serviceworker: navigator.serviceWorker.controller || registration.active,
       transport,
@@ -931,7 +933,9 @@ function ensureFrame(tab) {
     renderTabs();
   });
   const utils = window.polestarUtils;
-  const plugins = sapphire ? [sapphire.createPlugin(Number(tab.id.split("-")[1]))] : [];
+  const plugins = [];
+  if (httpCachePlugin) plugins.push(httpCachePlugin);
+  if (sapphire) plugins.push(sapphire.createPlugin(Number(tab.id.split("-")[1])));
   const robloxLaunchPlugin = createRobloxLaunchPlugin(utils, launch => openBloxPlayer(launch));
   if (robloxLaunchPlugin) plugins.push(robloxLaunchPlugin);
   plugins.push(new utils.UrlWatcherPlugin((value) => {
@@ -1416,7 +1420,7 @@ async function toggleFullscreen() { try { if (document.fullscreenElement) await 
 let savingSettings = false;
 async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
-  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, blankNewTab: elements.blankTabs.checked };
+  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudStreamQuality: document.querySelector("#cloud-stream-quality").value, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
@@ -1462,7 +1466,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-account-pool-toggle").checked = Boolean(settings.cloudAccountPool); document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-stream-quality").value = settings.cloudStreamQuality; document.querySelector("#cloud-account-pool-toggle").checked = Boolean(settings.cloudAccountPool); document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
 function renderCloakPresets() {
   const container = elements.cloakPresets;
   if (!container) return;
@@ -1927,13 +1931,13 @@ function renderSettingsProxyEngine() {
   container.append(trigger, options);
   renderIcons();
 }
-const TRANSPORTS = [["libcurl", "Libcurl"], ["epoxy", "Epoxy"]];
+const TRANSPORTS = [["epoxy", "Epoxy"], ["libcurl", "Libcurl"]];
 function renderSettingsTransport() {
   const container = document.querySelector("#proxy-transport-options");
   const select = document.querySelector("#proxy-transport");
   if (!container || !select) return;
   container.replaceChildren();
-  const current = select.value || "libcurl";
+  const current = select.value || "epoxy";
   const entry = TRANSPORTS.find(([key]) => key === current) || TRANSPORTS[0];
   const trigger = document.createElement("button");
   trigger.type = "button";

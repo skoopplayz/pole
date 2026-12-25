@@ -710,32 +710,50 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     }
   }
 
-  // Pixels is fixed at Standard (display_grade 7) in the Ottaplay player.
+  // Ottaplay's grades are 6 Speed, 7 Standard, 8 High, 9 Very-High and 10 Top.
+  // The Settings choice sets the target grade; higher grades use more cloud
+  // bandwidth and server resources. Ottaplay may refuse them on new accounts.
   const STANDARD_PIXELS = 7;
+  const QUALITY_TARGETS = { standard: 7, high: 8, veryhigh: 9, top: 10 };
+  const QUALITY_LABELS = { 6: "Speed", 7: "Standard", 8: "High", 9: "Very-High", 10: "Top" };
 
-  function lockStandardPixels(doc, allowSet) {
+  function preferredCloudGrade() {
+    try {
+      const key = String(getSettings?.()?.cloudStreamQuality || "standard");
+      return QUALITY_TARGETS[key] || STANDARD_PIXELS;
+    } catch { return STANDARD_PIXELS; }
+  }
+
+  // Keep the Ottaplay player at the selected grade and hide its quality menu.
+  function lockCloudPixels(doc, allowSet) {
     const vm = findCloudPlayVm(doc);
     if (!vm) return;
-    const label = (vm.pixels && vm.pixels[STANDARD_PIXELS]) || "Standard";
-    if (!vm.__polestarStandard) {
+    const target = preferredCloudGrade();
+    const label = (vm.pixels && vm.pixels[target]) || QUALITY_LABELS[target] || "Standard";
+    if (!vm.__polestarLock) {
       const original = vm.setDisplayGrade;
-      vm.__polestarStandard = { original, scId: 0, attempts: 0, lastTry: 0 };
+      vm.__polestarLock = { original, target, scId: 0, attempts: 0, lastTry: 0 };
       vm.setDisplayGrade = function () {
-        vm.display_grade = STANDARD_PIXELS;
+        vm.display_grade = vm.__polestarLock.target;
         return original();
       };
     }
-    if (Number(vm.display_grade) !== STANDARD_PIXELS) vm.display_grade = STANDARD_PIXELS;
+    const state = vm.__polestarLock;
+    if (state.target !== target) {
+      state.target = target;
+      state.attempts = 0;
+      state.lastTry = 0;
+    }
+    if (Number(vm.display_grade) !== target) vm.display_grade = target;
     const keys = Object.keys(vm.pixels || {});
-    if (keys.length !== 1 || keys[0] !== String(STANDARD_PIXELS) || vm.pixels[STANDARD_PIXELS] !== label) {
-      vm.pixels = { [STANDARD_PIXELS]: label };
+    if (keys.length !== 1 || keys[0] !== String(target) || vm.pixels[target] !== label) {
+      vm.pixels = { [target]: label };
     }
     if (!allowSet) return;
     const video = doc.querySelector("#remoteVideo");
     const ready = Boolean((video && video.videoWidth > 0) || vm.is_playing);
     const scId = Number(vm.sc_id) || 0;
-    if (!ready || scId <= 0 || Number(vm.org_display_grade) === STANDARD_PIXELS) return;
-    const state = vm.__polestarStandard;
+    if (!ready || scId <= 0 || Number(vm.org_display_grade) === target) return;
     if (state.scId !== scId) {
       state.scId = scId;
       state.attempts = 0;
@@ -748,21 +766,19 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     try { vm.setDisplayGrade(); } catch {}
   }
 
-  // Adaptive stream quality (optional). Ottaplay's grades are 6 Speed,
-  // 7 Standard, 8 High, 9 Very-High and 10 Top. Start at Standard, lower the
-  // grade when the video drops frames, and raise it when the stream is smooth.
-  const MAX_ADAPTIVE_GRADE = 9;
-
+  // Adaptive stream quality (optional). Start at the selected grade, lower it
+  // when the video drops frames, and raise it back up when the stream is smooth.
   function adaptiveQuality() {
     try { return Boolean(getSettings?.()?.cloudAdaptiveQuality); } catch { return false; }
   }
 
   function adaptiveState(vm) {
+    const target = preferredCloudGrade();
     let state = vm.__polestarAdaptive;
-    if (!state) {
-      let grades = Object.keys(vm.pixels || {}).map(Number).filter((grade) => Number.isFinite(grade) && grade <= MAX_ADAPTIVE_GRADE).sort((a, b) => a - b);
-      if (!grades.length) grades = [6, 7, 8, 9];
-      state = { grades, total: 0, dropped: 0, ratio: 0, sampled: false, lastSample: 0, lastChange: 0, low: 0, high: 0, lastSc: 0, seeded: false };
+    if (!state || state.target !== target) {
+      let grades = Object.keys(vm.pixels || {}).map(Number).filter((grade) => Number.isFinite(grade) && grade <= target).sort((a, b) => a - b);
+      if (!grades.length) grades = [6, 7, 8, 9, 10].filter((grade) => grade <= target);
+      state = { target, grades, total: 0, dropped: 0, ratio: 0, sampled: false, lastSample: 0, lastChange: 0, low: 0, high: 0, lastSc: 0, seeded: false };
       vm.__polestarAdaptive = state;
     }
     return state;
@@ -802,7 +818,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     const current = Number(vm.display_grade) || STANDARD_PIXELS;
     if (!state.seeded) {
       state.seeded = true;
-      if (state.grades.includes(STANDARD_PIXELS) && current < STANDARD_PIXELS) applyGrade(vm, state, STANDARD_PIXELS);
+      const startGrade = state.grades.includes(state.target) ? state.target : state.grades[state.grades.length - 1];
+      if (Number.isFinite(startGrade) && current !== startGrade) applyGrade(vm, state, startGrade);
       state.lastSample = now;
       return;
     }
@@ -863,7 +880,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         if (left > 0 && left <= 60 * 1000) liveHint.textContent = "Less than 1 minute left in this 20-minute session";
       }
       if (adaptiveQuality()) adaptStreamQuality(current, true);
-      else lockStandardPixels(current, true);
+      else lockCloudPixels(current, true);
     };
     apply();
     pixelTimer = setInterval(apply, 1000);
@@ -942,7 +959,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         continue;
       }
       if (adaptiveQuality()) adaptStreamQuality(current, false);
-      else lockStandardPixels(current, false);
+      else lockCloudPixels(current, false);
       const video = current.querySelector("#remoteVideo");
       if (video && video.videoWidth > 0 && !video.paused) return true;
       // Wait until the site's queue state is known (it starts with /jyapi/myqueue).

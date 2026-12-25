@@ -599,7 +599,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
         for (const url of message.images) {
           const image = document.createElement("img");
           image.src = url;
-          image.alt = "Shared image";
+          image.alt = "";
           images.append(image);
         }
         turn.append(images);

@@ -3,14 +3,17 @@
 // tunnels the same-origin /wisp/ WebSocket upgrades to it, so browsers keep
 // using /wisp/ while the Wisp work runs in Rust instead of wisp-js.
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, rmSync } from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = "127.0.0.1";
 const READY_TIMEOUT_MS = 5000;
+// Big socket buffers keep Node's byte copy from throttling fast Wisp streams.
+const HIGH_WATER_MARK = 1024 * 1024;
 
 function resolveBinary() {
   const candidates = [
@@ -35,43 +38,67 @@ function reservePort() {
   });
 }
 
-function waitForPort(port, alive) {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
+// RUST_WISP_PORT fixes finalwisp's TCP port so Nginx or Caddy can proxy /wisp/
+// directly to it. RUST_WISP_SOCKET fixes its Unix socket path instead.
+function configuredPort() {
+  if (!process.env.RUST_WISP_PORT) return null;
+  const port = Number(process.env.RUST_WISP_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.warn("Polestar: RUST_WISP_PORT must be between 1 and 65535; using a random port.");
+    return null;
+  }
+  return port;
+}
+
+function canConnect(options, timeoutMs = 400) {
   return new Promise((resolve) => {
-    const attempt = () => {
-      if (!alive()) { resolve(false); return; }
-      const socket = net.connect({ host: HOST, port });
-      socket.setTimeout(400);
-      let settled = false;
-      const finish = (ok) => {
-        if (settled) return;
-        settled = true;
-        socket.destroy();
-        if (ok) resolve(true);
-        else if (!alive() || Date.now() >= deadline) resolve(false);
-        else setTimeout(attempt, 100);
-      };
-      socket.once("connect", () => finish(true));
-      socket.once("timeout", () => finish(false));
-      socket.once("error", () => finish(false));
+    const socket = net.connect(options);
+    socket.setTimeout(timeoutMs);
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
     };
-    attempt();
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
   });
 }
 
-// Tunnel one WebSocket upgrade to finalwisp over a raw TCP socket. Node only
-// copies bytes here, so the Wisp packet handling stays in Rust. The request
-// path is rewritten to /wisp/ because finalwisp accepts Wisp on any path that
-// ends with a slash, including the /invisiproxy/wisp route.
-function proxyUpgrade(request, socket, head, port) {
-  const upstream = net.connect({
-    host: HOST,
-    port,
-    readableHighWaterMark: 262144,
-    writableHighWaterMark: 262144
+function waitForPort(port, alive) {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    const attempt = async () => {
+      if (!alive()) { resolve(false); return; }
+      if (await canConnect({ host: HOST, port })) { resolve(true); return; }
+      if (!alive() || Date.now() >= deadline) { resolve(false); return; }
+      setTimeout(attempt, 100);
+    };
+    void attempt();
   });
+}
+
+function connectOptions(endpoint) {
+  return {
+    ...(endpoint.socketPath ? { path: endpoint.socketPath } : { host: HOST, port: endpoint.port }),
+    readableHighWaterMark: HIGH_WATER_MARK,
+    writableHighWaterMark: HIGH_WATER_MARK
+  };
+}
+
+// Tunnel one WebSocket upgrade to finalwisp over a raw socket. Node only copies
+// bytes here, so the Wisp packet handling stays in Rust. The Unix socket path is
+// used when finalwisp supports it, which removes the loopback TCP hop. The
+// request path is rewritten to /wisp/ because finalwisp accepts Wisp on any
+// path that ends with a slash, including the /invisiproxy/wisp route.
+function proxyUpgrade(request, socket, head, endpoint) {
+  const upstream = net.connect(connectOptions(endpoint));
   upstream.setNoDelay(true);
   socket.setNoDelay(true);
+  if (endpoint.port) upstream.setKeepAlive(true, 30000);
+  socket.setKeepAlive(true, 30000);
   let closed = false;
   const closeBoth = () => {
     if (closed) return;
@@ -103,31 +130,52 @@ function proxyUpgrade(request, socket, head, port) {
 export async function startRustWisp() {
   const binary = resolveBinary();
   if (!binary) return null;
+  const fixedPort = configuredPort();
   let port;
-  try { port = await reservePort(); } catch { return null; }
-  // finalwisp's defaults are already its fastest settings: one worker per CPU,
-  // BBR congestion control, splice()/MSG_ZEROCOPY copy avoidance, UDP GRO/GSO,
-  // and no rate limits. --preset none makes the "no limits" choice explicit.
+  if (fixedPort) port = fixedPort;
+  else { try { port = await reservePort(); } catch { return null; } }
+  const socketPath = process.env.RUST_WISP_SOCKET
+    ? path.resolve(process.env.RUST_WISP_SOCKET)
+    : path.join(os.tmpdir(), `polestar-wisp-${process.pid}-${Date.now().toString(36)}.sock`);
+  if (process.env.RUST_WISP_SOCKET) {
+    try { mkdirSync(path.dirname(socketPath), { recursive: true }); } catch { return null; }
+  }
+  const socketPreexisting = existsSync(socketPath);
+  // finalwisp's defaults are its fastest settings: one worker per CPU, BBR
+  // congestion control, splice() copy avoidance, UDP GRO/GSO, and no rate
+  // limits. --preset none makes the "no limits" choice explicit. The Unix
+  // listener and a larger stream count add headroom for fast parallel browsing.
   const args = [
     "--host", HOST,
     "--port", String(port),
+    "--listen-unix", socketPath,
+    "--unix-mode", "600",
     "--preset", "none",
     "--trusted-proxy", HOST,
+    "--max-streams-per-conn", "4096",
     "--log-level", "warn",
     "--drain-secs", "2"
   ];
   let exited = false;
   let ready = false;
+  let endpoint = { port };
+  const cleanupSocket = () => {
+    if (socketPreexisting) return;
+    try { rmSync(socketPath, { force: true }); } catch {}
+    try { rmSync(`${socketPath}.lock`, { force: true }); } catch {}
+  };
   const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"], env: process.env });
   child.on("error", (error) => {
     exited = true;
     ready = false;
+    cleanupSocket();
     console.warn(`Polestar: Rust Wisp (${binary}) could not start: ${error.message}`);
   });
   child.on("exit", (code, signal) => {
     const wasReady = ready;
     exited = true;
     ready = false;
+    cleanupSocket();
     if (wasReady) console.warn(`Polestar: Rust Wisp stopped (${signal || code}); new Wisp connections use wisp-js.`);
   });
   child.stderr?.on("data", (chunk) => {
@@ -137,20 +185,24 @@ export async function startRustWisp() {
   const started = await waitForPort(port, () => !exited);
   if (!started) {
     try { child.kill("SIGKILL"); } catch {}
+    cleanupSocket();
     console.warn(`Polestar: Rust Wisp (${binary}) did not become ready; using wisp-js.`);
     return null;
   }
+  if (await canConnect({ path: socketPath })) endpoint = { socketPath };
   ready = true;
   return {
     binary,
     port,
     get ready() { return ready && !exited; },
-    proxyUpgrade(request, socket, head) { proxyUpgrade(request, socket, head, port); },
+    get socket() { return Boolean(endpoint.socketPath); },
+    proxyUpgrade(request, socket, head) { proxyUpgrade(request, socket, head, endpoint); },
     stop() {
       if (exited) return;
       try { child.kill("SIGTERM"); } catch {}
       const timer = setTimeout(() => {
         if (!exited) { try { child.kill("SIGKILL"); } catch {} }
+        cleanupSocket();
       }, 3000);
       timer.unref?.();
     }
