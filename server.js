@@ -14,6 +14,7 @@ import { createKyroCatalog, createOttaplayCatalog } from "./kyro-catalog.js";
 import { createKyroProxy } from "./kyro-proxy.js";
 import { createBloxHandler } from "./blox.js";
 import { createWtWs } from "./wt-relay.mjs";
+import { startRustWisp } from "./rust-wisp.js";
 import { dynamo } from "dynamo-proxy";
 import { chat as duckChat } from "./lib/duckai.js";
 
@@ -38,6 +39,7 @@ if (defaultWispUrl && !/^wss?:\/\//.test(defaultWispUrl)) throw new Error("Poles
 const dirOf = (specifier) => path.dirname(require.resolve(specifier));
 const isGmshelfGamePath = (requestPath) => /^\/(?:seraph|truffled|ugs|ckv|covers)\//.test(requestPath);
 const dynamoProxy = dynamo({ base: "/dynamo/", impersonate: false, turn: false });
+let rustWisp = null;
 
 app.disable("x-powered-by");
 app.use((request, response, next) => {
@@ -998,7 +1000,7 @@ app.get("/api/favicon", async (request, response) => {
 });
 
 app.get("/health", (_request, response) => {
-  response.json({ name: "Polestar", wisp: "/wisp/", status: "ready" });
+  response.json({ name: "Polestar", wisp: "/wisp/", wispBackend: rustWisp?.ready ? "finalwisp" : "wisp-js", status: "ready" });
 });
 
 const bare = process.env.BARE_TOKEN ? createBareServer("/bare/") : null;
@@ -1031,8 +1033,15 @@ wisp.options.dns_result_order = "ipv4first";
 // client asks for them. WebBlox game traffic uses /wt-ws/ instead (below).
 wisp.options.wisp_version = 2;
 wisp.options.allow_udp_streams = true;
+// Use the Rust Wisp backend (finalwisp) when its binary is present. It runs on
+// 127.0.0.1 and /wisp/ upgrades are tunneled to it; otherwise wisp-js serves
+// /wisp/ as before.
+rustWisp = await startRustWisp();
+if (rustWisp) console.log(`  Wisp backend: finalwisp (Rust) on 127.0.0.1:${rustWisp.port}`);
+else console.log("  Wisp backend: wisp-js (install finalwisp or set RUST_WISP_BIN to use the Rust Wisp)");
 const sockets = new Set();
 server.on("connection", (socket) => {
+  socket.setNoDelay(true);
   sockets.add(socket);
   socket.on("close", () => sockets.delete(socket));
 });
@@ -1052,7 +1061,8 @@ server.on("upgrade", (request, socket, head) => {
   }
   if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {
     request.url = "/wisp/";
-    wisp.routeRequest(request, socket, head);
+    if (rustWisp?.ready) rustWisp.proxyUpgrade(request, socket, head);
+    else wisp.routeRequest(request, socket, head);
     return;
   }
   if (requestPath === "/wt-ws/" || requestPath.startsWith("/wt-ws/")) {
@@ -1064,11 +1074,12 @@ server.on("upgrade", (request, socket, head) => {
 
 server.listen(port, host, () => {
   console.log(`✦ Polestar is ready at http://localhost:${port}`);
-  console.log(`  Polestar listening on ${host}:${port}; Wisp mounted at /wisp/`);
+  console.log(`  Polestar listening on ${host}:${port}; Wisp mounted at /wisp/ (${rustWisp?.ready ? "finalwisp Rust backend" : "wisp-js backend"})`);
 });
 
 function shutdown() {
   console.log("Polestar is shutting down");
+  rustWisp?.stop();
   server.close(() => process.exit(0));
   for (const socket of sockets) socket.destroy();
   setTimeout(() => process.exit(1), 10000).unref();

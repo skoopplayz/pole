@@ -39,7 +39,11 @@ export async function createTransport(config) {
   const wisp = normalizeWispUrl(config.wispUrl);
   if (!["epoxy", "libcurl"].includes(config.transport)) throw new Error("Choose Epoxy or Libcurl.");
   const module = config.transport === "epoxy" ? await import("/epoxy/index.mjs") : await import("/libcurl/index.mjs");
-  const options = config.transport === "epoxy" ? { wisp, wisp_v2: false } : { websocket: wisp };
+  // Speed settings: Libcurl gets a large connection pool, like PowerMouse,
+  // and Epoxy gets a larger read buffer for big downloads.
+  const options = config.transport === "epoxy"
+    ? { wisp, wisp_v2: false, buffer_size: 65536 }
+    : { websocket: wisp, connections: [500, 400, 200] };
   const transport = new module.default(options);
   let timer;
   try {

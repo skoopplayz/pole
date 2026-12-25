@@ -403,6 +403,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     liveStartedAt = 0;
     detachFrame();
     releaseFullscreenGuard();
+    endedAlert.hidden = true;
     loader.hidden = true;
     loader.classList.remove("is-live", "has-error");
     liveBar.hidden = true;

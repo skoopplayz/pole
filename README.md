@@ -88,10 +88,19 @@ docker run --rm -p 8080:8080 polestar
 | `PORT` | `8080` | HTTP and WebSocket listen port; honors platform-assigned ports. |
 | `HOST` | `0.0.0.0` | Bind address; keep this for containers. |
 | `WISP_URL` | unset | Optional public `wss://your-wisp.example/wisp/` endpoint for new profiles. Never put secrets here: this value is sent to the browser. |
+| `RUST_WISP_BIN` | `bin/finalwisp` or `/usr/local/bin/finalwisp` if present | Path to a [finalwisp](https://github.com/theogbob/finalwisp) Rust Wisp binary. Polestar runs it on `127.0.0.1` and tunnels `/wisp/` upgrades to it. Without it, the bundled wisp-js server handles `/wisp/`. |
 
 With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automatically choosing `wss://` on HTTPS and `ws://` on localhost. No hard-coded third-party demo server is required. Existing saved settings are preserved: choose **Settings → General → Use this host’s Wisp → Save changes** to migrate an older profile. A custom endpoint must actually implement Wisp, allow your origin, and accept TCP streams. Use its exact path; trailing slashes are normalized. Both transports require an endpoint without query parameters or embedded credentials.
 
 `GET /health` is a process health check, not proof an external Wisp server or destination website is reachable. `GET /api/config` provides only the public default endpoint. Both transports and their WASM assets are served locally under `/epoxy/` and `/libcurl/`.
+
+## Rust Wisp and proxy speed
+
+Polestar uses [finalwisp](https://github.com/theogbob/finalwisp), a multi-threaded Rust Wisp server, when its binary is present at `bin/finalwisp`, `/usr/local/bin/finalwisp`, or `RUST_WISP_BIN`. The Docker image downloads finalwisp v2.1.0 for Linux x86_64 during the build with `node scripts/fetch-finalwisp.mjs`. On macOS or ARM, build or download a Rust Wisp binary and point `RUST_WISP_BIN` at it; without one, Polestar falls back to its bundled wisp-js server.
+
+Polestar starts finalwisp on `127.0.0.1` with `--preset none` (no rate limits), one worker per CPU, and finalwisp's auto-tuned speed defaults (BBR, zero-copy, UDP GRO/GSO). The Node server only copies bytes between the `/wisp/` WebSocket and finalwisp. Scramjet, Ultraviolet, InvisiProxy, and WebBlox all keep using the same-origin `/wisp/` URL. `GET /health` reports `wispBackend` as `finalwisp` or `wisp-js`.
+
+For faster Scramjet loads, the Libcurl transport allows 500 active, 400 cached, and 200 per-host connections, and Epoxy uses a 64 KiB read buffer. Speed still depends on server CPU, the network port, the browser's WebAssembly TLS work, and the destination site; these settings do not guarantee a fixed speed.
 
 ## Deployment
 
@@ -206,6 +215,8 @@ Dockerfile / .dockerignore    Portable container build
 render.yaml                  Render Blueprint
 fly.toml                     Fly deployment template
 server.js                    Express assets, health/config, Kyro proxy, Wisp upgrade
+rust-wisp.js                 Optional finalwisp (Rust Wisp) runner and /wisp/ tunnel
+scripts/fetch-finalwisp.mjs  Downloads finalwisp for Linux x86_64 into bin/finalwisp
 kyro-catalog.js              Ottaplay and private Kyro catalog helpers
 kyro-proxy.js                Private Kyro HTTP and WebSocket proxy
 kyro-cloud/                  Full Kyro Cloud backend (server, launcher, Tor, malq)

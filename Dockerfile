@@ -11,6 +11,9 @@ COPY --chown=node:node scripts ./scripts
 # download is gitignored, so fetch it at build time. A failed download does not stop
 # the image; the server then falls back to the CDN.
 RUN node scripts/fetch-webblox.mjs || echo "webblox engine download failed; Roblox will load from the CDN"
+# finalwisp is a fast Rust Wisp server for Scramjet. The download is skipped
+# on non-x86_64 builds; Polestar then keeps using the bundled wisp-js server.
+RUN node scripts/fetch-finalwisp.mjs || echo "finalwisp download failed; Wisp will use wisp-js"
 COPY --chown=node:node public ./public
 USER node
 EXPOSE 8080
