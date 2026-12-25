@@ -28,7 +28,7 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "qwant", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudAccountPool: true, blankNewTab: false, topBar: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", searchEngine: "qwant", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudAccountPool: true, blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
@@ -120,7 +120,7 @@ function isBingHost(url) {
 }
 function updateDocumentCloak() { applyCloak(cloakPresetKey()); }
 
-function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.body.classList.toggle("top-bar-layout", Boolean(settings.topBar)); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
+function applyAppearance() { document.body.dataset.theme = settings.theme; document.body.dataset.cloudDensity = settings.cloudDensity; document.body.classList.toggle("no-glass", !settings.glass); document.body.classList.toggle("reduce-motion", settings.reducedMotion); document.body.classList.toggle("compact-tabs", settings.compactTabs); document.body.classList.toggle("hide-start-shortcuts", !settings.startShortcuts); document.querySelector(".start-topline").hidden = !settings.showClock; document.querySelector("meta[name=theme-color]").content = settings.theme === "light" ? "#ffffff" : settings.theme === "dark" ? "#000000" : settings.theme === "frost" ? "#1d2640" : "#08080c"; roblox?.applyTheme?.(settings.theme); }
 const SEARCH_ENGINE_NAMES = { duckduckgo: "DuckDuckGo", google: "Google", brave: "Brave", bing: "Bing", qwant: "Qwant" };
 function setStartPlaceholder() { const name = SEARCH_ENGINE_NAMES[settings.searchEngine] || "DuckDuckGo"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
@@ -1416,7 +1416,7 @@ async function toggleFullscreen() { try { if (document.fullscreenElement) await 
 let savingSettings = false;
 async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
-  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, topBar: document.querySelector("#top-bar-toggle").checked, blankNewTab: elements.blankTabs.checked };
+  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
@@ -1504,7 +1504,6 @@ function populateExtraSettings() {
   document.querySelector("#suggestions-toggle").checked = settings.suggestions;
   document.querySelector("#compact-tabs-toggle").checked = settings.compactTabs;
   document.querySelector("#clock-toggle").checked = settings.showClock;
-  document.querySelector("#top-bar-toggle").checked = Boolean(settings.topBar);
   elements.blankTabs.checked = Boolean(settings.blankNewTab);
 }
 async function clearBrowserCache() {
