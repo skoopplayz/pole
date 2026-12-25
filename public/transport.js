@@ -39,13 +39,14 @@ export async function createTransport(config) {
   const wisp = normalizeWispUrl(config.wispUrl);
   if (!["epoxy", "libcurl"].includes(config.transport)) throw new Error("Choose Epoxy or Libcurl.");
   const module = config.transport === "epoxy" ? await import("/epoxy/index.mjs") : await import("/libcurl/index.mjs");
-  // Speed settings: Epoxy (default) uses a 64 KiB read buffer and Wisp v2 on
-  // this host (both finalwisp and wisp-js support v2). Libcurl gets a larger
-  // connection pool without the excessive 500/400/200 cache that slowed startup.
+  // Speed settings: Epoxy (default) uses a 256 KiB read buffer (faster bulk
+  // downloads than 64 KiB in local tests) and Wisp v2 on this host (both
+  // finalwisp and wisp-js support v2). Libcurl gets a larger connection pool
+  // without the excessive 500/400/200 cache that slowed startup.
   let sameHost = false;
   try { sameHost = new URL(wisp).host === location.host; } catch {}
   const options = config.transport === "epoxy"
-    ? { wisp, wisp_v2: sameHost, buffer_size: 65536 }
+    ? { wisp, wisp_v2: sameHost, buffer_size: 262144 }
     : { websocket: wisp, connections: [128, 64, 32] };
   const transport = new module.default(options);
   let timer;

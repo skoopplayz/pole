@@ -3,7 +3,7 @@
 // tunnels the same-origin /wisp/ WebSocket upgrades to it, so browsers keep
 // using /wisp/ while the Wisp work runs in Rust instead of wisp-js.
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -127,9 +127,20 @@ function proxyUpgrade(request, socket, head, endpoint) {
   });
 }
 
+function warnAboutTcpCongestion() {
+  if (process.platform !== "linux") return;
+  try {
+    const available = readFileSync("/proc/sys/net/ipv4/tcp_available_congestion_control", "utf8");
+    if (!/\bbbr\b/.test(available)) {
+      console.warn("Polestar: tcp_bbr is not loaded; finalwisp cannot use BBR. Load it with deploy/sysctl-10g.conf for faster Wisp downloads.");
+    }
+  } catch {}
+}
+
 export async function startRustWisp() {
   const binary = resolveBinary();
   if (!binary) return null;
+  warnAboutTcpCongestion();
   const fixedPort = configuredPort();
   let port;
   if (fixedPort) port = fixedPort;

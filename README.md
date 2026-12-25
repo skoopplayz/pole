@@ -107,13 +107,39 @@ Node's `/wisp/` tunnel is enough on Northflank, Render, Fly.io and other hosts t
 
 Instead of a fixed port, set `RUST_WISP_SOCKET=/run/polestar/wisp.sock` and point `proxy_pass http://unix:/run/polestar/wisp.sock;` (Nginx) or `reverse_proxy unix//run/polestar/wisp.sock` (Caddy) at that socket. The socket directory must be writable by the Polestar user.
 
+### 10 Gbps VPS tuning (4 cores, 8 GB RAM, 10 Gigabit port)
+
+This hardware is enough for finalwisp, but the network path must also be tuned. Apply these steps on the VPS:
+
+1. Load BBR and the kernel settings in [`deploy/sysctl-10g.conf`](deploy/sysctl-10g.conf):
+
+   ```sh
+   sudo cp deploy/sysctl-10g.conf /etc/sysctl.d/99-polestar-10g.conf
+   echo tcp_bbr | sudo tee /etc/modules-load.d/tcp_bbr.conf
+   sudo modprobe tcp_bbr
+   sudo sysctl --system
+   sysctl net.ipv4.tcp_congestion_control
+   ```
+
+   `sysctl net.ipv4.tcp_congestion_control` must print `bbr`. Wisp sends every browser tab over one TCP connection, so CUBIC's slow restart after idle can lower speed a lot. finalwisp enables BBR per connection when `tcp_bbr` is loaded. Polestar logs a warning at startup if BBR is missing on Linux.
+2. Run Polestar with `RUST_WISP_PORT=6001` and put Nginx or Caddy in front with [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile). This sends `/wisp/` directly to finalwisp and removes Node's byte copy. For Nginx, also set `worker_processes auto;`, `worker_rlimit_nofile 1048576;`, `worker_connections 65535;`, and `multi_accept on;` in the main `nginx.conf`. Raise the Docker file descriptor limit with `--ulimit nofile=1048576:1048576`.
+3. finalwisp uses one worker per CPU (4 here) and an automatic memory budget (half of host RAM, about 4 GB). Keep `--max-streams-per-conn 4096` and do not add rate limits unless you need them.
+4. Test the raw server port and the proxy separately. A native download on the VPS checks the 10 Gigabit port:
+
+   ```sh
+   curl -sS -o /dev/null --max-time 15 -w '%{speed_download}\n' 'https://speed.cloudflare.com/__down?bytes=200000000' | awk '{printf "%.1f Mbps\n", $1*8/1000000}'
+   ```
+
+   Then test in Polestar with a new tab. If the native test is fast but Polestar is slow, the limit is in the browser connection or CPU, not the port. Speedtest.net opens several connections, but they all share one Wisp WebSocket per browser tab, and Epoxy does TLS in browser WebAssembly. Test both Epoxy and Libcurl, close other tabs and heavy extensions, and check client CPU during the test. One browser tab will not reach 10 Gbps; the port is shared and the browser side adds work.
+5. Watch the 4000 GB monthly allowance: at a steady 10 Gbps it lasts about 53 minutes. Over 30 days, 4000 GB averages about 12.3 Mbps, so the 10 Gigabit port is a peak rate, not a sustained allowance. Check the provider's fair-use and throttling rules if speed stays near 25 Mbps after tuning.
+
 ## Rust Wisp and proxy speed
 
 Polestar uses [finalwisp](https://github.com/theogbob/finalwisp), a multi-threaded Rust Wisp server, when its binary is present at `bin/finalwisp`, `/usr/local/bin/finalwisp`, or `RUST_WISP_BIN`. The Docker image downloads finalwisp v2.1.0 for Linux x86_64 during the build with `node scripts/fetch-finalwisp.mjs`. On macOS or ARM, build or download a Rust Wisp binary and point `RUST_WISP_BIN` at it; without one, Polestar falls back to its bundled wisp-js server.
 
 Polestar starts finalwisp on `127.0.0.1` with `--preset none` (no rate limits), one worker per CPU, and finalwisp's auto-tuned speed defaults (BBR, zero-copy, UDP GRO/GSO). It also opens a Unix socket, and Node tunnels `/wisp/` upgrades over that socket with 1 MiB socket buffers when finalwisp supports it. The wisp-js fallback raises its Wisp upload window (`wisp.options.send_buffer_size = 512`), and the HTTP server uses 1 MiB socket buffers with TCP keepalive. Scramjet 2.1.0, Ultraviolet, InvisiProxy, and WebBlox all keep using the same-origin `/wisp/` URL. `GET /health` reports `wispBackend` as `finalwisp` or `wisp-js`.
 
-For faster Scramjet loads, Epoxy (default) uses a 64 KiB read buffer and Wisp v2 on this host, and Libcurl uses a 128 active / 64 cached / 32 per-host connection pool. Scramjet tabs also install `HttpCachePlugin` from `@mercuryworkshop/scramjet-utils`, which caches responses that allow HTTP caching. Speed still depends on server CPU, the network port, the browser's WebAssembly TLS work, and how many TCP connections the hosting edge allows. One browser tab uses one Wisp WebSocket, so a single speed test can be limited by one TCP connection. On Linux hosts, load `tcp_bbr` and raise the TCP buffer limits for 10 Gbps links; finalwisp reads these kernel settings automatically. These settings do not guarantee a fixed speed.
+For faster Scramjet loads, Epoxy (default) uses a 256 KiB read buffer and Wisp v2 on this host, and Libcurl uses a 128 active / 64 cached / 32 per-host connection pool. Scramjet tabs also install `HttpCachePlugin` from `@mercuryworkshop/scramjet-utils`, which caches responses that allow HTTP caching. Speed still depends on server CPU, the network port, the browser's WebAssembly TLS work, and how many TCP connections the hosting edge allows. One browser tab uses one Wisp WebSocket, so a single speed test can be limited by one TCP connection. On Linux hosts, load `tcp_bbr` and raise the TCP buffer limits for 10 Gbps links; finalwisp reads these kernel settings automatically. These settings do not guarantee a fixed speed.
 
 Settings → Cloud adds **Cloud stream quality** (Standard, High, Very-High, or Top). Higher grades use more cloud bandwidth and server resources. Ottaplay can refuse higher grades on new accounts, so the stream falls back to Standard when that happens. Adaptive stream quality still lowers and raises the grade around the selected target.
 
@@ -217,6 +243,10 @@ Troubleshooting:
 
 Before exposing an instance publicly, add an authentication/access-control layer that covers **both HTTP and WebSocket upgrades**, plus suitable rate limits. The bundled Wisp server blocks loopback/private destinations by default but is not a complete security boundary or multi-user service. Do not deploy it on a network containing sensitive services without proper network isolation. Hosting compatibility is not a promise that a provider permits public proxies.
 
+## Ads
+
+The Hilltop popunder script runs on the main Polestar page. A Scramjet plugin forwards trusted left clicks from proxied pages to the main page, where Polestar replays a mouse sequence for the popunder script. Its listener is passive and never cancels the click, so links and site scripts keep working. Only trusted left clicks are forwarded.
+
 ## Appearance and local features
 
 The Open Sauce Sans SemiBold wordmark is an outlined SVG with a north star, so it doesn't depend on a client font download. Its font license is in `public/licenses/OpenSauceSans-OFL.txt`. Geist and Lucide remain the interface font and icon set.
@@ -234,6 +264,7 @@ rust-wisp.js                 Optional finalwisp (Rust Wisp) runner and /wisp/ tu
 scripts/fetch-finalwisp.mjs  Downloads finalwisp for Linux x86_64 into bin/finalwisp
 deploy/nginx.conf            Nginx example: /wisp/ straight to finalwisp, rest to Node
 deploy/Caddyfile             Caddy example: /wisp/ straight to finalwisp, rest to Node
+deploy/sysctl-10g.conf       Linux BBR and TCP buffer tuning for a 10 Gbps host
 kyro-catalog.js              Ottaplay and private Kyro catalog helpers
 kyro-proxy.js                Private Kyro HTTP and WebSocket proxy
 kyro-cloud/                  Full Kyro Cloud backend (server, launcher, Tor, malq)

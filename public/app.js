@@ -634,6 +634,39 @@ function createRobloxLaunchPlugin(utils, onLaunch) {
   }
   return new RobloxLaunchPlugin();
 }
+// Forward trusted left clicks from proxied pages to the main Polestar page. The
+// capture listener is passive and never cancels the click, so site links and
+// scripts keep working. The main page replays a mouse sequence for the Hilltop
+// popunder script, which normally cannot see clicks inside the proxied iframe.
+function createAdClickPlugin(utils) {
+  if (!utils?.ManagedPlugin) return null;
+  class AdClickPlugin extends utils.ManagedPlugin {
+    constructor() { super("ad-click-bridge", []); }
+    install(frame) {
+      super.install(frame);
+      this.tap(frame.hooks.init.post, (context) => {
+        const win = context?.window;
+        if (!win || win.__polestarAdClickBridge) return;
+        win.__polestarAdClickBridge = true;
+        const token = String(frame.element?.dataset?.adClickToken || "");
+        win.addEventListener("click", (event) => {
+          if (!event.isTrusted || event.button !== 0) return;
+          const width = Math.max(1, Number(win.innerWidth) || 1);
+          const height = Math.max(1, Number(win.innerHeight) || 1);
+          try {
+            win.top.postMessage({
+              type: "polestar-ad-click",
+              token,
+              x: Math.min(1, Math.max(0, event.clientX / width)),
+              y: Math.min(1, Math.max(0, event.clientY / height))
+            }, "*");
+          } catch {}
+        }, { capture: true, passive: true });
+      });
+    }
+  }
+  return new AdClickPlugin();
+}
 async function cloudRequest(url) {
   if (!engineReady) await initializeEngine();
   if (!proxyTransport) throw new Error("Proxy unavailable. Check the connection and retry.");
@@ -915,6 +948,7 @@ function ensureFrame(tab) {
   const iframe = document.createElement("iframe");
   iframe.title = tab.title;
   iframe.allow = "autoplay; fullscreen; gamepad";
+  iframe.dataset.adClickToken = `${tab.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation");
   iframe.addEventListener("load", () => {
     const doc = iframe.contentDocument;
@@ -938,6 +972,8 @@ function ensureFrame(tab) {
   if (sapphire) plugins.push(sapphire.createPlugin(Number(tab.id.split("-")[1])));
   const robloxLaunchPlugin = createRobloxLaunchPlugin(utils, launch => openBloxPlayer(launch));
   if (robloxLaunchPlugin) plugins.push(robloxLaunchPlugin);
+  const adClickPlugin = createAdClickPlugin(utils);
+  if (adClickPlugin) plugins.push(adClickPlugin);
   plugins.push(new utils.UrlWatcherPlugin((value) => {
     const url = String(value);
     if (url === tab.url || !/^https?:/i.test(url)) return;
@@ -1252,6 +1288,25 @@ window.addEventListener("message", (event) => {
   if (event.data?.type === "blox-sound") { sound.play(String(event.data.name || "click")); return; }
   if (event.data?.type !== "blox-open-login") return;
   openRobloxLoginTab();
+});
+window.addEventListener("message", (event) => {
+  if (event.origin !== location.origin || event.data?.type !== "polestar-ad-click") return;
+  const token = String(event.data.token || "");
+  if (!token) return;
+  const iframe = [...document.querySelectorAll('iframe[data-proxy-engine="scramjet"]')].find((candidate) => candidate.dataset.adClickToken === token);
+  if (!iframe) return;
+  const rect = iframe.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const ratioX = Number(event.data.x), ratioY = Number(event.data.y);
+  const x = rect.left + (Number.isFinite(ratioX) ? Math.min(1, Math.max(0, ratioX)) : 0.5) * rect.width;
+  const y = rect.top + (Number.isFinite(ratioY) ? Math.min(1, Math.max(0, ratioY)) : 0.5) * rect.height;
+  const target = document.elementFromPoint(x, y) || iframe;
+  const base = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: (window.screenX || 0) + x, screenY: (window.screenY || 0) + y, button: 0 };
+  try {
+    target.dispatchEvent(new MouseEvent("mousedown", { ...base, buttons: 1 }));
+    target.dispatchEvent(new MouseEvent("mouseup", { ...base, buttons: 0 }));
+    target.dispatchEvent(new MouseEvent("click", { ...base, buttons: 0, detail: 1 }));
+  } catch {}
 });
 function navigateActive(value) {
   const url = resolveInput(value);
