@@ -422,6 +422,36 @@ body[data-theme=light] .kyro-loader.has-error .kyro-loader-text { color:#c0392b;
   .kyro-loader-spinner { animation-duration:2.4s; }
 }
 body.reduce-motion .kyro-loader-spinner { animation-duration:2.4s; }
+/* Custom tooltip for buttons and controls with a title. */
+.polestar-tooltip {
+  position:fixed; z-index:300; max-width:260px; padding:7px 10px; pointer-events:none;
+  border:1px solid var(--chrome-edge); border-radius:9px; background:var(--chrome-panel); color:var(--ink);
+  box-shadow:0 12px 30px #0006; font-family:inherit; font-size:12px; font-weight:500; line-height:1.35;
+  letter-spacing:-.005em; opacity:0; transform:translateY(3px);
+  transition:opacity .14s ease, transform .14s ease; backdrop-filter:blur(18px);
+}
+.polestar-tooltip[hidden] { display:none; }
+.polestar-tooltip.visible { opacity:1; transform:none; }
+
+/* Cloud 20-minute session end alert. */
+.kyro-ended-alert {
+  position:fixed; inset:0; z-index:120; display:grid; place-items:center; padding:20px;
+  background:#0008; backdrop-filter:blur(8px);
+}
+.kyro-ended-alert[hidden] { display:none; }
+.kyro-ended-card {
+  width:min(400px,100%); display:grid; gap:10px; padding:24px; text-align:center;
+  border:1px solid var(--chrome-edge); border-radius:18px; background:var(--chrome-panel); color:var(--ink);
+  box-shadow:0 24px 60px #0008;
+}
+.kyro-ended-title { margin:0; font-size:19px; font-weight:600; letter-spacing:-.02em; }
+.kyro-ended-text { margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
+.kyro-ended-close {
+  justify-self:center; height:38px; margin-top:6px; padding:0 20px; border:0; border-radius:999px;
+  background:var(--ink); color:var(--chrome-panel); font-size:12.5px; font-weight:600; cursor:pointer;
+}
+.kyro-ended-close:hover { opacity:.86; }
+
 /* Hidden new-tab entries while the sidebar is collapsed. */
 .sidebar.collapsed .tab-item[data-new-tab=true] { display:none; }
 /* Light mode: sidebar tabs, icons and buttons follow the active theme tokens. */
@@ -475,7 +505,7 @@ body[data-theme=light] .sidebar .tab-item.active .tab-favicon svg { color:curren
 .ai-user-images { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
 .ai-user-images img { display:block; max-width:190px; max-height:130px; border-radius:8px; border:1px solid var(--chrome-edge); object-fit:cover; }
 .ai-user-text { white-space:pre-wrap; }
-.ai-vision-pip { position:fixed; right:20px; bottom:20px; z-index:90; width:min(360px,calc(100vw - 24px)); height:auto; overflow:hidden; border:1px solid #ffffff1a; border-radius:20px; background:#0b0d15; box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff10; }
+.ai-vision-pip { position:fixed; right:20px; bottom:20px; z-index:90; width:min(360px,calc(100vw - 24px)); height:auto; overflow:hidden; border:1px solid var(--chrome-edge); border-radius:20px; background:var(--chrome-panel); box-shadow:0 24px 60px #0008; }
 @media(max-width:760px) { .ai-vision-pip { right:12px; bottom:12px; } }
 .ai-model { position:relative; flex:none; }
 .ai-model-trigger {
@@ -735,12 +765,13 @@ body[data-theme=light] .start-page.blank-tab { background:#fff; }
 .setup-step[hidden] { display:none; }
 .setup-head { display:flex; flex-direction:column; gap:6px; }
 .setup-step-count { color:var(--muted); font-size:10px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; }
+.setup-card:focus { outline:none; }
 .setup-card h2 { margin:0; font-size:22px; font-weight:600; letter-spacing:-.035em; }
 .setup-sub { margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
 .setup-engines { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .setup-engine { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:76px; padding:12px 8px; border:1px solid var(--chrome-edge); border-radius:12px; background:var(--chrome-tile); color:var(--ink); font-size:12px; transition:background .18s,border-color .18s,box-shadow .18s; }
 .setup-engine:hover { background:var(--chrome-edge); }
-.setup-engine[aria-checked="true"] { border-color:var(--ink); background:color-mix(in srgb,var(--ink) 7%,transparent); box-shadow:0 0 0 1px var(--ink) inset; font-weight:500; }
+.setup-engine[aria-checked="true"] { border-color:transparent; background:var(--accent-soft); box-shadow:none; color:var(--ink); font-weight:600; }
 .setup-engine-logo { display:grid; place-items:center; width:26px; height:26px; }
 .setup-engine .engine-mark { width:22px; height:22px; }
 .setup-themes { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }

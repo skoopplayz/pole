@@ -57,15 +57,20 @@ const say = (text) => {
   status.textContent = text;
 };
 
-// Roblox Error Code 279 means the game-server connection failed. Show a short
-// hint under the engine's error code so the user knows what to try next.
+// Roblox Error Code 279 means the game-server connection failed. Explain it
+// under the engine's error code and show what to try next.
 const errorCodeEl = document.getElementById("loading-error-code");
+const errorTitleEl = document.getElementById("loading-error-title");
+const errorMessageEl = document.getElementById("loading-error-message");
 if (errorCodeEl) {
   const explain = () => {
-    if (!/Error Code:\s*279\b/.test(errorCodeEl.textContent) || errorCodeEl.textContent.includes("Could not connect")) return;
-    errorCodeEl.textContent = `${errorCodeEl.textContent} Could not connect to the game server. Try Reload, or pick another game.`;
+    if (!/Error Code:\s*279\b/i.test(errorCodeEl.textContent) || errorCodeEl.textContent.includes("Could not connect")) return;
+    errorCodeEl.textContent = `${errorCodeEl.textContent} Could not connect to the game server because of a network, firewall, or server issue. Check that your network allows WebTransport, press Reload, or pick another game.`;
+    if (errorTitleEl) errorTitleEl.textContent = "Could not join the game";
+    if (errorMessageEl && !errorMessageEl.textContent.trim()) errorMessageEl.textContent = "The game server did not accept the connection.";
   };
   new MutationObserver(explain).observe(errorCodeEl, { childList: true, characterData: true, subtree: true });
+  explain();
 }
 
 // ---- Theme ------------------------------------------------------------------
@@ -936,31 +941,42 @@ async function withGameIcons(games) {
   return games.map(({ universeId, ...game }) => ({ ...game, icon: iconOf.get(universeId) }));
 }
 
-async function searchGames(query) {
+async function searchGamesPage(query, pageToken = "", sessionId = crypto.randomUUID()) {
+  const token = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
   const search = await robloxJson(
-    `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&sessionId=${crypto.randomUUID()}&pageType=all`,
+    `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}&sessionId=${encodeURIComponent(sessionId)}&pageType=all${token}`,
   );
   const games = (search.searchResults ?? [])
     .filter((group) => group.contentGroupType === "Game")
     .flatMap((group) => group.contents ?? [])
     .filter((game) => game.rootPlaceId && game.universeId)
-    .slice(0, 30)
+    .slice(0, 40)
     .map(robloxGame);
-  return withGameIcons(games);
+  return { games: await withGameIcons(games), nextPageToken: typeof search.nextPageToken === "string" ? search.nextPageToken : "" };
 }
 
 // Auto-load the Roblox home catalog, the same sorts the Roblox home page shows.
-async function recommendedGames() {
-  const explore = await robloxJson(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${crypto.randomUUID()}`);
-  const sorts = Array.isArray(explore.sorts) ? explore.sorts : [];
-  const pick = sorts.find((sort) => /^for[-_ ]?you/i.test(sort.sortId || "") || /for you/i.test(sort.sortDisplayName || ""))
-    || sorts.find((sort) => sort.sortId === "top-trending")
-    || sorts.find((sort) => Array.isArray(sort.games) && sort.games.length);
-  const games = (pick?.games ?? [])
-    .filter((game) => game && game.rootPlaceId && game.universeId)
-    .slice(0, 24)
-    .map(robloxGame);
-  return { title: "For You", games: await withGameIcons(games) };
+async function exploreSortsPage(sessionId, pageToken = "") {
+  const token = pageToken ? `&sortsPageToken=${encodeURIComponent(pageToken)}` : "";
+  const explore = await robloxJson(`https://apis.roblox.com/explore-api/v1/get-sorts?sessionId=${encodeURIComponent(sessionId)}${token}`);
+  const sorts = (Array.isArray(explore.sorts) ? explore.sorts : [])
+    .filter((sort) => Array.isArray(sort.games) && sort.games.length)
+    .sort((a, b) => Number(/^for[-_ ]?you/i.test(b.sortId || "") || /for you/i.test(b.sortDisplayName || "")) - Number(/^for[-_ ]?you/i.test(a.sortId || "") || /for you/i.test(a.sortDisplayName || "")));
+  const nextPageToken = explore.nextPageToken || explore.nextSortsPageToken || explore.sortsPageToken || "";
+  return { sorts, nextPageToken: typeof nextPageToken === "string" ? nextPageToken : "" };
+}
+
+async function sortGames(sort) {
+  const seen = new Set();
+  const games = [];
+  for (const game of sort?.games ?? []) {
+    if (!game || !game.rootPlaceId || !game.universeId) continue;
+    const key = String(game.rootPlaceId);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    games.push(robloxGame(game));
+  }
+  return withGameIcons(games.slice(0, 24));
 }
 
 function play(placeId) {
@@ -1029,42 +1045,137 @@ function showLauncher() {
   const status = launcher.querySelector(".launcher-status");
   const title = launcher.querySelector(".launcher-section-title");
   const list = launcher.querySelector(".launcher-games");
-  let search = 0;
-  async function loadRecommended() {
-    const current = ++search;
-    title.textContent = "For You";
-    status.textContent = "Loading games…";
-    list.replaceChildren();
+  const FEED_QUERIES = ["a", "e", "o", "obby", "simulator", "tycoon", "horror", "racing", "roleplay", "adventure"];
+  let feed = null;
+  let feedRun = 0;
+  let loadingMore = false;
+  let searchTimer = 0;
+  function newFeed(mode, query = "") {
+    return {
+      mode, query, sessionId: crypto.randomUUID(), seen: new Set(), count: 0,
+      sortQueue: [], sortToken: "", exploreDone: false,
+      queryIndex: 0, searchTokens: new Map(), searchToken: "", done: false,
+    };
+  }
+  function appendGames(games, active) {
+    const fresh = [];
+    for (const game of games) {
+      const key = String(game?.placeId || "");
+      if (!key || active.seen.has(key)) continue;
+      active.seen.add(key);
+      fresh.push(game);
+    }
+    if (fresh.length) list.append(...fresh.map(gameItem));
+    active.count += fresh.length;
+    return fresh.length;
+  }
+  async function loadFeedMore({ reset = false, mode = "recommended", query = "" } = {}) {
+    if (reset) {
+      feedRun += 1;
+      feed = newFeed(mode, query);
+      loadingMore = false;
+      list.replaceChildren();
+      title.textContent = mode === "search" ? `Results for “${query}”` : "For You";
+      status.textContent = mode === "search" ? "Searching…" : "Loading games…";
+    }
+    if (!feed || feed.done || loadingMore) return;
+    const active = feed;
+    const run = feedRun;
+    loadingMore = true;
+    if (active.count) status.textContent = "Loading more games…";
     try {
-      const { games } = await recommendedGames();
-      if (current !== search) return;
-      status.textContent = games.length ? "" : "No games found.";
-      list.replaceChildren(...games.map(gameItem));
-    } catch {
-      if (current === search) status.textContent = "Could not load the game catalog. Search for a game instead.";
+      if (active.mode === "search") {
+        const page = await searchGamesPage(active.query, active.searchToken, active.sessionId);
+        if (run !== feedRun || feed !== active) return;
+        appendGames(page.games, active);
+        const next = page.nextPageToken && page.nextPageToken !== active.searchToken ? page.nextPageToken : "";
+        if (!next || !page.games.length) active.done = true;
+        else active.searchToken = next;
+      } else {
+        if (!active.exploreDone && !active.sortQueue.length) {
+          const page = await exploreSortsPage(active.sessionId, active.sortToken);
+          if (run !== feedRun || feed !== active) return;
+          active.sortQueue = page.sorts;
+          active.sortToken = page.nextPageToken;
+          if (!active.sortToken) active.exploreDone = true;
+        }
+        let added = 0;
+        while (active.sortQueue.length && added === 0) {
+          const sort = active.sortQueue.shift();
+          added = appendGames(await sortGames(sort), active);
+          if (run !== feedRun || feed !== active) return;
+        }
+        if (!added && active.exploreDone) {
+          while (active.queryIndex < FEED_QUERIES.length) {
+            const broad = FEED_QUERIES[active.queryIndex];
+            const token = active.searchTokens.get(broad) || "";
+            const page = await searchGamesPage(broad, token, active.sessionId);
+            if (run !== feedRun || feed !== active) return;
+            added = appendGames(page.games, active);
+            const next = page.nextPageToken && page.nextPageToken !== token ? page.nextPageToken : "";
+            if (next) active.searchTokens.set(broad, next);
+            else active.queryIndex += 1;
+            if (added) break;
+          }
+        }
+        if (!active.sortQueue.length && active.exploreDone && active.queryIndex >= FEED_QUERIES.length) active.done = true;
+      }
+      if (run !== feedRun || feed !== active) return;
+      status.textContent = active.count
+        ? (active.done ? "You reached the end of the list." : "")
+        : (active.mode === "search" ? `No games found for “${active.query}”.` : "No games found.");
+    } catch (error) {
+      if (run === feedRun && feed === active) {
+        status.textContent = active.mode === "search" ? `Search failed: ${error.message || error}` : "Could not load the game catalog. Search for a game instead.";
+        active.done = true;
+      }
+    } finally {
+      if (run === feedRun && feed === active) loadingMore = false;
     }
   }
-  form.addEventListener("submit", async (event) => {
+  function runTypedSearch() {
+    clearTimeout(searchTimer);
+    const value = input.value.trim();
+    if (!value) {
+      if (feed?.mode !== "recommended") void loadFeedMore({ reset: true, mode: "recommended" });
+      return;
+    }
+    if (placeFromInput(value)) {
+      status.textContent = "Press Enter to open this game.";
+      return;
+    }
+    void loadFeedMore({ reset: true, mode: "search", query: value });
+  }
+  form.addEventListener("submit", (event) => {
     event.preventDefault();
+    clearTimeout(searchTimer);
     const place = placeFromInput(input.value);
     if (place) return play(place);
     const query = input.value.trim();
-    if (!query) { void loadRecommended(); return; }
-    const current = ++search;
-    title.textContent = `Results for “${query}”`;
-    status.textContent = "Searching…";
-    list.replaceChildren();
-    try {
-      const games = await searchGames(query);
-      if (current !== search) return;
-      status.textContent = games.length ? "" : "No games found.";
-      list.replaceChildren(...games.map(gameItem));
-    } catch (error) {
-      if (current === search) status.textContent = `Search failed: ${error.message || error}`;
-    }
+    void loadFeedMore({ reset: true, mode: query ? "search" : "recommended", query });
   });
+  input.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const value = input.value.trim();
+    if (!value) {
+      searchTimer = setTimeout(runTypedSearch, 220);
+      return;
+    }
+    if (placeFromInput(value)) { status.textContent = "Press Enter to open this game."; return; }
+    status.textContent = `Searching for “${value}”…`;
+    searchTimer = setTimeout(runTypedSearch, 340);
+  });
+  const loadMoreOnScroll = () => {
+    if (loadingMore || !feed || feed.done) return;
+    const root = document.scrollingElement || document.documentElement;
+    const scrollTop = Math.max(window.scrollY || 0, document.body.scrollTop || 0, root.scrollTop || 0);
+    const scrollHeight = Math.max(document.body.scrollHeight || 0, root.scrollHeight || 0);
+    if (window.innerHeight + scrollTop >= scrollHeight - 700) void loadFeedMore();
+  };
+  document.body.addEventListener("scroll", loadMoreOnScroll, { passive: true });
+  window.addEventListener("scroll", loadMoreOnScroll, { passive: true });
   document.body.append(launcher);
-  void loadRecommended();
+  void loadFeedMore({ reset: true, mode: "recommended" });
   void watchSignedIn();
   input.focus({ preventScroll: true });
 }

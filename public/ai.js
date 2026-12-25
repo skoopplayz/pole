@@ -5,92 +5,118 @@ const DEFAULT_VISION_PROMPT = "Look at my screen. Answer the question on it. If 
 const VISION_CSS = `
 .vision-pip {
   position:relative; display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%;
-  overflow:hidden; color:#f2f3f7; font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  background:#0b0d15; animation:vision-in .38s cubic-bezier(.22,1.35,.36,1) both;
+  overflow:hidden; color:var(--ink,#f6f5fb); font-family:inherit;
+  background-color:var(--chrome-panel,#15151bf7);
+  background-image:radial-gradient(ellipse at 70% 120%,var(--accent-soft,rgba(143,92,255,.25)),transparent 62%);
+  animation:vision-in .38s cubic-bezier(.22,1.35,.36,1) both;
 }
 .vision-pip *, .vision-pip *::before, .vision-pip *::after { box-sizing:border-box; }
 .vision-pip.ai-vision-pip {
-  position:fixed; width:min(360px, calc(100vw - 24px)); height:auto; border:1px solid #ffffff1a; border-radius:20px;
-  box-shadow:0 24px 60px #0008, inset 0 1px 0 #ffffff10;
+  position:fixed; width:min(360px, calc(100vw - 24px)); height:auto; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:18px;
+  box-shadow:0 24px 60px #0008; backdrop-filter:blur(24px);
 }
 @media (max-width:760px) {
-  .vision-pip.ai-vision-pip { width:min(340px, calc(100vw - 16px)); border-radius:18px; }
+  .vision-pip.ai-vision-pip { width:min(340px, calc(100vw - 16px)); border-radius:16px; }
 }
 .vision-video { position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; pointer-events:none; }
 .vision-head {
-  flex:none; display:flex; align-items:center; gap:9px; height:48px; padding:0 8px 0 14px;
-  background:#1a1c22; border-bottom:1px solid #ffffff0d;
+  flex:none; display:flex; align-items:center; gap:8px; height:52px; padding:0 8px 0 12px;
+  background:color-mix(in srgb,var(--chrome-panel,#15151bf7) 88%,transparent);
+  border-bottom:1px solid var(--chrome-edge,#ffffff1c);
 }
-.vision-site-icon { flex:none; display:grid; place-items:center; width:18px; height:18px; color:#d7dae2; }
-.vision-site-icon svg { display:block; width:16px; height:16px; }
+.vision-site-icon {
+  flex:none; display:grid; place-items:center; width:28px; height:28px;
+  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:8px; background:var(--chrome-tile,#ffffff0c); color:var(--muted,#9795a2);
+}
+.vision-site-icon svg { display:block; width:15px; height:15px; }
 .vision-title {
-  flex:1; min-width:0; overflow:hidden; color:#f2f3f7; font-size:13px; font-weight:600;
+  flex:1; min-width:0; overflow:hidden; color:var(--ink,#f6f5fb); font-size:13px; font-weight:600;
   letter-spacing:-.01em; line-height:1.2; text-overflow:ellipsis; white-space:nowrap;
 }
+.vision-model {
+  flex:0 1 auto; display:flex; align-items:center; gap:5px; min-width:0; max-width:112px;
+  padding:4px 8px; border:1px solid var(--chrome-edge,#ffffff1c); border-radius:8px;
+  background:var(--chrome-panel,#15151bf7); color:var(--muted,#9795a2); font-size:10.5px; font-weight:600;
+}
+.vision-model-logo { width:14px; height:14px; flex:none; object-fit:contain; border-radius:4px; }
+.vision-model-logo[hidden] { display:none; }
+.vision-model-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .vision-head-actions { flex:none; display:flex; align-items:center; gap:2px; }
 .vision-icon-button {
-  display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:8px;
-  background:transparent; color:#c9cdd7; cursor:pointer;
-  transition:background .16s ease, color .16s ease, transform .2s cubic-bezier(.34,1.56,.64,1);
+  display:grid; place-items:center; width:30px; height:30px; padding:0; border:1px solid transparent; border-radius:8px;
+  background:transparent; color:var(--muted,#9795a2); cursor:pointer;
+  transition:background .16s ease, color .16s ease, border-color .16s ease, transform .2s cubic-bezier(.34,1.56,.64,1);
 }
-.vision-icon-button svg { display:block; width:17px; height:17px; }
-.vision-icon-button:hover { background:#ffffff14; color:#ffffff; }
+.vision-icon-button svg { display:block; width:16px; height:16px; }
+.vision-icon-button:hover { background:var(--chrome-tile,#ffffff0c); border-color:var(--chrome-edge,#ffffff1c); color:var(--ink,#f6f5fb); }
 .vision-icon-button:active { transform:scale(.92); }
 .vision-body {
-  flex:1 1 auto; display:flex; flex-direction:column; align-items:center; justify-content:center;
-  min-height:300px; padding:20px 22px 18px;
+  flex:1 1 auto; display:flex; flex-direction:column; min-height:300px; padding:18px 16px;
 }
-.vision-intro { display:flex; flex-direction:column; align-items:center; width:100%; text-align:center; }
+.vision-intro { display:flex; flex-direction:column; align-items:center; gap:8px; margin:auto; width:100%; text-align:center; }
 .vision-intro-icon {
-  display:grid; place-items:center; width:46px; height:46px; margin-bottom:16px;
-  border-radius:14px; background:#2a1d26; color:#e0415b;
+  display:grid; place-items:center; width:44px; height:44px; margin-bottom:6px;
+  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:13px; background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb);
 }
-.vision-intro-icon svg { display:block; width:23px; height:23px; }
-.vision-intro-title { margin:0; color:#f2f3f7; font-size:15px; font-weight:600; letter-spacing:-.01em; line-height:1.3; }
-.vision-intro-text { margin:9px 0 0; max-width:248px; color:#8d93a2; font-size:13px; line-height:1.5; }
+.vision-intro-icon svg { display:block; width:21px; height:21px; }
+.vision-intro-title { margin:0; color:var(--ink,#f6f5fb); font-size:18px; font-weight:500; letter-spacing:-.03em; line-height:1.3; }
+.vision-intro-text { margin:0; max-width:250px; color:var(--muted,#9795a2); font-size:12.5px; line-height:1.5; }
 .vision-response {
-  display:none; width:100%; max-height:100%; overflow-y:auto; color:#e7eaf0; font-size:13px;
-  line-height:1.55; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
-  scrollbar-width:thin; scrollbar-color:#ffffff26 transparent;
+  display:none; width:100%; max-height:100%; overflow-y:auto; color:var(--ink,#f6f5fb); font-size:13.5px;
+  line-height:1.6; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
+  scrollbar-width:thin; scrollbar-color:var(--chrome-edge,#ffffff1c) transparent;
 }
-.vision-response.is-loading { color:#9da3b2; }
-.vision-response.is-error { color:#ff7d8d; }
+.vision-response.is-loading { color:var(--muted,#9795a2); }
+.vision-response.is-error { color:#d17070; }
 .vision-pip.has-response .vision-intro { display:none; }
 .vision-pip.has-response .vision-response { display:block; }
 .vision-pip.ai-vision-pip.is-expanded { width:min(560px, calc(100vw - 24px)); }
 .vision-pip.ai-vision-pip.is-expanded .vision-body { min-height:430px; }
 .vision-foot {
-  flex:none; display:flex; flex-direction:column; gap:10px; padding:12px;
-  border-top:1px solid #ffffff0d;
+  flex:none; padding:10px 12px 12px; border-top:1px solid var(--chrome-edge,#ffffff1c);
+  background:color-mix(in srgb,var(--chrome-panel,#15151bf7) 88%,transparent);
 }
-.vision-solve {
-  display:flex; align-items:center; justify-content:center; gap:8px; width:100%; height:44px; padding:0 16px;
-  border:0; border-radius:10px; background:#b6273f; color:#ffffff; font:inherit; font-size:13.5px; font-weight:600;
-  letter-spacing:-.005em; cursor:pointer;
-  transition:background .16s ease, transform .24s cubic-bezier(.34,1.56,.64,1), opacity .16s ease;
+.vision-form {
+  display:flex; align-items:center; gap:6px; margin:0; padding:5px 5px 5px 14px;
+  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:18px; background:var(--chrome-panel,#15151bf7);
+  box-shadow:0 10px 26px #00000024; transition:border-color .2s, box-shadow .2s;
 }
-.vision-solve svg { display:block; width:18px; height:18px; }
-.vision-solve:hover { background:#c62e48; }
-.vision-solve:active { transform:scale(.985); transition-duration:.08s; }
-.vision-solve:disabled { opacity:.55; cursor:default; }
-.vision-form { margin:0; }
+.vision-form:focus-within { border-color:var(--muted,#9795a2); box-shadow:0 12px 30px #00000030; }
 .vision-input {
-  width:100%; height:42px; padding:0 16px; border:1px solid #272c39; border-radius:21px;
-  background:#11141c; color:#f2f3f7; font:inherit; font-size:13px; outline:none;
-  transition:border-color .16s ease, box-shadow .18s ease, background .16s ease;
+  flex:1; min-width:0; height:38px; padding:0; border:0; border-radius:0;
+  background:transparent; color:var(--ink,#f6f5fb); font:inherit; font-size:13.5px; outline:none;
 }
-.vision-input::placeholder { color:#7e8594; }
-.vision-input:focus { border-color:#b6273f; background:#131722; box-shadow:0 0 0 3px #b6273f30; }
-.vision-input:disabled { opacity:.55; }
-.vision-icon-button:focus-visible, .vision-solve:focus-visible { outline:2px solid #e0415b; outline-offset:2px; }
+.vision-input::placeholder { color:var(--muted,#9795a2); }
+.vision-input:disabled { opacity:.5; }
+.vision-action {
+  flex:none; display:grid; place-items:center; width:34px; height:34px; padding:0;
+  border:1px solid var(--chrome-edge,#ffffff1c); border-radius:10px;
+  background:var(--chrome-tile,#ffffff0c); color:var(--ink,#f6f5fb); cursor:pointer;
+  font:inherit; transition:background .2s, opacity .2s, transform .2s;
+}
+.vision-action svg { width:16px; height:16px; }
+.vision-action:hover:not(:disabled) { background:var(--chrome-edge,#ffffff1c); }
+.vision-action:active:not(:disabled) { transform:scale(.94); }
+.vision-action:disabled { opacity:.35; cursor:default; }
+.vision-solve {
+  display:flex; width:auto; padding:0 11px; gap:5px; border-color:transparent;
+  background:var(--accent-soft,rgba(143,92,255,.25)); font-size:11.5px; font-weight:600;
+}
+.vision-solve:hover:not(:disabled) { background:var(--accent-soft,rgba(143,92,255,.25)); filter:brightness(1.12); }
+.vision-send { border-color:transparent; background:var(--ink,#f6f5fb); color:var(--chrome-panel,#15151bf7); }
+.vision-send:hover:not(:disabled) { background:var(--ink,#f6f5fb); opacity:.86; }
+.vision-icon-button:focus-visible, .vision-action:focus-visible { outline:2px solid var(--accent,#9466ff); outline-offset:2px; }
 @keyframes vision-in {
   0% { opacity:0; transform:translateY(8px) scale(.97); }
   100% { opacity:1; transform:none; }
 }
 @media (max-width:380px) {
-  .vision-head { padding-left:10px; }
-  .vision-body { padding:16px 14px; }
-  .vision-foot { padding:10px; }
+  .vision-head { padding-left:8px; gap:6px; }
+  .vision-model { max-width:84px; padding:4px 6px; }
+  .vision-body { padding:14px 12px; }
+  .vision-foot { padding:9px 10px 10px; }
+  .vision-solve span { display:none; }
+  .vision-solve { width:34px; padding:0; }
 }
 @media (prefers-reduced-motion:reduce) {
   .vision-pip, .vision-pip * { animation:none !important; transition:none !important; }
@@ -437,7 +463,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     <div class="ai-thread" aria-live="polite"></div>
     <form class="ai-composer" autocomplete="off">
       <textarea rows="1" maxlength="16000" placeholder="Type a prompt" aria-label="Prompt"></textarea>
-      <button class="ai-action ai-vision" type="button" aria-label="Share screen" aria-pressed="false" title="Share your screen with a Vision model"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><path d="M9 9h.01"></path><path d="M15 9h.01"></path></svg></button>
+      <button class="ai-action ai-vision" type="button" aria-label="Share screen" aria-pressed="false" title="Share your screen with a Vision model"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M8 21h8"></path><path d="M12 17v4"></path></svg></button>
       <button class="ai-action ai-send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
   </div>
@@ -470,7 +496,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
   const clearButton = page.querySelector(".ai-clear");
 
   const stateData = { messages: [], models: [], model: "", defaultModel: "", streaming: false, controller: null, runId: 0 };
-  const vision = { active: false, stream: null, pipWindow: null, root: null, video: null, input: null, answer: null, modelEl: null, responseEl: null, cleanup: null };
+  const vision = { active: false, stream: null, pipWindow: null, root: null, video: null, input: null, answer: null, modelEl: null, modelLogo: null, responseEl: null, cleanup: null };
   let loaded = false;
   let loading = null;
   const streamWaiters = [];
@@ -482,6 +508,10 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
 
   function modelIcon(model) {
     return (model && (model.makerLogo || model.logo)) || "";
+  }
+
+  function providerLogo(model) {
+    return (model && (model.logo || model.makerLogo)) || "";
   }
 
   function visionModel() {
@@ -587,7 +617,8 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
     const logo = currentModel();
-    const logoUrl = message.logo || (logo && modelIcon(logo));
+    const providerModel = stateData.models.find((item) => item.id === message.model || (message.providerName && item.providerName === message.providerName));
+    const logoUrl = (providerModel && providerLogo(providerModel)) || message.logo || (logo && providerLogo(logo));
     if (logoUrl) {
       const image = document.createElement("img");
       image.className = "ai-provider-logo";
@@ -668,7 +699,12 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     visionButton.setAttribute("aria-pressed", String(vision.active));
     if (vision.modelEl) {
       const model = currentModel();
-      vision.modelEl.textContent = model ? model.name : "";
+      vision.modelEl.textContent = model ? (model.providerName || model.name) : "";
+      if (vision.modelLogo) {
+        const logo = model ? providerLogo(model) : "";
+        if (logo) { vision.modelLogo.src = logo; vision.modelLogo.hidden = false; }
+        else vision.modelLogo.hidden = true;
+      }
     }
   }
 
@@ -869,7 +905,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
       fromVision: Boolean(fromVision),
       model: model.id,
       providerName: model.providerName,
-      logo: modelIcon(model)
+      logo: providerLogo(model)
     };
     stateData.messages.push(userMessage, replyMessage);
     const history = stateData.messages
@@ -893,7 +929,7 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     replyTurn.className = "ai-turn ai-assistant is-loading";
     const meta = document.createElement("div");
     meta.className = "ai-turn-meta";
-    const metaLogo = modelIcon(model);
+    const metaLogo = providerLogo(model);
     if (metaLogo) {
       const image = document.createElement("img");
       image.className = "ai-provider-logo";
@@ -1065,8 +1101,36 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     vision.input = null;
     vision.answer = null;
     vision.modelEl = null;
+    vision.modelLogo = null;
     vision.responseEl = null;
     vision.pipWindow = null;
+  }
+
+  const VISION_THEME_VARS = ["--chrome-panel", "--chrome-tile", "--chrome-edge", "--ink", "--muted", "--accent", "--accent-soft", "--line", "--surface", "--surface-strong", "--sidebar"];
+  function applyVisionTheme(root, pipWindow) {
+    const styles = getComputedStyle(document.body);
+    for (const name of VISION_THEME_VARS) {
+      const value = styles.getPropertyValue(name).trim();
+      if (value) root.style.setProperty(name, value);
+    }
+    const theme = document.body.dataset.theme || "aurora";
+    root.dataset.theme = theme;
+    if (pipWindow && !pipWindow.closed) {
+      const doc = root.ownerDocument;
+      const htmlStyle = doc.documentElement.style;
+      htmlStyle.height = "100%";
+      htmlStyle.colorScheme = theme === "light" ? "light" : "dark";
+      htmlStyle.background = styles.getPropertyValue("--chrome-panel").trim() || "#15151bf7";
+      if (doc.body) doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:transparent";
+    }
+  }
+
+  function buildVisionRoot(doc) {
+    const root = doc.createElement("div");
+    root.className = "vision-pip";
+    root.innerHTML = `<header class="vision-head"><span class="vision-site-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><path d="M8.59 13.51l6.83 3.98"></path><path d="M15.41 6.51L8.59 10.49"></path></svg></span><strong class="vision-title"></strong><span class="vision-model"><img class="vision-model-logo" alt="" hidden><span class="vision-model-name"></span></span><div class="vision-head-actions"><button type="button" class="vision-icon-button vision-expand" aria-label="Expand window" aria-pressed="false" title="Expand window"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="M21 3l-7 7"></path><path d="M3 21l7-7"></path></svg></button><button type="button" class="vision-icon-button vision-stop" aria-label="Stop sharing" title="Stop sharing"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18"></path><path d="M6 6l12 12"></path></svg></button></div></header><video class="vision-video" autoplay muted playsinline aria-hidden="true"></video><div class="vision-body"><div class="vision-intro"><span class="vision-intro-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><path d="M9 9h.01"></path><path d="M15 9h.01"></path></svg></span><h2 class="vision-intro-title">Ask about the shared tab</h2><p class="vision-intro-text">Every question takes a new screenshot and starts fresh, earlier answers are not remembered.</p></div><div class="vision-response" aria-live="polite"></div></div><footer class="vision-foot"><form class="vision-form"><input class="vision-input" type="text" placeholder="Ask about this tab..." aria-label="Ask about this tab" autocomplete="off" maxlength="2000"><button type="button" class="vision-action vision-solve" title="Solve this page" aria-label="Solve this page"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path></svg><span>Solve</span></button><button type="submit" class="vision-action vision-send" aria-label="Send" title="Send"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button></form></footer>`;
+    root.querySelector(".vision-title").textContent = visionSiteLabel();
+    return root;
   }
 
   async function openVisionPip() {
@@ -1075,13 +1139,8 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     let pipWindow = null;
     try {
       if ("documentPictureInPicture" in window) {
-        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 476 });
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 360, height: 520 });
         doc = pipWindow.document;
-        const htmlStyle = doc.documentElement.style;
-        htmlStyle.height = "100%";
-        htmlStyle.colorScheme = "dark";
-        htmlStyle.background = "#0b0d15";
-        doc.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:transparent";
         const title = doc.createElement("title");
         title.textContent = "Polestar Vision";
         doc.head.append(title);
@@ -1117,6 +1176,9 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
       root.style.height = "auto";
       page.append(root);
     }
+    applyVisionTheme(root, pipWindow);
+    const themeObserver = new MutationObserver(() => { if (vision.root === root) applyVisionTheme(root, pipWindow); });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ["data-theme", "class"] });
     const video = root.querySelector(".vision-video");
     video.muted = true;
     video.playsInline = true;
@@ -1126,7 +1188,8 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
     vision.video = video;
     vision.input = root.querySelector(".vision-input");
     vision.answer = root.querySelector(".vision-solve");
-    vision.modelEl = null;
+    vision.modelEl = root.querySelector(".vision-model-name");
+    vision.modelLogo = root.querySelector(".vision-model-logo");
     vision.responseEl = root.querySelector(".vision-response");
     if (stateData.streaming) setVisionResponse("Thinking…", { loading: true });
     root.querySelector(".vision-stop").addEventListener("click", () => stopVision());
@@ -1138,11 +1201,12 @@ export function createAiPage({ icon, onRender, getSiteLabel }) {
       expandButton.setAttribute("aria-label", expanded ? "Restore window" : "Expand window");
       expandButton.title = expanded ? "Restore window" : "Expand window";
       if (pipWindow && typeof pipWindow.resizeTo === "function") {
-        try { pipWindow.resizeTo(expanded ? 520 : 360, expanded ? 640 : 476); } catch {}
+        try { pipWindow.resizeTo(expanded ? 520 : 360, expanded ? 680 : 520); } catch {}
       }
     });
     vision.cleanup = () => {
       if (closedTimer) { clearInterval(closedTimer); closedTimer = null; }
+      try { themeObserver.disconnect(); } catch {}
       try { root.remove(); } catch {}
       if (pipWindow && !pipWindow.closed) { try { pipWindow.close(); } catch {} }
     };

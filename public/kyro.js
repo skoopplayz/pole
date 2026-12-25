@@ -211,6 +211,23 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       <span class="kyro-live-hint" role="status" aria-live="polite"></span>
       <button type="button" class="kyro-live-exit">Exit game</button>
     </div>`;
+  const endedAlert = document.createElement("div");
+  endedAlert.className = "kyro-ended-alert";
+  endedAlert.hidden = true;
+  endedAlert.setAttribute("role", "alertdialog");
+  endedAlert.innerHTML = `<div class="kyro-ended-card"><h2 class="kyro-ended-title"></h2><p class="kyro-ended-text"></p><button type="button" class="kyro-ended-close">Got it</button></div>`;
+  endedAlert.querySelector(".kyro-ended-close").onclick = () => { endedAlert.hidden = true; };
+  endedAlert.addEventListener("click", (event) => { if (event.target === endedAlert) endedAlert.hidden = true; });
+  window.addEventListener("keydown", (event) => { if (event.key === "Escape" && !endedAlert.hidden) endedAlert.hidden = true; });
+  document.body.append(endedAlert);
+  const endedTitle = endedAlert.querySelector(".kyro-ended-title");
+  const endedText = endedAlert.querySelector(".kyro-ended-text");
+  function showEndedAlert(title, text) {
+    endedTitle.textContent = title;
+    endedText.textContent = text;
+    endedAlert.hidden = false;
+    endedAlert.querySelector(".kyro-ended-close")?.focus({ preventScroll: true });
+  }
   const bgEl = loader.querySelector(".kyro-loader-bg");
   const textEl = loader.querySelector(".kyro-loader-text");
   const cancelButton = loader.querySelector(".kyro-loader-cancel");
@@ -272,6 +289,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let poolFrame = null;
   let poolJob = 0;
   let poolBusy = false;
+  let liveStartedAt = 0;
 
   // ---------- loader ----------
   function setText(text) {
@@ -382,6 +400,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function stop() {
     generation += 1;
+    liveStartedAt = 0;
     detachFrame();
     releaseFullscreenGuard();
     loader.hidden = true;
@@ -830,7 +849,18 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       }
       const current = frameDocument(iframe);
       // A blank frame after the stream started means Ottaplay closed the player.
-      if (!current || cloudPlayEnded(current)) { stop(); return; }
+      if (!current || cloudPlayEnded(current)) {
+        const elapsed = liveStartedAt ? Date.now() - liveStartedAt : 0;
+        const limited = elapsed >= 18 * 60 * 1000;
+        stop();
+        if (limited) showEndedAlert("20 minute limit reached", "Ottaplay closed this game because the 20 minute cloud play limit was reached. Pick a game to start a new 20 minute session.");
+        else showEndedAlert("Game session ended", "Ottaplay closed this game session. Pick a game to play again.");
+        return;
+      }
+      if (liveStartedAt) {
+        const left = 20 * 60 * 1000 - (Date.now() - liveStartedAt);
+        if (left > 0 && left <= 60 * 1000) liveHint.textContent = "Less than 1 minute left in this 20-minute session";
+      }
       if (adaptiveQuality()) adaptStreamQuality(current, true);
       else lockStandardPixels(current, true);
     };
@@ -1338,6 +1368,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     if (stale()) return;
     loader.classList.add("is-live");
     liveBar.hidden = false;
+    liveStartedAt = Date.now();
     liveFrame = iframe;
     startPlayerStyling(iframe);
     syncFullscreenGuard();

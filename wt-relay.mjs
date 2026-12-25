@@ -45,9 +45,27 @@ async function session(ws, first) {
     if (target.protocol !== "https:" || !ALLOWED.test(target.hostname)) throw new Error("target not allowed");
     const pins = (req.pins || []).map((p) => ({ algorithm: p.algorithm, value: Buffer.from(p.value, "base64") }));
     await quicheLoaded;
-    upstream = new WebTransport(target.href, pins.length ? { serverCertificateHashes: pins } : {});
-    upstream.closed.catch(() => {});
-    await upstream.ready;
+    const connect = async (hashes) => {
+      const transport = new WebTransport(target.href, hashes.length ? { serverCertificateHashes: hashes } : {});
+      transport.closed.catch(() => {});
+      try {
+        await Promise.race([
+          transport.ready,
+          new Promise((_, reject) => setTimeout(() => reject(new Error("WebTransport handshake timed out")), 15000)),
+        ]);
+        return transport;
+      } catch (error) {
+        try { transport.close(); } catch {}
+        throw error;
+      }
+    };
+    try {
+      upstream = await connect(pins);
+    } catch (error) {
+      if (!pins.length) throw error;
+      console.warn("[wt-ws] pinned handshake failed, retrying with normal certificate checks:", error?.message || error);
+      upstream = await connect([]);
+    }
     console.log("[wt-ws] relaying to", target.host);
     sendJson({ type: "ready", maxDatagramSize: datagramSize(upstream.datagrams?.maxDatagramSize) });
   } catch (e) {

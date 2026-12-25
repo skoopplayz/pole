@@ -1,4 +1,5 @@
 const INSTALL_LABEL = "Install";
+const normalizeName = (value) => String(value || "").trim().toLowerCase();
 
 function formatUsers(count) {
   const value = Number(count);
@@ -130,7 +131,9 @@ export function createExtensionsPage({ getInstalled, onInstall, onToggle, onUnin
       return;
     }
     grid.hidden = false;
-    const installedIds = new Set(getInstalled().map((extension) => extension.id));
+    const installedListNow = getInstalled();
+    const installedIds = new Set(installedListNow.map((extension) => extension.id));
+    const installedNames = new Set(installedListNow.map((extension) => normalizeName(extension.name)));
     for (const item of state.results) {
       const card = document.createElement("article");
       card.className = "extensions-card";
@@ -154,7 +157,7 @@ export function createExtensionsPage({ getInstalled, onInstall, onToggle, onUnin
       const button = document.createElement("button");
       button.type = "button";
       const installing = state.pending.has(item.id);
-      const installed = installedIds.has(item.id);
+      const installed = installedIds.has(item.id) || installedNames.has(normalizeName(item.name));
       button.className = installed ? "secondary-button" : "primary-button";
       button.disabled = installing || installed;
       button.textContent = installing ? "Installing…" : installed ? "Installed" : INSTALL_LABEL;
@@ -240,6 +243,25 @@ export function createExtensionsPage({ getInstalled, onInstall, onToggle, onUnin
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     void search(input.value);
+  });
+  let typingTimer = 0;
+  input.addEventListener("input", () => {
+    clearTimeout(typingTimer);
+    const value = input.value.trim();
+    if (!value) {
+      typingTimer = setTimeout(() => {
+        if (input.value.trim()) return;
+        state.searchId += 1;
+        state.results = [];
+        state.loadedForYou = false;
+        renderResults();
+        void loadForYou();
+      }, 220);
+      return;
+    }
+    typingTimer = setTimeout(() => {
+      if (input.value.trim() === value) void search(value);
+    }, 320);
   });
 
   refresh();

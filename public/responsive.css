@@ -274,6 +274,85 @@ body { min-width:0; }
   .toast { bottom:14px; }
 }
 
+/* Top bar layout: move all sidebar controls into a bar above the page. */
+@media (min-width: 821px) {
+  body.top-bar-layout .browser-shell { flex-direction: column; }
+  body.top-bar-layout .sidebar,
+  body.top-bar-layout .sidebar.collapsed {
+    width: 100%; flex: 0 0 auto; height: auto; max-height: none; display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "newtab tabs tabs dock" "nav address pins dock";
+    align-items: center; gap: 6px 10px; padding: 7px 10px; overflow: visible;
+    border: 1px solid var(--line); border-radius: 14px;
+  }
+  body.top-bar-layout .sidebar .sidebar-toggle,
+  body.top-bar-layout .sidebar .sidebar-resize,
+  body.top-bar-layout .sidebar .sidebar-divider,
+  body.top-bar-layout .sidebar .bookmarks,
+  body.top-bar-layout .sidebar .dock-spacer,
+  body.top-bar-layout .mobile-nav-button,
+  body.top-bar-layout .sidebar-backdrop { display: none !important; }
+  body.top-bar-layout .sidebar .navigation {
+    grid-area: nav; display: flex; height: 34px; padding: 0; gap: 3px;
+  }
+  body.top-bar-layout .sidebar .icon-button { width: 30px; height: 30px; }
+  body.top-bar-layout .sidebar .address-bar {
+    grid-area: address; display: flex; width: 100%; height: 36px; margin: 0; padding: 0 12px;
+    border-radius: 10px; border: 1px solid var(--chrome-edge); background: var(--chrome-tile);
+  }
+  body.top-bar-layout .sidebar .new-tab-row {
+    grid-area: newtab; display: flex; align-items: center; justify-content: flex-start;
+    gap: 4px; margin: 0; padding: 0;
+  }
+  body.top-bar-layout .sidebar .new-tab-row .tabs-label { display: none; }
+  body.top-bar-layout .sidebar .new-tab-row button {
+    width: auto; height: 32px; margin: 0; padding: 0 11px; gap: 6px; justify-content: center;
+    border-radius: 9px; background: var(--chrome-tile); color: var(--ink);
+  }
+  body.top-bar-layout .sidebar .tabs-section {
+    grid-area: tabs; display: block; margin: 0; max-height: none;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  }
+  body.top-bar-layout .sidebar .tabs-section::-webkit-scrollbar { display: none; }
+  body.top-bar-layout .sidebar .tab-list { flex-direction: row; gap: 4px; }
+  body.top-bar-layout .sidebar .tab-item,
+  body.top-bar-layout .sidebar.collapsed .tab-item {
+    width: auto; max-width: 190px; min-height: 32px; flex: 0 0 auto; margin: 0;
+    padding: 7px 28px 7px 10px; justify-content: flex-start; border-radius: 9px;
+  }
+  body.top-bar-layout .sidebar .tab-title { max-width: 132px; }
+  body.top-bar-layout .sidebar .pinned-apps {
+    grid-area: pins; display: flex; align-items: center; gap: 4px; padding: 0; border: 0;
+  }
+  body.top-bar-layout .sidebar .pin-wrap,
+  body.top-bar-layout .sidebar.collapsed .pin-wrap { width: 34px; height: 34px; flex: 0 0 34px; }
+  body.top-bar-layout .sidebar .pinned-apps .app-tile,
+  body.top-bar-layout .sidebar.collapsed .pinned-apps .app-tile {
+    width: 34px; height: 34px; border-radius: 9px; background: var(--chrome-tile);
+  }
+  body.top-bar-layout .sidebar .pinned-apps .pin-remove { display: none; }
+  body.top-bar-layout .sidebar .sidebar-footer { grid-area: dock; margin: 0; display: flex; align-items: center; }
+  body.top-bar-layout .sidebar .bottom-dock {
+    flex-direction: row; margin: 0; padding: 0; gap: 4px; align-items: center;
+  }
+  body.top-bar-layout .sidebar .bottom-dock .ai-trigger,
+  body.top-bar-layout .sidebar .bottom-dock .settings-trigger,
+  body.top-bar-layout .sidebar.collapsed .ai-trigger,
+  body.top-bar-layout .sidebar.collapsed .settings-trigger {
+    height: 34px; padding: 0 10px; margin: 0; justify-content: center; border-radius: 9px;
+  }
+  body.top-bar-layout .sidebar.collapsed .ai-trigger span,
+  body.top-bar-layout .sidebar.collapsed .settings-trigger span { display: inline; }
+  body.top-bar-layout .main-area { flex: 1 1 auto; min-height: 0; }
+  body.top-bar-layout .main-area .viewport { flex: 1 1 auto; min-height: 0; }
+}
+@media (min-width: 821px) and (max-width: 1080px) {
+  body.top-bar-layout .sidebar .bottom-dock .ai-trigger span,
+  body.top-bar-layout .sidebar .bottom-dock .settings-trigger span { display: none; }
+  body.top-bar-layout .sidebar .bottom-dock .ai-trigger,
+  body.top-bar-layout .sidebar .bottom-dock .settings-trigger { padding: 0 9px; }
+}
+
 /* Very small phones */
 @media (max-width:360px) {
   .start-content { width:calc(100% - 20px); }

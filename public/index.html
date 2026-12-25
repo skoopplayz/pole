@@ -105,8 +105,8 @@
         <p class="connection-state" id="connection-state" role="status"><i></i> Checking Polestar Wisp status…</p>
       </div>
       <div class="settings-pane" data-pane="cloud">
-        <label class="toggle-row"><span><strong>Adaptive stream quality</strong><small>Raise and lower the Ottaplay stream quality when frames drop or the connection is smooth.</small></span><input id="cloud-quality-toggle" type="checkbox" /><b></b></label>
-        <label class="toggle-row"><span><strong>Keep a cloud account ready</strong><small>Make an Ottaplay account in the background so the next cloud game signs in faster. This uses Ottaplay sign-up and temporary mail.</small></span><input id="cloud-account-pool-toggle" type="checkbox" /><b></b></label>
+        <label class="toggle-row"><span><strong>Adaptive stream quality</strong><small>Raise and lower the Ottaplay stream quality when frames drop or the connection is smooth.</small></span><input id="cloud-quality-toggle" type="checkbox" checked /><b></b></label>
+        <label class="toggle-row"><span><strong>Keep a cloud account ready</strong><small>Make an Ottaplay account in the background so the next cloud game signs in faster. This uses Ottaplay sign-up and temporary mail.</small></span><input id="cloud-account-pool-toggle" type="checkbox" checked /><b></b></label>
         <p class="setting-help">Adaptive quality lowers the stream from Standard when frames drop, and raises it when the stream is smooth. The account pool keeps one spare account for 20 minutes. Changes apply to the next cloud game.</p>
       </div>
       <div class="settings-pane" data-pane="appearance">
@@ -122,6 +122,7 @@
         <label class="toggle-row"><span><strong>Glass effects</strong><small>Use translucent surfaces and background blur.</small></span><input id="glass-toggle" type="checkbox" checked /><b></b></label>
         <label class="toggle-row"><span><strong>Reduced motion</strong><small>Pause ambient aurora movement.</small></span><input id="motion-toggle" type="checkbox" /><b></b></label>
         <label class="toggle-row"><span><strong>Interface sounds</strong><small>Play interface sounds for actions and alerts.</small></span><input id="sound-toggle" type="checkbox" /><b></b></label>
+        <label class="toggle-row"><span><strong>Top bar layout</strong><small>Put tabs, navigation, search and dock in a bar across the top.</small></span><input id="top-bar-toggle" type="checkbox"><b></b></label>
         <label class="toggle-row"><span><strong>Compact tabs</strong><small>Fit more tabs in the sidebar.</small></span><input id="compact-tabs-toggle" type="checkbox"><b></b></label>
         <label class="toggle-row"><span><strong>Start page clock</strong><small>Show the current time on new tabs.</small></span><input id="clock-toggle" type="checkbox" checked><b></b></label>
         <label class="toggle-row"><span><strong>Start page shortcuts</strong><small>Show your shortcut row on new tabs.</small></span><input id="start-shortcuts-toggle" type="checkbox" checked><b></b></label>
@@ -130,7 +131,7 @@
       <div class="settings-pane" data-pane="privacy"><div class="cloak-setting"><p class="setting-title">Tab cloaking</p><p class="setting-help">Pick what the browser tab shows. This changes the tab title and icon.</p><select id="cloak-preset" hidden><option value="off">Off</option><option value="newtab">New Tab</option><option value="classroom">Google Classroom</option><option value="docs">Google Docs</option><option value="canvas">Canvas</option><option value="quizlet">Quizlet</option><option value="coursera">Coursera</option></select><div class="cloak-presets" id="cloak-presets" role="radiogroup" aria-label="Tab cloaking preset"></div></div><label class="toggle-row"><span><strong>Remember recent pages</strong><small>Keep the latest sites on the Polestar start page.</small></span><input id="recents-toggle" type="checkbox" checked /><b></b></label><label class="toggle-row"><span><strong>Always open in about:blank</strong><small>When Polestar opens, it runs inside an about:blank browser tab. New tabs still show the start page.</small></span><input id="blank-tabs-toggle" type="checkbox" /><b></b></label><div class="settings-data-actions"><button type="button" class="secondary-button" id="clear-cache">Clear cache</button><button type="button" class="danger-button" id="clear-all-data">Clear all data</button></div><p class="setting-help">Clear cache deletes stored site files and keeps your settings. Clear all data removes settings, favorites, tabs, recent pages and cache.</p></div>
     </form></dialog>
     <dialog class="settings-modal setup-modal" id="setup-modal" aria-labelledby="setup-title">
-      <form class="settings-card setup-card" id="setup-form">
+      <form class="settings-card setup-card" id="setup-form" tabindex="-1">
         <div class="setup-step" data-setup-step="1">
           <header class="setup-head">
             <span class="setup-step-count">Step 1 of 2</span>
@@ -147,12 +148,12 @@
             <p class="setup-sub">Choose a theme. You can preview and change it anytime in Settings.</p>
           </header>
           <div class="theme-grid setup-themes">
-            <label class="theme-card aurora-card"><input name="setup-theme" value="aurora" type="radio" checked><span aria-hidden="true"></span><strong>Aurora</strong></label>
+            <label class="theme-card light-card"><input name="setup-theme" value="light" type="radio" checked><span aria-hidden="true"></span><strong>Light · White</strong></label>
+            <label class="theme-card aurora-card"><input name="setup-theme" value="aurora" type="radio"><span aria-hidden="true"></span><strong>Aurora</strong></label>
             <label class="theme-card midnight-card"><input name="setup-theme" value="midnight" type="radio"><span aria-hidden="true"></span><strong>Midnight</strong></label>
             <label class="theme-card ember-card"><input name="setup-theme" value="ember" type="radio"><span aria-hidden="true"></span><strong>Ember</strong></label>
             <label class="theme-card frost-card"><input name="setup-theme" value="frost" type="radio"><span aria-hidden="true"></span><strong>Frost</strong></label>
             <label class="theme-card dark-card"><input name="setup-theme" value="dark" type="radio"><span aria-hidden="true"></span><strong>Dark · Black</strong></label>
-            <label class="theme-card light-card"><input name="setup-theme" value="light" type="radio"><span aria-hidden="true"></span><strong>Light · White</strong></label>
           </div>
           <footer class="setup-foot"><button class="secondary-button setup-back" id="setup-back" type="button">Back</button><button class="primary-button setup-start" type="submit">Start using Polestar</button></footer>
         </div>
