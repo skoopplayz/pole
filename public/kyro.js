@@ -285,6 +285,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let playerThemeTimer = null;
   let playerThemeObserver = null;
   let busy = false;
+  let accountAbort = null;
   let generation = 0;
   let currentGame = null;
   let coverUrl = "";
@@ -400,6 +401,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function stop() {
     generation += 1;
+    if (accountAbort) { try { accountAbort.abort(); } catch {} accountAbort = null; }
     liveStartedAt = 0;
     detachFrame();
     exitCloudFullscreen();
@@ -1079,25 +1081,56 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   // Ask the Kyro backend for a new Ottaplay account made through Tor. Every
   // launch uses this path; the browser never makes an account by itself.
-  async function makeTorAccount() {
+  // The backend puts requests in a queue and sends a ticket in the response
+  // headers, so the loader can show the place in line while the account is made.
+  async function makeTorAccount(onStatus) {
+    const controller = new AbortController();
+    accountAbort = controller;
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30 * 60 * 1000);
+    let settled = false;
     try {
       const response = await fetch("/api/cloud/account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
-        signal: AbortSignal.timeout(300000)
+        signal: controller.signal
       });
+      if (response.status === 404) {
+        return { error: "The cloud service is not connected to Polestar. Set KYRO_INTERNAL_URL on the Polestar server, restart it, and check that the Kyro service is running." };
+      }
+      const ticket = response.headers.get("x-queue-ticket") || "";
+      if (ticket && typeof onStatus === "function") {
+        void (async () => {
+          while (!settled && !controller.signal.aborted) {
+            try {
+              const statusResponse = await fetch("/api/cloud/account/queue?ticket=" + encodeURIComponent(ticket), { signal: controller.signal, cache: "no-store" });
+              if (statusResponse.ok) {
+                const status = await statusResponse.json().catch(() => null);
+                if (status && !settled) {
+                  try { onStatus(status); } catch {}
+                }
+              }
+            } catch {}
+            if (settled || controller.signal.aborted) break;
+            await sleep(1000);
+          }
+        })();
+      }
       const data = await response.json().catch(() => null);
       const account = data && data.account;
       if (response.ok && account && typeof account.email === "string" && typeof account.password === "string") {
         return { account: { email: account.email, password: account.password } };
       }
-      if (response.status === 404) {
-        return { error: "The cloud service is not connected to Polestar. Set KYRO_INTERNAL_URL on the Polestar server, restart it, and check that the Kyro service is running." };
-      }
       return { error: (data && data.error) || "Could not make a new account through Tor. Check that the cloud service is running, then try again." };
     } catch (error) {
+      if (timedOut) return { error: "The Tor account waited too long. Try again." };
+      if (controller.signal.aborted) return { aborted: true };
       return { error: "Could not reach the cloud service to make a new account through Tor. Check that it is running, then try again." };
+    } finally {
+      settled = true;
+      clearTimeout(timeout);
+      if (accountAbort === controller) accountAbort = null;
     }
   }
 
@@ -1106,8 +1139,16 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     const ui = { onStep: setStep, onText: setText };
     // Use Tor for every account, then sign in and start the game.
     setText("Making a new account through Tor…");
-    const made = await makeTorAccount();
-    if (stale()) return;
+    const made = await makeTorAccount((status) => {
+      if (stale() || !status) return;
+      if (status.state === "queued") {
+        const position = Math.max(1, Number(status.position) || 1);
+        setText(position > 1 ? `Waiting in the Tor account queue. Position ${position}.` : "You are next in the Tor account queue.");
+      } else if (status.state === "creating") {
+        setText("Making a new account through Tor…");
+      }
+    });
+    if (stale() || made.aborted) return;
     if (!made.account) throw new Error(made.error);
     try {
       await loginAccount(frame, iframe, stale, made.account, ui);
@@ -1134,5 +1175,5 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     return true;
   }
 
-  return { start, stop, restart, savedGame: readActiveGame, isLive: () => Boolean(liveFrame), isOpen: () => !loader.hidden };
+  return { start, stop, restart, sync: syncMount, savedGame: readActiveGame, isLive: () => Boolean(liveFrame), isOpen: () => !loader.hidden };
 }

@@ -1114,6 +1114,7 @@ function createInvisiProxyFrame(tab) {
 function navigateTab(tab, url) {
   if (!url) return;
   if (/^about:blank$/i.test(url.trim())) {
+    if (tab.internal === "cloud") kyro?.stop?.();
     removeTabFrame(tab);
     tab.url = null;
     tab.internal = null;
@@ -1125,6 +1126,7 @@ function navigateTab(tab, url) {
   }
   if (internalFromUrl(url)) {
     const internal = internalFromUrl(url);
+    if (tab.internal === "cloud" && internal !== "cloud") kyro?.stop?.();
     removeTabFrame(tab);
     tab.url = "polestar://" + internal;
     tab.internal = internal;
@@ -1134,6 +1136,7 @@ function navigateTab(tab, url) {
     switchTab(tab.id);
     return;
   }
+  if (tab.internal === "cloud") kyro?.stop?.();
   tab.internal = null;
   tab.url = url;
   tab.title = tab.gameName || labelForUrl(url);
@@ -2733,7 +2736,7 @@ switchTab = function(id) {
   internalPanel.dataset.view = current?.internal || "";
   if (current?.internal) {
     showInternalView(current.internal);
-    if (current.internal === "cloud") { renderIcons(); void cloud.load(); }
+    if (current.internal === "cloud") { renderIcons(); void cloud.load(); kyro?.sync?.(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
     else if (current.internal === "roblox") { renderIcons(); roblox.ensureOpen?.(); roblox.syncWisp?.(); roblox.applyTheme(settings.theme); }
     else if (current.internal === "extensions") { renderIcons(); extensions.load(); }
@@ -2745,8 +2748,6 @@ switchTab = function(id) {
   if (document.activeElement !== pageInput) pageInput.value = addressLabel(tab);
   if (!activeFrameIsLoading()) resetPageLoadLine();
   syncPageLoadLine();
-  // Leaving the Cloud page closes its loader so it does not cover other pages.
-  if (current?.internal !== "cloud" && kyro?.isOpen?.()) kyro.stop();
 };
 const internalPanel = document.createElement("section");
 internalPanel.className = "internal-panel";

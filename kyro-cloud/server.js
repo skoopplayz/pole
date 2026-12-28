@@ -7,6 +7,7 @@ const { execFile } = require('child_process');
 const { WebSocket, WebSocketServer } = require('ws');
 const { chromium } = require('playwright-core');
 const { createSessionManager, createCloudRouter, friendlyError: cloudFriendlyError } = require('./stratus');
+const { createAccountQueue } = require('./account-queue');
 
 const PORT = Number(process.env.OTTA_PORT || process.env.KYRO_PORT || process.env.PORT || 3012);
 const HOST = process.env.OTTA_HOST || process.env.KYRO_HOST || process.env.HOST || '127.0.0.1';
@@ -64,7 +65,12 @@ const AES_KEY = Buffer.from('fd39e724f7c1e4b3d34bc7c72b5349c3', 'utf8');
 const AES_IV = Buffer.from('dd39e4a3337fe25a', 'utf8');
 
 const sessions = new Map();
-let activeCreations = 0;
+const accountQueue = createAccountQueue({
+  create: (purpose) => createOttaAccountNow(purpose),
+  concurrency: MAX_ACCOUNT_CREATIONS,
+  maxQueue: Number(process.env.OTTA_ACCOUNT_QUEUE_MAX || 20),
+  log: (message) => log(message),
+});
 
 function log(message) {
   console.log(`[otta] ${new Date().toISOString()} ${message}`);
@@ -752,7 +758,7 @@ function isMailRejection(message) {
   return /temporary email|email domain|not supported|disposable|dispos|throwaway|mailbox|mail address/i.test(message || '');
 }
 
-async function createOttaAccount() {
+async function createOttaAccountNow() {
   const started = Date.now();
   const deadline = started + ACCOUNT_TIMEOUT_MS;
   let lastError = null;
@@ -774,6 +780,14 @@ async function createOttaAccount() {
     }
   }
   throw lastError || new Error('Account creation failed');
+}
+
+// Make one new Ottaplay account through Tor. All callers share one queue:
+// up to MAX_ACCOUNT_CREATIONS run at once and the rest wait their turn.
+function createOttaAccount(purpose = 'launch') {
+  const entry = accountQueue.enqueue(purpose);
+  if (!entry) return Promise.reject(new Error('The Tor account queue is full. Try again in a moment.'));
+  return entry.promise;
 }
 
 function friendlyError(error) {
@@ -1273,11 +1287,11 @@ app.get('/kyro/launcher.js', (req, res) => {
 });
 
 app.get('/otta/v1/health', (req, res) => {
-  res.json({ ok: true, sessions: sessions.size, creating: activeCreations, uptime: process.uptime() });
+  res.json({ ok: true, sessions: sessions.size, creating: accountQueue.status().active, queue: accountQueue.status(), uptime: process.uptime() });
 });
 
 app.get('/health', (req, res) => {
-  res.json({ ok: true, service: 'kyro', sessions: sessions.size, creating: activeCreations, uptime: process.uptime() });
+  res.json({ ok: true, service: 'kyro', sessions: sessions.size, creating: accountQueue.status().active, queue: accountQueue.status(), uptime: process.uptime() });
 });
 
 // ---------------------------------------------------------------------------
@@ -1300,7 +1314,7 @@ const cloudManager = createSessionManager({
   servers: () => ({ WebSocket, decodeToken, stopGame, cost: doCost }),
   createAccount: async ({ purpose }) => {
     cloudLog(`making an account for the ${purpose} through Tor`);
-    return createOttaAccount();
+    return createOttaAccount(purpose || 'launch');
   },
 });
 
@@ -1345,21 +1359,42 @@ app.get('/api/cloud/health', (req, res) => {
 });
 
 // Make one new Ottaplay account through Tor for a launch from the Polestar
-// Cloud loader. Only the login details go back to the browser.
+// Cloud loader. Requests wait in the Tor account queue; the response sends a
+// queue ticket in its headers at once and the login details when ready.
 app.post('/api/cloud/account', async (req, res) => {
-  if (activeCreations >= MAX_ACCOUNT_CREATIONS) {
-    return res.status(429).json({ error: 'Another account is being created right now. Try again in about 30 seconds.' });
+  const entry = accountQueue.enqueue('launch');
+  if (!entry) {
+    return res.status(503).json({ error: 'The Tor account queue is full right now. Try again in a few minutes.' });
   }
-  activeCreations++;
+  cloudLog(`account ticket ${entry.ticket} for a Polestar launch (${entry.position} in line)`);
+  res.status(200);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Queue-Ticket', entry.ticket);
+  res.setHeader('X-Queue-Position', String(entry.position));
+  res.flushHeaders();
+  let finished = false;
+  res.on('close', () => { if (!finished) accountQueue.cancel(entry.job); });
   try {
-    cloudLog('making an account for a Polestar launch through Tor');
-    const account = await createOttaAccount();
-    res.json({ ok: true, account: { email: account.email, password: account.password, nickname: account.nickname } });
+    const account = await entry.promise;
+    finished = true;
+    if (entry.job.cancelled || res.writableEnded || res.destroyed) return;
+    res.end(JSON.stringify({ ok: true, account: { email: account.email, password: account.password, nickname: account.nickname } }));
   } catch (e) {
-    res.status(502).json({ error: friendlyError(e) });
-  } finally {
-    activeCreations = Math.max(0, activeCreations - 1);
+    finished = true;
+    if (entry.job.cancelled || res.writableEnded || res.destroyed) return;
+    res.end(JSON.stringify({ ok: false, error: friendlyError(e) }));
   }
+});
+
+// Queue status for a waiting launch (ticket in the query) or the whole queue.
+app.get('/api/cloud/account/queue', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ticket = String(req.query.ticket || '');
+  if (!ticket) return res.json(accountQueue.snapshot());
+  const answer = accountQueue.ticket(ticket);
+  if (!answer) return res.status(404).json({ ok: false, error: 'Queue ticket not found.' });
+  res.json(answer);
 });
 
 app.get('/api/cloud/games', async (req, res) => {
@@ -1408,11 +1443,7 @@ app.post('/otta/v1/createSession', async (req, res) => {
   if (sessions.size >= MAX_CONCURRENT_SESSIONS) {
     return res.status(429).json({ error: 'All cloud slots are busy right now. Wait a minute and try again.' });
   }
-  if (activeCreations >= MAX_ACCOUNT_CREATIONS) {
-    return res.status(429).json({ error: 'Another account is being created right now. Try again in about 30 seconds.' });
-  }
 
-  activeCreations++;
   res.setHeader('Content-Type', 'application/x-ndjson');
   res.setHeader('Cache-Control', 'no-cache');
   res.flushHeaders();
@@ -1544,7 +1575,6 @@ app.post('/otta/v1/createSession', async (req, res) => {
   } finally {
     done = true;
     clearInterval(keepalive);
-    activeCreations = Math.max(0, activeCreations - 1);
     try { res.end(); } catch {}
   }
 });
