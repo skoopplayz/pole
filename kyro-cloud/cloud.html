@@ -143,7 +143,7 @@
     <header>
       <div class="brand">
         <img class="brand-logo" src="/ottaplay-logo.png" alt="" onerror="this.style.display='none'">
-        <h1>Ottaplay Cloud<small>Cloud gaming with a pre-made account pool</small></h1>
+        <h1>Ottaplay Cloud<small>Cloud gaming with accounts made through Tor</small></h1>
       </div>
       <div class="search">
         <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search games" aria-label="Search games">
@@ -154,7 +154,7 @@
     <div class="pool-bar">
       <span>Account pool: <b id="poolReady">–</b> ready / <b id="poolTarget">–</b> target</span>
       <span>Made this hour: <b id="poolHour">–</b></span>
-      <span id="poolNote">Accounts are made in the background through Tor.</span>
+      <span id="poolNote">A new account is made through Tor when you pick a game.</span>
       <span class="spacer"></span>
       <button class="btn btn-sm" id="refreshPool" type="button">Refresh</button>
     </div>
@@ -503,10 +503,14 @@
         poolReadyEl.textContent = data.pool.ready;
         poolTargetEl.textContent = data.pool.target;
         poolHourEl.textContent = data.pool.madeLastHour + ' / ' + data.pool.perHour;
-        if (data.pool.filling) poolNoteEl.textContent = 'Making a new account through Tor…';
+        if (data.pool.target === 0) {
+          poolNoteEl.textContent = data.pool.madeLastHour >= data.pool.perHour && data.pool.nextAttemptInMs > 0
+            ? 'Hourly account limit reached. Next account in ' + Math.max(1, Math.ceil(data.pool.nextAttemptInMs / 60000)) + ' minute(s).'
+            : 'The pool is off. A new account is made through Tor when you pick a game.';
+        } else if (data.pool.filling) poolNoteEl.textContent = 'Making a new account through Tor…';
         else if (data.pool.nextAttemptInMs > 0) poolNoteEl.textContent = 'Next account attempt in ' + Math.max(1, Math.ceil(data.pool.nextAttemptInMs / 1000)) + 's';
         else poolNoteEl.textContent = 'Accounts are made in the background through Tor.';
-        if (data.pool.lastError && data.pool.ready === 0 && !data.pool.filling) poolNoteEl.textContent = 'Pool: ' + data.pool.lastError;
+        if (data.pool.target > 0 && data.pool.lastError && data.pool.ready === 0 && !data.pool.filling) poolNoteEl.textContent = 'Pool: ' + data.pool.lastError;
 
         // Sessions held for this browser: show a Join button if a stream is ready.
         const open = (data.sessions || []).find((s) => s.state === 'finished_queue' || s.state === 'queued');
@@ -600,7 +604,7 @@
       launchActions.hidden = true;
       launchSpinner.hidden = false;
       launchTitle.textContent = 'Preparing your game…';
-      launchText.textContent = 'Reserving a pre-made Ottaplay account.';
+      launchText.textContent = 'Making a new Ottaplay account through Tor.';
       launchSub.textContent = '';
       timerEl.textContent = '20:00';
       timerEl.classList.remove('warn');
@@ -1149,12 +1153,12 @@
               sess.queue.update(msg.queue_pos);
             }
             if (msg.status === 'reserving') {
-              launchText.textContent = 'Reserving a pre-made account from the pool…';
-              launchSub.textContent = 'Pool: ' + msg.pool.ready + ' / ' + msg.pool.target + ' ready.';
+              launchText.textContent = 'Making a new Ottaplay account through Tor…';
+              launchSub.textContent = msg.pool && msg.pool.target > 0 ? 'Pool: ' + msg.pool.ready + ' / ' + msg.pool.target + ' ready.' : 'This can take a minute.';
             } else if (msg.status === 'account_ready') {
               launchTitle.textContent = 'Almost ready…';
               launchText.textContent = 'Preparing ' + game.name + '…';
-              launchSub.textContent = msg.pooled ? 'Used a pre-made account. Making a new spare in the background.' : 'No spare account was ready, so a new one was made through Tor.';
+              launchSub.textContent = msg.pooled ? 'Used a pre-made account from the pool.' : 'New account made through Tor.';
             } else if (msg.status === 'requesting_game') {
               launchTitle.textContent = 'Preparing ' + game.name + '…';
               launchText.textContent = 'Opening a game slot on Ottaplay.';

@@ -60,12 +60,6 @@ function fatal(message) {
   return error;
 }
 
-function randomHex(bytes) {
-  const data = new Uint8Array(bytes);
-  crypto.getRandomValues(data);
-  return Array.from(data, (value) => value.toString(16).padStart(2, "0")).join("");
-}
-
 function frameDocument(iframe) {
   try {
     const doc = iframe.contentDocument;
@@ -173,12 +167,6 @@ function launchError(doc) {
   return pageError(doc);
 }
 
-// Fast cloud sign-up: one spare Ottaplay account is made in the background and
-// kept for a short time. Credentials stay in this browser only.
-const ACCOUNT_POOL_KEY = "polestar-otta-accounts";
-const ACCOUNT_POOL_MAX = 1;
-const ACCOUNT_POOL_TTL = 20 * 60 * 1000;
-
 // Keep the running game in this browser tab so a refresh restarts it.
 const ACTIVE_GAME_KEY = "polestar-cloud-active-game";
 function rememberActiveGame(game) {
@@ -203,25 +191,6 @@ function readActiveGame() {
     }
   } catch {}
   return null;
-}
-
-function readAccountPool() {
-  try {
-    const now = Date.now();
-    const list = JSON.parse(localStorage.getItem(ACCOUNT_POOL_KEY) || "[]");
-    if (!Array.isArray(list)) return [];
-    const fresh = list.filter((account) => account && typeof account.email === "string" && typeof account.password === "string" && now - Number(account.createdAt || 0) < ACCOUNT_POOL_TTL);
-    if (fresh.length !== list.length) localStorage.setItem(ACCOUNT_POOL_KEY, JSON.stringify(fresh));
-    return fresh;
-  } catch {
-    return [];
-  }
-}
-
-function writeAccountPool(list) {
-  try {
-    localStorage.setItem(ACCOUNT_POOL_KEY, JSON.stringify(list.slice(0, ACCOUNT_POOL_MAX)));
-  } catch {}
 }
 
 export function createKyroLauncher({ createFrame, releaseFrame, getHost, request, getSettings }) {
@@ -297,10 +266,14 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   window.addEventListener("resize", syncPanelBox);
   function syncMount() {
     const host = hostElement();
-    if (host) host.classList.toggle("is-playing", !loader.hidden);
-    // Keep the overlay on the page body so the live game stays visible and
-    // above the sidebar even when another internal view is opened.
-    if (loader.parentElement !== document.body) document.body.append(loader);
+    if (host) {
+      // Keep the loader inside the Cloud page so it hides when another page or
+      // tab is opened, instead of covering the whole browser.
+      if (loader.parentElement !== host) host.append(loader);
+      host.classList.toggle("is-playing", !loader.hidden);
+    } else if (!loader.isConnected) {
+      document.body.append(loader);
+    }
     observePanel();
     syncPanelBox();
   }
@@ -316,9 +289,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let currentGame = null;
   let coverUrl = "";
   let coverToken = 0;
-  let poolFrame = null;
-  let poolJob = 0;
-  let poolBusy = false;
   let liveStartedAt = 0;
 
   // ---------- loader ----------
@@ -400,7 +370,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   function detachFrame() {
     stopPlayerStyling();
-    cleanupFullscreenRetry();
     if (pixelTimer) {
       clearInterval(pixelTimer);
       pixelTimer = null;
@@ -417,7 +386,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     }
   }
 
-  function fail() {
+  function fail(message) {
     detachFrame();
     exitCloudFullscreen();
     loader.classList.remove("is-live");
@@ -425,7 +394,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     liveBar.hidden = true;
     retryButton.hidden = false;
     cancelButton.textContent = "Close";
-    textEl.textContent = "Could not start the game. Try again.";
+    textEl.textContent = message || "Could not start the game. Try again.";
     syncMount();
   }
 
@@ -442,7 +411,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     busy = false;
     clearCover();
     syncMount();
-    if (poolEnabled()) window.setTimeout(() => { try { void prepareAccount(); } catch {} }, 700);
   }
 
   cancelButton.onclick = () => stop();
@@ -465,7 +433,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let fsPressTimer = 0;
   let fsLocked = false;
   let fsFrameDoc = null;
-  let fsRetryCleanup = null;
 
   function fullscreenOn() {
     try { return Boolean(document.fullscreenElement); } catch { return false; }
@@ -507,53 +474,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   function exitCloudFullscreen() {
     releaseFullscreenGuard();
     try { if (document.fullscreenElement) void document.exitFullscreen(); } catch {}
-  }
-  // Make the game fill the screen automatically. The browser only allows this
-  // from a click or key press, so try now and retry on the first input if needed.
-  function requestCloudFullscreen() {
-    if (loader.hidden || fullscreenOn()) return;
-    try {
-      const result = loader.requestFullscreen({ navigationUI: "hide" });
-      if (result && typeof result.catch === "function") result.catch(() => {});
-    } catch {}
-  }
-  function cleanupFullscreenRetry() {
-    const cleanup = fsRetryCleanup;
-    fsRetryCleanup = null;
-    if (cleanup) cleanup();
-  }
-  function armFullscreenRetry(iframe) {
-    cleanupFullscreenRetry();
-    if (fullscreenOn()) return;
-    let doc = null;
-    try { doc = frameDocument(iframe); } catch {}
-    let done = false;
-    const cleanup = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("pointerdown", retry, true);
-      window.removeEventListener("keydown", retry, true);
-      try {
-        doc?.removeEventListener("pointerdown", retry, true);
-        doc?.removeEventListener("keydown", retry, true);
-      } catch {}
-      if (fsRetryCleanup === cleanup) fsRetryCleanup = null;
-    };
-    const retry = (event) => {
-      if (event && event.target && event.target.closest && event.target.closest(".kyro-live-exit")) return;
-      if (!livePlaying() || fullscreenOn()) { cleanup(); return; }
-      cleanup();
-      requestCloudFullscreen();
-    };
-    window.addEventListener("pointerdown", retry, true);
-    window.addEventListener("keydown", retry, true);
-    try {
-      if (doc) {
-        doc.addEventListener("pointerdown", retry, true);
-        doc.addEventListener("keydown", retry, true);
-      }
-    } catch {}
-    fsRetryCleanup = cleanup;
   }
   function handleFullscreenEscape(event) {
     if (event.type !== "keydown" || event.key !== "Escape") return false;
@@ -650,110 +570,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         await sleep(150);
       }
     })();
-  }
-
-  // ---------- puzzle ----------
-  function solvePuzzle(bgImg, pieceImg) {
-    const doc = bgImg.ownerDocument;
-    const W = bgImg.naturalWidth;
-    const H = bgImg.naturalHeight;
-    const bgRect = bgImg.getBoundingClientRect();
-    const pieceRect = pieceImg.getBoundingClientRect();
-    const pieceSize = Math.max(8, Math.round((pieceRect.width * W) / bgRect.width));
-    const pieceY = Math.max(0, Math.round(((pieceRect.top - bgRect.top) * H) / bgRect.height));
-    const canvas = doc.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(bgImg, 0, 0);
-    const pixels = ctx.getImageData(0, 0, W, H).data;
-    const gray = new Float32Array(W * H);
-    for (let i = 0; i < W * H; i += 1) gray[i] = 0.299 * pixels[i * 4] + 0.587 * pixels[i * 4 + 1] + 0.114 * pixels[i * 4 + 2];
-    const edges = new Float32Array(W * H);
-    let maxEdge = 0;
-    for (let y = 1; y < H - 1; y += 1) {
-      for (let x = 1; x < W - 1; x += 1) {
-        const gx = gray[y * W + x + 1] - gray[y * W + x - 1];
-        const gy = gray[(y + 1) * W + x] - gray[(y - 1) * W + x];
-        const e = Math.sqrt(gx * gx + gy * gy);
-        edges[y * W + x] = e;
-        if (e > maxEdge) maxEdge = e;
-      }
-    }
-    if (maxEdge) for (let i = 0; i < edges.length; i += 1) edges[i] /= maxEdge;
-    const pieceCanvas = doc.createElement("canvas");
-    pieceCanvas.width = pieceSize;
-    pieceCanvas.height = pieceSize;
-    const pctx = pieceCanvas.getContext("2d", { willReadFrequently: true });
-    pctx.drawImage(pieceImg, 0, 0, pieceSize, pieceSize);
-    const pd = pctx.getImageData(0, 0, pieceSize, pieceSize).data;
-    const alpha = new Float32Array(pieceSize * pieceSize);
-    for (let i = 0; i < pieceSize * pieceSize; i += 1) alpha[i] = pd[i * 4 + 3] > 20 ? 1 : 0;
-    const mask = new Float32Array(pieceSize * pieceSize);
-    for (let y = 0; y < pieceSize; y += 1) {
-      for (let x = 0; x < pieceSize; x += 1) {
-        const i = y * pieceSize + x;
-        const right = x + 1 < pieceSize ? alpha[i + 1] : 0;
-        const down = y + 1 < pieceSize ? alpha[i + pieceSize] : 0;
-        if (alpha[i] !== right || alpha[i] !== down) mask[i] = 1;
-      }
-    }
-    let best = -1;
-    let bestX = 8;
-    const yStart = Math.max(0, pieceY - 14);
-    for (let x = 8; x <= W - pieceSize - 4; x += 1) {
-      let score = 0;
-      for (let dy = 0; dy < 29; dy += 1) {
-        const y0 = yStart + dy;
-        if (y0 < 0 || y0 + pieceSize > H) continue;
-        for (let py = 0; py < pieceSize; py += 1) {
-          const row = (y0 + py) * W + x;
-          const mrow = py * pieceSize;
-          for (let px = 0; px < pieceSize; px += 1) {
-            if (mask[mrow + px]) score += edges[row + px];
-          }
-        }
-      }
-      if (score > best) {
-        best = score;
-        bestX = x;
-      }
-    }
-    return { offset: bestX, width: W, pieceSize, pieceY };
-  }
-
-  async function slidePuzzle(iframe, root, offset, pieceSize, width, stale) {
-    const win = iframe.contentWindow;
-    const doc = root.ownerDocument;
-    const track = root.querySelector(".registration-puzzle-track");
-    const thumb = root.querySelector(".registration-puzzle-thumb");
-    if (!track || !thumb) throw new Error("The security check controls are missing.");
-    const maximum = Math.max(0, track.clientWidth - thumb.offsetWidth);
-    const progress = Math.max(0, Math.min(1, offset / Math.max(1, width - pieceSize)));
-    const target = Math.max(5, Math.min(maximum, Math.round(progress * maximum)));
-    const rect = thumb.getBoundingClientRect();
-    const startX = rect.left + rect.width / 2;
-    const startY = rect.top + rect.height / 2;
-    const send = (node, type, x) => node.dispatchEvent(new win.MouseEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      view: win,
-      clientX: x,
-      clientY: startY,
-      screenX: x,
-      screenY: startY,
-      button: 0,
-      buttons: type === "mouseup" ? 0 : 1
-    }));
-    send(thumb, "mousedown", startX);
-    await sleep(40);
-    for (let i = 1; i <= 20; i += 1) {
-      if (stale()) throw fatal("Cancelled");
-      send(doc, "mousemove", startX + (target * i) / 20);
-      await sleep(16);
-    }
-    await sleep(40);
-    send(doc, "mouseup", startX + target);
   }
 
   // Find the game key that the site's Play button sends to its launch API.
@@ -1131,76 +947,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     return false;
   }
 
-  async function openMailbox() {
-    const response = await fetch("/api/kyro/mail/session", { method: "POST", signal: AbortSignal.timeout(25000) });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data || !data.address || !data.token) throw new Error((data && data.error) || "Temporary mail is unavailable. Try again in a moment.");
-    return data;
-  }
-
-  // ---------- fast sign-up: keep one spare Ottaplay account ready ----------
-  function poolEnabled() {
-    try { return Boolean(getSettings?.()?.cloudAccountPool); } catch { return false; }
-  }
-  function takePooledAccount() {
-    const list = readAccountPool();
-    const account = list.shift();
-    if (account) writeAccountPool(list);
-    return account || null;
-  }
-  function cleanupPoolFrame() {
-    if (!poolFrame) return;
-    const entry = poolFrame;
-    poolFrame = null;
-    try { entry.iframe.src = "about:blank"; } catch {}
-    try { if (entry.frame && typeof releaseFrame === "function") releaseFrame(entry.frame); } catch {}
-    try { entry.iframe.remove(); } catch {}
-  }
-  function cancelPoolJob() {
-    poolJob += 1;
-    poolBusy = false;
-    cleanupPoolFrame();
-  }
-  async function prepareAccount() {
-    if (!poolEnabled() || poolBusy || busy || liveFrame || !getHost?.()) return false;
-    if (readAccountPool().length >= ACCOUNT_POOL_MAX) return true;
-    poolJob += 1;
-    const id = poolJob;
-    poolBusy = true;
-    const iframe = document.createElement("iframe");
-    iframe.className = "kyro-pool-frame";
-    iframe.title = "Cloud account setup";
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.tabIndex = -1;
-    iframe.allow = "autoplay";
-    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
-    iframe.style.cssText = "position:fixed;left:-10000px;top:0;width:900px;height:700px;visibility:hidden;pointer-events:none;";
-    document.body.append(iframe);
-    let frameObj = null;
-    try {
-      frameObj = await createFrame(iframe);
-      if (id !== poolJob) return false;
-      poolFrame = { iframe, frame: frameObj };
-      const account = await signUp(frameObj, iframe, () => id !== poolJob, {});
-      if (id !== poolJob || !account) return false;
-      const list = readAccountPool();
-      if (list.length < ACCOUNT_POOL_MAX) writeAccountPool([{ ...account, createdAt: Date.now() }, ...list]);
-      return true;
-    } catch (error) {
-      console.warn("[kyro] spare account was not made:", error?.message || error);
-      return false;
-    } finally {
-      if (id === poolJob) {
-        cleanupPoolFrame();
-        poolBusy = false;
-      } else {
-        try { if (frameObj && typeof releaseFrame === "function") releaseFrame(frameObj); } catch {}
-        try { iframe.remove(); } catch {}
-      }
-    }
-  }
-
-  // Sign in with an account made earlier in the background.
+  // Sign in with the new account that the Kyro backend made through Tor.
   async function loginAccount(frameObj, iframe, stale, account, { onStep, onText } = {}) {
     const doc = () => frameDocument(iframe);
     if (onStep) onStep("open");
@@ -1238,7 +985,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
 
   async function start(game) {
     if (busy) return;
-    cancelPoolJob();
     busy = true;
     currentGame = game;
     const session = ++generation;
@@ -1252,7 +998,6 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock allow-presentation");
     currentFrame = iframe;
     loader.insertBefore(iframe, loader.firstChild);
-    requestCloudFullscreen();
     textEl.textContent = "";
     try {
       frame = await createFrame(iframe);
@@ -1273,160 +1018,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     } catch (error) {
       if (session === generation) {
         console.error("[kyro]", error);
-        fail();
+        fail(error && error.message ? error.message : undefined);
       }
     }
-  }
-
-  async function signUp(frameObj, iframe, stale, { onStep, onText }) {
-    const doc = () => frameDocument(iframe);
-    const step = (id, text) => { if (onStep) onStep(id); if (onText && text) onText(text); };
-
-    // 1. Open the sign-up page.
-    step("open", "Preparing your game…");
-    frameObj.go(LOGIN_URL);
-    const loginDoc = await waitFor(() => {
-      const current = doc();
-      if (!current) return null;
-      const popup = pageError(current);
-      if (popup) throw fatal(popup);
-      return current.querySelector(".register-link-btn") ? current : null;
-    }, 60000, "Ottaplay to open. Check that Polestar is connected to Wisp.", stale);
-
-    // 2. Switch to the register form and fill it.
-    step("account", "Setting up your game…");
-    loginDoc.querySelector(".register-link-btn").click();
-
-    await waitFor(() => {
-      const current = doc();
-      if (!current) return null;
-      const popup = pageError(current);
-      if (popup) throw fatal(popup);
-      const email = current.querySelector("#email_register");
-      return email && email.getClientRects().length ? current : null;
-    }, 15000, "the sign-up form", stale);
-
-    if (onText) onText("Setting up your game…");
-    const mail = await openMailbox();
-    const nickname = "Player" + randomHex(3);
-    const password = "Aa1!" + randomHex(4);
-    const form = doc();
-    if (!form) throw new Error("The sign-up form closed. Try again.");
-    const frameWindow = iframe.contentWindow;
-    if (!frameWindow) throw new Error("The sign-up form closed. Try again.");
-    setField(frameWindow, form.querySelector("#nickname"), nickname);
-    setField(frameWindow, form.querySelector("#email_register"), mail.address);
-    setField(frameWindow, form.querySelector("#password_register"), password);
-    setField(frameWindow, form.querySelector("#confirm_password"), password);
-    const dropdown = form.querySelector("#dropdownButton");
-    if (dropdown) {
-      dropdown.click();
-      const option = await waitFor(() => {
-        const current = doc();
-        if (!current) return null;
-        const list = current.querySelector("#dropdownContent");
-        const target = list && (list.querySelector('p[data-value="Malaysia"]') || list.querySelector('[data-value="Malaysia"]'));
-        return target && target.getClientRects().length ? target : null;
-      }, 6000, "the country list", stale).catch(() => null);
-      if (option) option.click();
-    }
-    const agree = form.querySelector("#statecheck_register");
-    if (agree && !agree.checked) agree.click();
-    await sleep(150);
-
-    // 3. Request the email code and solve the slide puzzle.
-    step("verify", "Checking your session…");
-    const verifyButton = form.querySelector("#verify");
-    if (!verifyButton) throw new Error("The verify button was not found.");
-    verifyButton.click();
-
-    let verified = false;
-    let lastStatus = "";
-    for (let attempt = 1; attempt <= 3 && !verified; attempt += 1) {
-      const puzzle = await waitFor(() => {
-        const current = doc();
-        if (!current) return null;
-        const popup = pageError(current);
-        if (popup) throw fatal(popup);
-        const root = current.querySelector("#registrationPuzzle");
-        if (!root) return null;
-        if (root.classList.contains("is-failed")) {
-          const status = ((root.querySelector(".registration-puzzle-status") || {}).textContent || "").trim();
-          if (/too many|try again later/i.test(status)) throw fatal("Ottaplay rate limited the security check. Wait a minute and try again.");
-          return null;
-        }
-        if (!root.classList.contains("is-ready")) return null;
-        const bg = root.querySelector(".registration-puzzle-background");
-        const piece = root.querySelector(".registration-puzzle-piece");
-        if (!bg || !piece || !bg.naturalWidth || !piece.naturalWidth) return null;
-        const rect = bg.getBoundingClientRect();
-        if (rect.width < 2 || rect.height < 2) return null;
-        return { root, bg, piece };
-      }, 50000, "the security check", stale);
-      const solution = solvePuzzle(puzzle.bg, puzzle.piece);
-      await slidePuzzle(iframe, puzzle.root, solution.offset, solution.pieceSize, solution.width, stale);
-      const outcome = await waitFor(() => {
-        const current = doc();
-        if (!current) return null;
-        const popup = pageError(current);
-        if (popup) throw fatal(popup);
-        const root = current.querySelector("#registrationPuzzle");
-        if (!root) return null;
-        if (root.classList.contains("is-verified")) return { ok: true };
-        if (root.classList.contains("is-failed")) return { ok: false, status: ((root.querySelector(".registration-puzzle-status") || {}).textContent || "").trim() };
-        return null;
-      }, 12000, "the security check result", stale);
-      if (outcome.ok) {
-        verified = true;
-        break;
-      }
-      lastStatus = outcome.status || "";
-      if (/too many|try again later/i.test(lastStatus)) throw fatal("Ottaplay rate limited the security check. Wait a minute and try again.");
-      await sleep(1500);
-    }
-    if (!verified) throw new Error(lastStatus ? "The security check was not accepted: " + lastStatus : "The security check was not accepted. Try again.");
-
-    // 4. Wait for the email code.
-    step("email", "This can take up to a minute.");
-    let code = null;
-    const mailDeadline = Date.now() + 95000;
-    while (!code && Date.now() < mailDeadline) {
-      if (stale()) throw fatal("Cancelled");
-      const current = doc();
-      const popup = current && pageError(current);
-      if (popup) throw fatal(popup);
-      try {
-        const response = await fetch("/api/kyro/mail/code?token=" + encodeURIComponent(mail.token), { signal: AbortSignal.timeout(15000) });
-        if (response.status === 404) throw fatal("The temporary mail session expired. Try again.");
-        if (response.ok) {
-          const data = await response.json().catch(() => null);
-          if (data && data.code) code = String(data.code);
-        }
-      } catch (error) {
-        if (error && error.kyroFatal) throw error;
-      }
-      if (!code) await sleep(2500);
-    }
-    if (!code) throw new Error("The verification email did not arrive in time. Check the mail service and try again.");
-
-    // 5. Enter the code and register.
-    step("register", "Finishing setup…");
-    const registerDoc = doc();
-    if (!registerDoc) throw new Error("The Ottaplay page closed. Try again.");
-    setField(iframe.contentWindow, registerDoc.querySelector("#code"), code);
-    const registerButton = registerDoc.querySelector('button[onclick="register()"]') || registerDoc.querySelector("button.register_need");
-    if (!registerButton) throw new Error("The register button was not found.");
-    registerButton.click();
-    await waitFor(() => {
-      const current = doc();
-      if (!current) return null;
-      const popup = pageError(current);
-      if (popup) throw fatal(popup);
-      const email = current.querySelector("#email_register");
-      if (!email && current.body && current.body.childElementCount) return current;
-      return null;
-    }, 45000, "the new account to sign in", stale);
-    return { nickname, email: mail.address, password };
   }
 
   async function launchGame(game, iframe, stale, { onStep, onText }) {
@@ -1483,20 +1077,40 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     }
   }
 
+  // Ask the Kyro backend for a new Ottaplay account made through Tor. Every
+  // launch uses this path; the browser never makes an account by itself.
+  async function makeTorAccount() {
+    try {
+      const response = await fetch("/api/cloud/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        signal: AbortSignal.timeout(300000)
+      });
+      const data = await response.json().catch(() => null);
+      const account = data && data.account;
+      if (response.ok && account && typeof account.email === "string" && typeof account.password === "string") {
+        return { account: { email: account.email, password: account.password } };
+      }
+      return { error: (data && data.error) || "Could not make a new account through Tor. Check that the cloud service is running, then try again." };
+    } catch (error) {
+      return { error: "Could not reach the cloud service to make a new account through Tor. Check that it is running, then try again." };
+    }
+  }
+
   async function run(game, iframe, session) {
     const stale = () => session !== generation;
     const ui = { onStep: setStep, onText: setText };
-    const pooled = poolEnabled() ? takePooledAccount() : null;
-    if (pooled) {
-      try {
-        await loginAccount(frame, iframe, stale, pooled, ui);
-      } catch (error) {
-        if (stale()) return;
-        console.warn("[kyro] saved account sign-in failed, making a new account:", error?.message || error);
-        await signUp(frame, iframe, stale, ui);
-      }
-    } else {
-      await signUp(frame, iframe, stale, ui);
+    // Use Tor for every account, then sign in and start the game.
+    setText("Making a new account through Tor…");
+    const made = await makeTorAccount();
+    if (stale()) return;
+    if (!made.account) throw new Error(made.error);
+    try {
+      await loginAccount(frame, iframe, stale, made.account, ui);
+    } catch (error) {
+      if (stale()) return;
+      throw new Error((error && error.message) || "Could not sign in with the new Tor account. Try again.");
     }
     await launchGame(game, iframe, stale, ui);
     if (stale()) return;
@@ -1504,9 +1118,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     liveBar.hidden = false;
     liveStartedAt = Date.now();
     liveFrame = iframe;
-    requestCloudFullscreen();
     startPlayerStyling(iframe);
-    armFullscreenRetry(iframe);
     syncFullscreenGuard();
     focusGame(iframe);
   }
@@ -1519,5 +1131,5 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     return true;
   }
 
-  return { start, stop, restart, prepareAccount, savedGame: readActiveGame, isLive: () => Boolean(liveFrame) };
+  return { start, stop, restart, savedGame: readActiveGame, isLive: () => Boolean(liveFrame), isOpen: () => !loader.hidden };
 }

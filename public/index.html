@@ -108,8 +108,7 @@
       <div class="settings-pane" data-pane="cloud">
         <label>Cloud stream quality<select id="cloud-stream-quality"><option value="standard">Standard</option><option value="high">High (uses more resources)</option><option value="veryhigh">Very-High (uses more resources)</option><option value="top">Top (maximum resources)</option></select></label>
         <label class="toggle-row"><span><strong>Adaptive stream quality</strong><small>Lower the selected stream quality when frames drop, and raise it again when the stream is smooth.</small></span><input id="cloud-quality-toggle" type="checkbox" checked /><b></b></label>
-        <label class="toggle-row"><span><strong>Keep a cloud account ready</strong><small>Make an Ottaplay account in the background so the next cloud game signs in faster. This uses Ottaplay sign-up and temporary mail.</small></span><input id="cloud-account-pool-toggle" type="checkbox" checked /><b></b></label>
-        <p class="setting-help">Higher cloud quality uses more bandwidth and server resources. Ottaplay can refuse higher quality on new accounts; the game then stays at Standard. The account pool keeps one spare account for 20 minutes. Changes apply to the next cloud game.</p>
+        <p class="setting-help">Higher cloud quality uses more bandwidth and server resources. Ottaplay can refuse higher quality on new accounts; the game then stays at Standard. Each cloud game makes a new Ottaplay account through Tor when it starts. Changes apply to the next cloud game.</p>
       </div>
       <div class="settings-pane" data-pane="appearance">
         <p class="setting-title">Theme</p>

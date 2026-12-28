@@ -34,12 +34,13 @@ const MAX_ACCOUNT_CREATIONS = 2;
 const ACCOUNT_TIMEOUT_MS = 260000;
 const ACCOUNT_ATTEMPTS = 4;
 // Account pool (stratus-style): pre-made accounts, made at a fixed rate per hour.
-// Nothing is made until a batch of accounts is asked for from the cloud page.
+// Off by default: accounts are made through Tor when a game starts. Set
+// OTTA_ACCOUNT_POOL=1 to keep accounts ready ahead of time.
 const POOL_TARGET = Number(process.env.OTTA_POOL_TARGET || 10);
 const ACCOUNTS_PER_HOUR = Number(process.env.OTTA_ACCOUNTS_PER_HOUR || 20);
 const POOL_SPACING_MS = Number(process.env.OTTA_POOL_SPACING_MS || Math.ceil(3600000 / Math.max(1, ACCOUNTS_PER_HOUR)));
 const POOL_MAX_AGE_MS = Number(process.env.OTTA_POOL_MAX_AGE_MS || 45 * 60 * 1000);
-const POOL_ENABLED = process.env.OTTA_ACCOUNT_POOL !== '0';
+const POOL_ENABLED = process.env.OTTA_ACCOUNT_POOL === '1';
 // Public origin used for "Open game in another window" links.
 const PUBLIC_ORIGIN = (process.env.OTTA_PUBLIC_URL || `http://${HOST}:${PORT}`).replace(/\/$/, '');
 let poolWantedUntil = 0;
@@ -1286,6 +1287,7 @@ app.get('/health', (req, res) => {
 const cloudLog = (message) => log('[cloud] ' + message);
 const cloudManager = createSessionManager({
   config: {
+    poolEnabled: POOL_ENABLED,
     poolTarget: POOL_TARGET,
     accountsPerHour: ACCOUNTS_PER_HOUR,
     poolSpacingMs: POOL_SPACING_MS,
@@ -1340,6 +1342,24 @@ app.get('/api/cloud/health', (req, res) => {
     sessions: cloudManager.reservations.size,
     uptime: process.uptime(),
   });
+});
+
+// Make one new Ottaplay account through Tor for a launch from the Polestar
+// Cloud loader. Only the login details go back to the browser.
+app.post('/api/cloud/account', async (req, res) => {
+  if (activeCreations >= MAX_ACCOUNT_CREATIONS) {
+    return res.status(429).json({ error: 'Another account is being created right now. Try again in about 30 seconds.' });
+  }
+  activeCreations++;
+  try {
+    cloudLog('making an account for a Polestar launch through Tor');
+    const account = await createOttaAccount();
+    res.json({ ok: true, account: { email: account.email, password: account.password, nickname: account.nickname } });
+  } catch (e) {
+    res.status(502).json({ error: friendlyError(e) });
+  } finally {
+    activeCreations = Math.max(0, activeCreations - 1);
+  }
 });
 
 app.get('/api/cloud/games', async (req, res) => {

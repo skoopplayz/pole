@@ -48,7 +48,8 @@ function isFinishedReason(reason) {
 }
 
 function createSessionManager({ createAccount, log = () => {}, servers = () => [], config = {} }) {
-  const POOL_TARGET = Math.max(1, Math.trunc(num(config.poolTarget, 10)));
+  const POOL_ENABLED = config.poolEnabled !== false;
+  const POOL_TARGET = POOL_ENABLED ? Math.max(1, Math.trunc(num(config.poolTarget, 10))) : 0;
   const ACCOUNTS_PER_HOUR = Math.max(1, Math.trunc(num(config.accountsPerHour, 20)));
   const POOL_SPACING_MS = Math.max(0, num(config.poolSpacingMs, 40000));
   const POOL_MAX_AGE_MS = Math.max(60_000, num(config.poolMaxAgeMs, 45 * 60_000));
@@ -76,15 +77,19 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
   function poolStatus() {
     const now = Date.now();
     pruneStamps(now);
-    const ready = pool.filter((a) => now - a.createdAt < POOL_MAX_AGE_MS).length;
+    const ready = POOL_ENABLED ? pool.filter((a) => now - a.createdAt < POOL_MAX_AGE_MS).length : 0;
+    const nextAt = state.retryAt > now
+      ? state.retryAt
+      : (stamps.length >= ACCOUNTS_PER_HOUR ? stamps[0] + ONE_HOUR + 1000 : 0);
     return {
+      enabled: POOL_ENABLED,
       target: POOL_TARGET,
       ready,
       filling: state.filling,
       perHour: ACCOUNTS_PER_HOUR,
       madeLastHour: stamps.length,
       createdTotal: stats.created,
-      nextAttemptInMs: state.retryAt > now ? state.retryAt - now : 0,
+      nextAttemptInMs: Math.max(0, nextAt - now),
       lastError: state.lastError,
     };
   }
@@ -106,6 +111,7 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
   }
 
   function maybeFill() {
+    if (!POOL_ENABLED) return;
     if (state.filling) return;
     if (pool.length >= POOL_TARGET) return;
     if (Date.now() < state.retryAt) return;
@@ -113,7 +119,7 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
   }
 
   async function fillPool() {
-    if (state.filling) return;
+    if (!POOL_ENABLED || state.filling) return;
     state.filling = true;
     try {
       for (;;) {
@@ -156,10 +162,10 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     }
   }
 
-  // Reserve an account for a launch. Uses a pre-made account first. If the
-  // pool is empty, the account is made now (once per hourly allowance).
+  // Reserve an account for a launch. Uses a pre-made account first when the
+  // pool is on. Otherwise the account is made now through Tor.
   async function reserveAccount() {
-    const pooled = takeFromPool();
+    const pooled = POOL_ENABLED ? takeFromPool() : null;
     if (pooled) {
       maybeFill();
       return { ...pooled, pooled: true };
@@ -168,8 +174,9 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     pruneStamps(now);
     if (stamps.length < ACCOUNTS_PER_HOUR) {
       try {
-        const account = await createAccount({ purpose: 'on-demand', deadlineAt: now + 260_000 });
+        const account = await createAccount({ purpose: POOL_ENABLED ? 'on-demand' : 'launch', deadlineAt: now + 260_000 });
         recordCreated();
+        state.lastError = '';
         maybeFill();
         return { ...account, pooled: false };
       } catch (error) {
@@ -596,7 +603,10 @@ function createCloudRouter({
       if (!manager.reservations.has(uuid) || reservation.closing) return;
       if (!account) {
         const p = manager.poolStatus();
-        throw new Error(`No Ottaplay account is ready in the pool and the hourly limit is reached (${p.madeLastHour}/${p.perHour} made this hour). Try again after ${Math.max(1, Math.ceil(p.nextAttemptInMs / 60000))} minute(s).`);
+        const wait = Math.max(1, Math.ceil(p.nextAttemptInMs / 60000));
+        throw new Error(p.enabled
+          ? `No Ottaplay account is ready in the pool and the hourly limit is reached (${p.madeLastHour}/${p.perHour} made this hour). Try again after ${wait} minute(s).`
+          : `The hourly account limit is reached (${p.madeLastHour}/${p.perHour} made this hour). Try again after ${wait} minute(s).`);
       }
       reservation.account = account;
       reservation.sn = account.sn;

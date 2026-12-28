@@ -29,7 +29,7 @@ const searchAnchor = document.createElement("div");
 searchAnchor.className = "search-anchor";
 elements.startSearchForm.before(searchAnchor);
 searchAnchor.append(elements.startSearchForm, elements.suggestions);
-const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", rustWisp: false, searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudStreamQuality: "standard", cloudAccountPool: true, blankNewTab: false };
+const DEFAULT_SETTINGS = { transport: "libcurl", proxyEngine: "scramjet", rustWisp: false, searchEngine: "duckduckgo", wispUrl: "", cloak: false, cloakPreset: "off", theme: "light", glass: true, reducedMotion: false, recents: true, suggestions: true, compactTabs: false, showClock: true, restoreTabs: true, startShortcuts: true, cloudDensity: "comfortable", cloudAdaptiveQuality: true, cloudStreamQuality: "standard", blankNewTab: false };
 function readStored(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function escapeText(value) { return String(value).replace(/[&<>"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[character])); }
 let settings = { ...DEFAULT_SETTINGS, ...readStored("polestar-settings", {}) };
@@ -1499,7 +1499,7 @@ async function toggleFullscreen() { try { if (document.fullscreenElement) await 
 let savingSettings = false;
 async function applySettings() { if (savingSettings) return; const next = { ...settings, transport: document.querySelector("#proxy-transport").value, proxyEngine: document.querySelector("#proxy-engine").value || "scramjet", rustWisp: Boolean(elements.rustWisp?.checked), searchEngine: elements.searchEngine.value, wispUrl: elements.wispUrl.value.trim() || DEFAULT_SETTINGS.wispUrl, cloakPreset: elements.cloakPreset?.value || "off", cloak: (elements.cloakPreset?.value || "off") !== "off", theme: document.querySelector("input[name=theme]:checked").value, glass: elements.glass.checked, reducedMotion: elements.motion.checked, recents: elements.recentsToggle.checked,
   suggestions: document.querySelector("#suggestions-toggle").checked, compactTabs: document.querySelector("#compact-tabs-toggle").checked, showClock: document.querySelector("#clock-toggle").checked,
-  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudStreamQuality: document.querySelector("#cloud-stream-quality").value, cloudAccountPool: document.querySelector("#cloud-account-pool-toggle").checked, blankNewTab: elements.blankTabs.checked };
+  restoreTabs: document.querySelector("#restore-tabs-toggle").checked, startShortcuts: document.querySelector("#start-shortcuts-toggle").checked, cloudDensity: document.querySelector("#cloud-density").value, cloudAdaptiveQuality: document.querySelector("#cloud-quality-toggle").checked, cloudStreamQuality: document.querySelector("#cloud-stream-quality").value, blankNewTab: elements.blankTabs.checked };
   savingSettings = true;
   try {
     if (engineInitialization) await engineInitialization;
@@ -1538,7 +1538,6 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     }
     settings = next;
     localStorage.setItem("polestar-settings", JSON.stringify(settings)); updateDocumentCloak(); renderCloakPresets(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderEnginePicker(); renderToolbarEngine(); renderSettingsProxyEngine(); renderSettingsTransport(); if (elements.settings.open) elements.settings.close();
-    try { kyro?.prepareAccount?.(); } catch {}
     if (engineChanged) {
       updateStatus(engineReady);
       switchProxyEngine();
@@ -1552,7 +1551,7 @@ async function applySettings() { if (savingSettings) return; const next = { ...s
     console.error("Polestar transport switch failed", error);
   } finally { savingSettings = false; }
 }
-function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; if (elements.rustWisp) elements.rustWisp.checked = Boolean(settings.rustWisp); elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-stream-quality").value = settings.cloudStreamQuality; document.querySelector("#cloud-account-pool-toggle").checked = Boolean(settings.cloudAccountPool); document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
+function populateSettings() { document.querySelector("#proxy-transport").value = settings.transport; document.querySelector("#proxy-engine").value = settings.proxyEngine || "scramjet"; if (elements.rustWisp) elements.rustWisp.checked = Boolean(settings.rustWisp); elements.searchEngine.value = settings.searchEngine; elements.wispUrl.value = settings.wispUrl; if (elements.cloakPreset) elements.cloakPreset.value = cloakPresetKey(); renderCloakPresets(); elements.glass.checked = settings.glass; elements.motion.checked = settings.reducedMotion; elements.recentsToggle.checked = settings.recents; document.querySelector("#cloud-quality-toggle").checked = Boolean(settings.cloudAdaptiveQuality); document.querySelector("#cloud-stream-quality").value = settings.cloudStreamQuality; document.querySelector(`input[name=theme][value=${settings.theme}]`).checked = true; renderSettingsTransport(); renderSettingsProxyEngine(); }
 function renderCloakPresets() {
   const container = elements.cloakPresets;
   if (!container) return;
@@ -2746,6 +2745,8 @@ switchTab = function(id) {
   if (document.activeElement !== pageInput) pageInput.value = addressLabel(tab);
   if (!activeFrameIsLoading()) resetPageLoadLine();
   syncPageLoadLine();
+  // Leaving the Cloud page closes its loader so it does not cover other pages.
+  if (current?.internal !== "cloud" && kyro?.isOpen?.()) kyro.stop();
 };
 const internalPanel = document.createElement("section");
 internalPanel.className = "internal-panel";
@@ -2802,7 +2803,6 @@ function openInternal(name) {
   const existing = tabs.find(tab => tab.url === url);
   if (existing) switchTab(existing.id);
   else createTab(url);
-  if (name === "cloud") window.setTimeout(() => { try { kyro.prepareAccount?.(); } catch {} }, 1200);
 }
 function resumeSavedCloudGame() {
   const game = kyro?.savedGame?.();
