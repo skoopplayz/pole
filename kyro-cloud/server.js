@@ -667,7 +667,8 @@ async function createOttaAccountOnce(deadline) {
     let tok = tokenCookie || cookies.find((c) => c.name === 'as_user_token' && /ottaplay\.com$/i.test(c.domain));
     if (!tok || !tok.value) {
       const login = await accountLogin(email, password, Boolean(exitIp));
-      if (login) tok = { value: login };
+      if (login.ok) tok = { value: login.tokenRaw };
+      else throw new Error(login.error || 'Ottaplay rejected the new account login (status 100)');
     }
     if (!tok || !tok.value) throw new Error('Ottaplay rejected the new account login (status 100)');
 
@@ -725,32 +726,67 @@ function torFetch(url, options = {}, ms = 25000) {
   });
 }
 
-async function accountLogin(email, password, viaTor = false) {
+// Log in to Ottaplay and return the session token, or the exact HTTP/status
+// error so callers can show why the sign-in failed.
+async function accountLogin(email, password, viaTor = true) {
+  const body = new URLSearchParams(deviceParams(randomSn(), { email, password, remember: 'false' }));
+  const options = {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      origin: OTTAPLAY,
+      referer: LOGIN_URL,
+      'user-agent': UA,
+      'x-requested-with': 'XMLHttpRequest',
+      accept: 'application/json, text/javascript, */*; q=0.01',
+    },
+    body,
+  };
+  let result;
   try {
-    const body = new URLSearchParams(deviceParams(randomSn(), { email, password, remember: 'false' }));
-    const options = {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        origin: OTTAPLAY,
-        referer: LOGIN_URL,
-        'user-agent': UA,
-        'x-requested-with': 'XMLHttpRequest',
-      },
-      body,
-    };
-    const { res, json } = viaTor
+    result = viaTor
       ? await torFetch(`${OTTAPLAY}/users/emailLogin`, options)
-      : await fetchJsonWithTimeout(`${OTTAPLAY}/users/emailLogin`, options);
-    if (!res.ok || !json || json.status !== 200) return '';
-    let token = (json.data && json.data.user_token) || '';
-    const setCookie = res.headers.get('set-cookie') || '';
-    const match = setCookie.match(/as_user_token=([^;]+)/);
-    if (match) token = match[1];
-    return token;
-  } catch {
-    return '';
+      : await fetchJsonWithTimeout(`${OTTAPLAY}/users/emailLogin`, options, 25000);
+  } catch (e) {
+    const raw = String((e && e.message) || e || 'network error');
+    const timedOut = /timed out|timeout|abort/i.test(raw);
+    return {
+      ok: false,
+      httpStatus: 0,
+      error: `Ottaplay login ${timedOut ? 'timed out' : 'request failed'} through ${viaTor ? 'Tor' : 'the server'} (${raw})`,
+    };
   }
+  const { res, json, text } = result;
+  const httpStatus = Number(res && res.status) || 0;
+  const msg = String((json && (json.msg || (json.data && json.data.msg))) || '').trim().slice(0, 200);
+  if (!res || !res.ok) {
+    return { ok: false, httpStatus, error: `Ottaplay login failed (HTTP ${httpStatus}${msg ? ': ' + msg : ''})` };
+  }
+  if (!json) {
+    const snippet = String(text || '').trim().slice(0, 120);
+    return { ok: false, httpStatus, error: `Ottaplay login returned invalid JSON (HTTP ${httpStatus}${snippet ? ': ' + snippet : ''})` };
+  }
+  if (json.status !== 200) {
+    const appStatus = json.status != null ? json.status : '?';
+    return { ok: false, httpStatus, appStatus, error: `Ottaplay login failed (HTTP ${httpStatus}, status ${appStatus}${msg ? ': ' + msg : ''})` };
+  }
+  let tokenRaw = (json.data && (json.data.user_token || json.data.token)) || '';
+  const setCookie = (res.headers && typeof res.headers.get === 'function' ? res.headers.get('set-cookie') : '') || '';
+  const match = setCookie.match(/as_user_token=([^;,\s]+)/);
+  if (match) tokenRaw = match[1];
+  tokenRaw = String(tokenRaw || '').trim();
+  if (!tokenRaw) {
+    return { ok: false, httpStatus, error: `Ottaplay login returned no session token (HTTP ${httpStatus})` };
+  }
+  return { ok: true, httpStatus, tokenRaw, token: decodeToken(tokenRaw) };
+}
+
+function accountSession(account) {
+  if (!account) return null;
+  const tokenRaw = account.tokenRaw ? String(account.tokenRaw) : '';
+  const token = account.token ? String(account.token) : (tokenRaw ? decodeToken(tokenRaw) : '');
+  if (!token && !tokenRaw) return null;
+  return { token: token || decodeToken(tokenRaw), tokenRaw: tokenRaw || token };
 }
 
 function isHardSignupError(message) {
@@ -1376,7 +1412,7 @@ app.post('/api/cloud/account', async (req, res) => {
   if (pooled) {
     cloudLog(`using a ready pooled account (${cloudManager.poolStatus().ready} left)`);
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, pooled: true, account: { email: pooled.email, password: pooled.password, nickname: pooled.nickname } });
+    return res.json({ ok: true, pooled: true, account: { email: pooled.email, password: pooled.password, nickname: pooled.nickname }, session: accountSession(pooled) });
   }
   const entry = accountQueue.enqueue('launch');
   if (!entry) {
@@ -1395,12 +1431,34 @@ app.post('/api/cloud/account', async (req, res) => {
     const account = await entry.promise;
     finished = true;
     if (entry.job.cancelled || res.writableEnded || res.destroyed) return;
-    res.end(JSON.stringify({ ok: true, account: { email: account.email, password: account.password, nickname: account.nickname } }));
+    res.end(JSON.stringify({ ok: true, account: { email: account.email, password: account.password, nickname: account.nickname }, session: accountSession(account) }));
   } catch (e) {
     finished = true;
     if (entry.job.cancelled || res.writableEnded || res.destroyed) return;
     res.end(JSON.stringify({ ok: false, error: friendlyError(e) }));
   }
+});
+
+// Sign in a saved account through Tor and return its Ottaplay session token.
+// Used by Polestar when the signup token cannot be reused, so the browser does
+// not send a raw login request to Ottaplay over the VPS or VPN IP.
+app.post('/api/cloud/login', async (req, res) => {
+  const email = String((req.body && req.body.email) || '').trim();
+  const password = String((req.body && req.body.password) || '');
+  if (!email || !password) return res.status(400).json({ ok: false, error: 'Email and password are required.' });
+  cloudLog(`signing in ${email} through Tor`);
+  const login = await accountLogin(email, password, true);
+  if (!login.ok) {
+    cloudLog(`sign-in failed for ${email}: ${login.error}`);
+    return res.status(502).json({
+      ok: false,
+      error: login.error,
+      http_status: login.httpStatus || 0,
+      ottaplay_status: login.appStatus,
+    });
+  }
+  cloudLog(`sign-in ok for ${email}`);
+  res.json({ ok: true, session: { token: login.token, tokenRaw: login.tokenRaw } });
 });
 
 // Queue status for a waiting launch (ticket in the query) or the whole queue.

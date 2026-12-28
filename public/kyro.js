@@ -1,5 +1,4 @@
 const OTTAPLAY = "https://www.ottaplay.com";
-const LOGIN_URL = OTTAPLAY + "/login?redirect_uri=" + encodeURIComponent(OTTAPLAY + "/#/platform/cloudgame");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const STEPS = [
@@ -142,20 +141,6 @@ function pageError(doc) {
   } catch {
     return "";
   }
-}
-
-function setField(win, field, value) {
-  if (!field) return;
-  if (win && win.HTMLInputElement) {
-    const descriptor = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value");
-    if (descriptor && descriptor.set) descriptor.set.call(field, value);
-    else field.value = value;
-  } else {
-    field.value = value;
-  }
-  field.dispatchEvent(new win.Event("input", { bubbles: true }));
-  field.dispatchEvent(new win.Event("change", { bubbles: true }));
-  field.dispatchEvent(new win.Event("blur", { bubbles: true }));
 }
 
 function launchError(doc) {
@@ -963,40 +948,127 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     return false;
   }
 
-  // Sign in with the new account that the Kyro backend made through Tor.
-  async function loginAccount(frameObj, iframe, stale, account, { onStep, onText } = {}) {
+  function normalizeSession(session) {
+    if (!session || typeof session !== "object") return null;
+    const token = typeof session.token === "string" ? session.token.trim() : "";
+    const tokenRaw = typeof session.tokenRaw === "string" ? session.tokenRaw.trim() : "";
+    if (!token && !tokenRaw) return null;
+    return { token, tokenRaw };
+  }
+
+  function sessionCookieValue(session) {
+    const clean = normalizeSession(session);
+    if (!clean) return "";
+    if (clean.tokenRaw && /^[A-Za-z0-9._~%+-]+={0,2}$/.test(clean.tokenRaw)) return clean.tokenRaw;
+    if (clean.token) return encodeURIComponent(clean.token);
+    try { return encodeURIComponent(decodeURIComponent(clean.tokenRaw)); } catch { return encodeURIComponent(clean.tokenRaw); }
+  }
+
+  function writeOttaSessionCookie(doc, value) {
+    if (!doc || !value) return false;
+    try { doc.cookie = "as_user_token=" + value + "; path=/; max-age=86400"; } catch {}
+    try { return String(doc.cookie || "").includes("as_user_token="); } catch { return false; }
+  }
+
+  function ottaSignedIn(doc) {
+    try {
+      const app = doc.querySelector("#app");
+      const root = app && app.__vue__;
+      const store = root && root.$store;
+      if (store) {
+        const getters = store.getters || {};
+        if (getters.isLoggedIn) return true;
+        if (getters.getUserInfo && getters.getUserInfo.user_key) return true;
+        const info = store.state && store.state.userInfo;
+        if (info && info.user_key) return true;
+      }
+      const win = doc.defaultView;
+      if (win) {
+        const raw = win.sessionStorage.getItem("userInfo");
+        const cached = raw ? JSON.parse(raw) : null;
+        if (cached && cached.user_key) return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  // Sign in a saved account through Tor on the Kyro backend and hand its
+  // Ottaplay session cookie to the browser. The iframe never posts the login
+  // form or sends a raw login request over the VPS or VPN IP.
+  async function loginOnBackend(account) {
+    const controller = new AbortController();
+    if (accountAbort) { try { accountAbort.abort(); } catch {} }
+    accountAbort = controller;
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 45000);
+    try {
+      const response = await fetch("/api/cloud/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: account.email, password: account.password }),
+        signal: controller.signal,
+        cache: "no-store"
+      });
+      const data = await response.json().catch(() => null);
+      if (response.status === 404) {
+        return { error: "The cloud service is not connected to Polestar. Set KYRO_INTERNAL_URL on the Polestar server, restart it, and check that the Kyro service is running." };
+      }
+      if (response.ok && data && data.ok) {
+        const session = normalizeSession(data.session);
+        if (session) return { session };
+        return { error: "Ottaplay login returned no session token (HTTP " + response.status + ")." };
+      }
+      const detail = data && data.error ? String(data.error) : "";
+      return { error: detail || "Ottaplay login failed (HTTP " + response.status + ")." };
+    } catch (error) {
+      if (timedOut) return { error: "Ottaplay login through Tor timed out." };
+      if (controller.signal.aborted) return { aborted: true };
+      return { error: "Could not reach the cloud service to sign in to Ottaplay (" + ((error && error.message) || "network error") + ")." };
+    } finally {
+      clearTimeout(timeout);
+      if (accountAbort === controller) accountAbort = null;
+    }
+  }
+
+  async function applyOttaSession(frameObj, iframe, stale, session, { onStep, onText } = {}) {
+    const value = sessionCookieValue(session);
+    if (!value) return { ok: false, error: "The cloud service did not send a sign-in session for this account." };
     const doc = () => frameDocument(iframe);
     if (onStep) onStep("open");
     if (onText) onText("Preparing your game…");
-    frameObj.go(LOGIN_URL);
-    const loginDoc = await waitFor(() => {
+    frameObj.go(OTTAPLAY + "/?kyro=session=1");
+    const page = await waitFor(() => {
       const current = doc();
-      if (!current) return null;
-      const email = current.querySelector("#email");
-      const password = current.querySelector("#password");
-      const button = current.querySelector('button[onclick="login()"]');
-      return email && password && button && email.getClientRects().length ? current : null;
-    }, 45000, "the sign-in page", stale);
-    const frameWindow = iframe.contentWindow;
-    if (!frameWindow) throw new Error("The sign-in page closed. Try again.");
-    setField(frameWindow, loginDoc.querySelector("#email"), account.email);
-    setField(frameWindow, loginDoc.querySelector("#password"), account.password);
-    await sleep(150);
-    const loginButton = loginDoc.querySelector('button[onclick="login()"]');
-    if (!loginButton) throw new Error("The sign-in button was not found.");
-    loginButton.click();
-    await waitFor(() => {
+      if (!current || current.readyState === "loading") return null;
+      return current;
+    }, 45000, "the Ottaplay page to open", stale);
+    let wrote = writeOttaSessionCookie(page, value);
+    if (!wrote) {
+      await sleep(400);
       const current = doc();
-      if (!current) return null;
-      if (!current.querySelector("#email")) return current;
-      const toast = current.querySelector(".el-message");
-      const message = toast ? (toast.textContent || "").trim() : "";
-      if (message) throw new Error(message);
-      const popup = pageError(current);
-      if (popup) throw new Error(popup);
-      return null;
-    }, 45000, "the saved account to sign in", stale);
-    if (onText) onText("Preparing your game…");
+      if (current) wrote = writeOttaSessionCookie(current, value);
+    }
+    if (!wrote) return { ok: false, error: "Could not set the Ottaplay sign-in cookie in the browser." };
+    // Let Scramjet persist the cookie to its service worker before the reload.
+    await sleep(500);
+    if (stale()) throw fatal("Cancelled");
+    frameObj.go(OTTAPLAY + "/?kyro=session=2#/platform/cloudgame");
+    const end = Date.now() + 30000;
+    let lastError = "";
+    while (Date.now() < end) {
+      if (stale()) throw fatal("Cancelled");
+      const current = doc();
+      if (current) {
+        if (ottaSignedIn(current)) {
+          if (onText) onText("Preparing your game…");
+          return { ok: true };
+        }
+        const popup = pageError(current);
+        if (popup) lastError = popup;
+      }
+      await sleep(200);
+    }
+    return { ok: false, error: lastError || "Ottaplay did not accept the sign-in session." };
   }
 
   async function start(game) {
@@ -1135,7 +1207,8 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       const data = await response.json().catch(() => null);
       const account = data && data.account;
       if (response.ok && account && typeof account.email === "string" && typeof account.password === "string") {
-        return { account: { email: account.email, password: account.password } };
+        const rawSession = data.session || (account.token || account.tokenRaw ? { token: account.token, tokenRaw: account.tokenRaw } : null);
+        return { account: { email: account.email, password: account.password }, session: normalizeSession(rawSession) };
       }
       return { error: (data && data.error) || "Could not make a new account through Tor. Check that the cloud service is running, then try again." };
     } catch (error) {
@@ -1166,7 +1239,27 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     if (stale() || made.aborted) return;
     if (!made.account) throw new Error(made.error);
     try {
-      await loginAccount(frame, iframe, stale, made.account, ui);
+      let ottaSession = made.session;
+      let fromBackend = false;
+      if (!ottaSession) {
+        if (ui.onText) ui.onText("Signing in through Tor…");
+        const fresh = await loginOnBackend(made.account);
+        if (stale() || fresh.aborted) return;
+        if (!fresh.session) throw new Error(fresh.error || "Ottaplay login failed.");
+        ottaSession = fresh.session;
+        fromBackend = true;
+      }
+      let auth = await applyOttaSession(frame, iframe, stale, ottaSession, ui);
+      if (!auth.ok && !fromBackend) {
+        // The signup token was not accepted. Sign in through Tor on Kyro and retry.
+        if (ui.onText) ui.onText("Signing in through Tor…");
+        const fresh = await loginOnBackend(made.account);
+        if (stale() || fresh.aborted) return;
+        if (!fresh.session) throw new Error(fresh.error || "Ottaplay login failed.");
+        ottaSession = fresh.session;
+        auth = await applyOttaSession(frame, iframe, stale, ottaSession, ui);
+      }
+      if (!auth.ok) throw new Error(auth.error || "Ottaplay did not accept the sign-in session. Try again.");
     } catch (error) {
       if (stale()) return;
       throw new Error((error && error.message) || "Could not sign in with the new Tor account. Try again.");

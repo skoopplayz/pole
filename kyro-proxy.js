@@ -10,7 +10,7 @@ export const kyroProxyRoutes = new Set([
   "GET /kyro/launcher.html", "GET /kyro/launcher.css", "GET /kyro/launcher.js",
   "GET /cloud.html", "GET /api/cloud/health", "GET /api/cloud/games", "GET /api/cloud/pool",
   "GET /api/cloud/account/queue",
-  "POST /api/cloud/account", "POST /api/cloud/session", "POST /api/cloud/game", "POST /api/cloud/ping", "POST /api/cloud/quit",
+  "POST /api/cloud/account", "POST /api/cloud/login", "POST /api/cloud/session", "POST /api/cloud/game", "POST /api/cloud/ping", "POST /api/cloud/quit",
   "POST /api/cloud/release", "POST /api/cloud/pool/start", "POST /api/cloud/pool/want"
 ]);
 
