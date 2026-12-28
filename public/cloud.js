@@ -4,7 +4,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   page.innerHTML = `<header class="cloud-toolbar">
     <div class="cloud-search" role="search"><span class="cloud-search-icon"></span><input type="search" placeholder="Search games…" aria-label="Search cloud games" autocomplete="off"><button class="cloud-search-clear" type="button" aria-label="Clear search" hidden></button></div>
     <div class="cloud-provider">
-      <button class="cloud-provider-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Cloud provider"><img class="cloud-provider-logo" alt="" src="/ottaplay-logo.png"><span>Ottaplay</span></button>
+      <button class="cloud-provider-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Cloud provider"><img class="cloud-provider-logo" alt="" src="/kyro-cloud-logo.png"><span>Kyro Cloud</span></button>
       <div class="cloud-provider-menu" role="listbox" hidden></div>
     </div>
     <div class="cloud-filter"><button class="cloud-filter-trigger" type="button" aria-expanded="false"><span>All games</span></button>
@@ -29,7 +29,7 @@ export function createCloudPage({ request, launch, icon, onRender, startKyro }) 
   providerTrigger.append(icon("chevron-down"));
   const providerMenu = providerControl.querySelector(".cloud-provider-menu");
   const PROVIDERS = [
-    { value: "ottaplay", name: "Ottaplay", logo: "/ottaplay-logo.png" },
+    { value: "ottaplay", name: "Kyro Cloud", logo: "/kyro-cloud-logo.png" },
     { value: "astra", name: "Astra", logo: "/astra-logo.png" },
     { value: "wasmrip", name: "wasm.rip", logo: "/wasmrip-logo.svg" },
     { value: "gmshelf", name: "gmshelf", logo: "/gmshelf-logo.svg" }

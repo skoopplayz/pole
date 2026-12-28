@@ -95,6 +95,38 @@ function finishBootIfReady() {
 }
 
 function updateClock() { const now = new Date(); elements.clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const hour = now.getHours(); elements.greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; }
+// Online count footer: send one browser id while the tab is open.
+const onlineFooter = document.querySelector("#site-footer");
+const onlineCountText = document.querySelector("#online-count");
+let memoryPresenceId = "";
+function newPresenceId() {
+  try { if (crypto.randomUUID) return crypto.randomUUID(); } catch {}
+  try { return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join(""); } catch {}
+  return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+}
+function presenceId() {
+  const key = "polestar-client-id";
+  try {
+    let id = localStorage.getItem(key);
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id || "")) { id = newPresenceId(); localStorage.setItem(key, id); }
+    return id;
+  } catch {
+    if (!memoryPresenceId) memoryPresenceId = newPresenceId();
+    return memoryPresenceId;
+  }
+}
+const presenceClientId = presenceId();
+async function refreshOnlineCount() {
+  if (!onlineFooter || !onlineCountText) return;
+  try {
+    const response = await fetch("/api/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: presenceClientId }), cache: "no-store" });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!Number.isFinite(data.online)) return;
+    onlineCountText.textContent = data.online === 1 ? "1 online" : `${data.online} online`;
+    onlineFooter.hidden = false;
+  } catch {}
+}
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
 function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = internalFromUrl(trimmed); if (internal) return "polestar://" + internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
@@ -1678,7 +1710,7 @@ divider.addEventListener("pointermove", (event) => { if (!divider.hasPointerCapt
 divider.addEventListener("pointerup", () => elements.frames.classList.remove("resizing"));
 divider.addEventListener("lostpointercapture", () => elements.frames.classList.remove("resizing"));
 divider.addEventListener("keydown", (event) => { if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return; event.preventDefault(); const width = parseFloat(elements.frames.style.getPropertyValue("--split-width")) || 50; elements.frames.style.setProperty("--split-width", `${Math.max(25, Math.min(75, width + (event.key === "ArrowLeft" ? -5 : 5)))}%`); });
-updateClock(); setInterval(updateClock, 1000); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderBookmarks(); renderIcons();
+updateClock(); setInterval(updateClock, 1000); void refreshOnlineCount(); setInterval(refreshOnlineCount, 20000); updateDocumentCloak(); applyAppearance(); setStartPlaceholder(); renderRecents(); renderBookmarks(); renderIcons();
 initBackground(elements.startPage);
 const savedTabs = readStored("polestar-tabs", null);
 if (settings.restoreTabs && Array.isArray(savedTabs?.tabs) && savedTabs.tabs.length) {
@@ -1695,7 +1727,7 @@ persistTabs = true;
 renderTabs();
 async function bootPreload() {
   const iconNames = [...new Set([...Object.values(tablerNames), "cloud", "heart"])];
-  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/ottaplay-logo.png", "/dynamo-logo.png", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/bing-logo.svg", "/qwant-logo.png", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
+  const images = ["/polestar-logo.png", "/polestar-logo.svg", "/kyro-cloud-logo.png", "/ottaplay-logo.png", "/dynamo-logo.png", "/google-logo.svg", "/duckduckgo-logo.svg", "/brave-logo.svg", "/bing-logo.svg", "/qwant-logo.png", "/openai-logo.svg", "/anthropic-logo.svg", "/mistral-logo.svg", "/deepseek-logo.svg", "/scramjet-logo.png", "/uv-logo.png", "/invisiproxy-logo.png", "/powermouse-logo.png", "/roblox-logo.png", "/wasmrip-logo.svg", "/gmshelf-logo.svg", "/ottaplay-logo.png", "/ublock-icon.png", "/astra-logo.png", "/cloak/classroom.png", "/cloak/docs.png", "/cloak/canvas.png", "/cloak/quizlet.png", "/cloak/coursera.png", "/fonts/polestar-fonts.css", "/fonts/geist/Geist-Regular.woff2", "/fonts/geist/Geist-SemiBold.woff2", "/fonts/outfit/Outfit-latin.woff2", "/fonts/google-sans/GoogleSans-latin.woff2"];
   const favicons = [];
   const addFavicon = (url) => { if (/^https?:\/\//i.test(url || "")) favicons.push(faviconForUrl(url)); };
   bookmarks.forEach((item) => addFavicon(item.url));

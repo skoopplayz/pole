@@ -114,6 +114,23 @@ app.post("/api/wisp/rust", async (_request, response) => {
   const instance = await ensureRustWisp();
   response.json({ available: Boolean(instance?.ready) });
 });
+// Online count: each open Polestar tab sends its browser id every 20 seconds.
+// An id counts as online while it was seen in the last 70 seconds.
+const onlineClients = new Map();
+const ONLINE_TTL_MS = 70_000;
+function currentOnline(now = Date.now()) {
+  for (const [id, seenAt] of onlineClients) {
+    if (now - seenAt > ONLINE_TTL_MS) onlineClients.delete(id);
+  }
+  return onlineClients.size;
+}
+app.post("/api/presence", express.json({ limit: "1kb" }), (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const id = typeof request.body?.id === "string" ? request.body.id : "";
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) return response.status(400).json({ ok: false });
+  onlineClients.set(id, Date.now());
+  response.json({ ok: true, online: currentOnline() });
+});
 app.get("/api/ottaplay/games", async (_request, response) => {
   try {
     response.set("Cache-Control", "public, max-age=60").json({ games: await ottaplayCatalog() });

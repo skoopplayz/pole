@@ -819,3 +819,30 @@ body[data-theme=light] .ai-model-logo[src$="mistral-logo.svg"] { filter:invert(1
 .lens-shot-hint { position:absolute; top:16px; left:50%; transform:translateX(-50%); padding:8px 14px; border:1px solid var(--chrome-edge); border-radius:999px; background:var(--chrome-panel); color:var(--ink); font-size:12.5px; box-shadow:0 10px 30px #0006; pointer-events:none; }
 .lens-shot-box { position:absolute; border:2px solid #fff; border-radius:2px; box-shadow:0 0 0 9999px #0009; pointer-events:none; }
 .lens-shot-box[hidden] { display:none; }
+
+/* Online count footer at the bottom of the Polestar start page. */
+.site-footer {
+  position:relative; z-index:1; display:flex; align-items:center; justify-content:center; gap:8px;
+  margin-top:auto; padding:18px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  color:var(--muted); font-size:12px; letter-spacing:.01em; text-align:center; user-select:none;
+}
+.site-footer[hidden] { display:none; }
+.site-footer-dot { width:7px; height:7px; flex:none; border-radius:50%; background:#4ade80; box-shadow:0 0 0 3px #4ade8026; }
+body[data-theme=light] .site-footer { color:#6b6b76; }
+
+/* Discord invite button in the bottom right corner of the start page. */
+.discord-button {
+  position:absolute; right:22px; bottom:calc(18px + env(safe-area-inset-bottom, 0px)); z-index:2;
+  display:grid; place-items:center; width:44px; height:44px; border-radius:14px;
+  background:#5865f2; color:#fff; box-shadow:0 8px 22px #5865f24d, inset 0 1px 0 #ffffff30;
+  transition:transform .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.discord-button:hover { background:#4752c4; transform:translateY(-2px); box-shadow:0 10px 26px #5865f266, inset 0 1px 0 #ffffff30; }
+.discord-button:active { transform:translateY(0) scale(.96); }
+.discord-button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.discord-button svg { width:24px; height:24px; display:block; }
+body.reduce-motion .discord-button { transition:none; }
+@media(max-width:700px) {
+  .discord-button { right:14px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); width:40px; height:40px; border-radius:12px; }
+  .discord-button svg { width:22px; height:22px; }
+}
