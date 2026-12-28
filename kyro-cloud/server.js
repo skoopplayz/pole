@@ -666,7 +666,7 @@ async function createOttaAccountOnce(deadline) {
     const cookies = await context.cookies();
     let tok = tokenCookie || cookies.find((c) => c.name === 'as_user_token' && /ottaplay\.com$/i.test(c.domain));
     if (!tok || !tok.value) {
-      const login = await accountLogin(email, password, Boolean(exitIp));
+      const login = await accountLogin(email, password, Boolean(exitIp), sn);
       if (login.ok) tok = { value: login.tokenRaw };
       else throw new Error(login.error || 'Ottaplay rejected the new account login (status 100)');
     }
@@ -728,8 +728,11 @@ function torFetch(url, options = {}, ms = 25000) {
 
 // Log in to Ottaplay and return the session token, or the exact HTTP/status
 // error so callers can show why the sign-in failed.
-async function accountLogin(email, password, viaTor = true) {
-  const body = new URLSearchParams(deviceParams(randomSn(), { email, password, remember: 'false' }));
+async function accountLogin(email, password, viaTor = true, sn = '') {
+  // Ottaplay binds the token to the device sn sent at login. Use the caller's
+  // sn when it is known so the browser can send the same sn with the token.
+  const loginSn = String(sn || '').trim() || randomSn();
+  const body = new URLSearchParams(deviceParams(loginSn, { email, password, remember: 'false' }));
   const options = {
     method: 'POST',
     headers: {
@@ -778,7 +781,7 @@ async function accountLogin(email, password, viaTor = true) {
   if (!tokenRaw) {
     return { ok: false, httpStatus, error: `Ottaplay login returned no session token (HTTP ${httpStatus})` };
   }
-  return { ok: true, httpStatus, tokenRaw, token: decodeToken(tokenRaw) };
+  return { ok: true, httpStatus, tokenRaw, token: decodeToken(tokenRaw), sn: loginSn };
 }
 
 function accountSession(account) {
@@ -786,7 +789,7 @@ function accountSession(account) {
   const tokenRaw = account.tokenRaw ? String(account.tokenRaw) : '';
   const token = account.token ? String(account.token) : (tokenRaw ? decodeToken(tokenRaw) : '');
   if (!token && !tokenRaw) return null;
-  return { token: token || decodeToken(tokenRaw), tokenRaw: tokenRaw || token };
+  return { token: token || decodeToken(tokenRaw), tokenRaw: tokenRaw || token, sn: account.sn ? String(account.sn) : '' };
 }
 
 function isHardSignupError(message) {
@@ -1446,8 +1449,20 @@ app.post('/api/cloud/login', async (req, res) => {
   const email = String((req.body && req.body.email) || '').trim();
   const password = String((req.body && req.body.password) || '');
   if (!email || !password) return res.status(400).json({ ok: false, error: 'Email and password are required.' });
+  // Ottaplay binds the token to sn = md5(navigator.platform + navigator.userAgent + JY-HASH)
+  // when the JY-HASH cookie is set. Polestar sends the browser values so the
+  // token matches the sn the browser sends with the cookie.
+  const explicitSn = String((req.body && req.body.sn) || '').trim();
+  const jyHash = String((req.body && req.body.jyHash) || '').trim();
+  const platform = String((req.body && req.body.platform) || '');
+  const userAgent = String((req.body && req.body.userAgent) || '');
+  const loginSn = /^[a-f0-9]{32}$/i.test(explicitSn)
+    ? explicitSn.toLowerCase()
+    : (jyHash && userAgent
+      ? crypto.createHash('md5').update(platform + userAgent + jyHash).digest('hex')
+      : '');
   cloudLog(`signing in ${email} through Tor`);
-  const login = await accountLogin(email, password, true);
+  const login = await accountLogin(email, password, true, loginSn);
   if (!login.ok) {
     cloudLog(`sign-in failed for ${email}: ${login.error}`);
     return res.status(502).json({
@@ -1458,7 +1473,7 @@ app.post('/api/cloud/login', async (req, res) => {
     });
   }
   cloudLog(`sign-in ok for ${email}`);
-  res.json({ ok: true, session: { token: login.token, tokenRaw: login.tokenRaw } });
+  res.json({ ok: true, session: { token: login.token, tokenRaw: login.tokenRaw, sn: login.sn } });
 });
 
 // Queue status for a waiting launch (ticket in the query) or the whole queue.
