@@ -106,7 +106,7 @@ There is no direct proxy rule for finalwisp in the example configs because Node 
 
 ### VPN exits (wireproxy + WireGuard)
 
-Polestar can send proxied browsing traffic through WireGuard with [wireproxy](https://github.com/windtf/wireproxy). Each VPN exit is a `wireproxy` container on `pole-net` that exposes a SOCKS5 port; Polestar starts one `finalwisp` process per VPN with `--upstream socks5h://… --upstream-trust-dns`. Target sites then see the VPN IP, not the VPS IP. `finalwisp` refuses UDP with an upstream proxy, so WebRTC and cloud game streams stay direct and are not masked. VPN streams fail closed and never fall back to the VPS IP.
+Polestar can send proxied browsing traffic through WireGuard with [wireproxy](https://github.com/windtf/wireproxy). Each VPN exit is a `wireproxy` container on `pole-net` that exposes a SOCKS5 port; Polestar starts one `finalwisp` process per VPN with `--upstream socks5h://… --upstream-trust-dns` through a loopback-only SOCKS5 relay. The relay removes the trailing dot that `finalwisp` adds to remote DNS names (`google.com.` becomes `google.com`) because wireproxy's tunnel DNS does not resolve the dotted form. Target sites then see the VPN IP, not the VPS IP. `finalwisp` refuses UDP with an upstream proxy, so WebRTC and cloud game streams stay direct and are not masked. VPN streams fail closed and never fall back to the VPS IP.
 
 1. Put a WireGuard config from your VPN provider in a folder, for example `/opt/wireproxy/us/wg.conf`. The config needs `AllowedIPs = 0.0.0.0/0, ::/0` and a `DNS =` line for `socks5h` lookups.
 2. Add `/opt/wireproxy/us/config` (see [`deploy/vpn/wireproxy.conf.example`](deploy/vpn/wireproxy.conf.example)) with `WGConfig = /etc/wireproxy/wg.conf` and `[Socks5] BindAddress = 0.0.0.0:25344`.

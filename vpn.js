@@ -277,15 +277,252 @@ export async function probeProxyExitIp(proxyUrl, { host = "api.ipify.org", path 
   throw new Error("The VPN exit check did not return an IP address.");
 }
 
+class BufferedSocketReader {
+  constructor(socket) {
+    this.socket = socket;
+    this.buffer = Buffer.alloc(0);
+    this.waiter = null;
+    this.failure = null;
+    this.onData = (chunk) => {
+      if (this.failure) return;
+      this.buffer = Buffer.concat([this.buffer, chunk]);
+      this.pump();
+    };
+    this.onError = (error) => this.abort(new Error(error?.message || "Socket error during SOCKS5 handshake."));
+    this.onEnd = () => this.abort(new Error("Socket ended during SOCKS5 handshake."));
+    this.onClose = () => this.abort(new Error("Socket closed during SOCKS5 handshake."));
+    socket.on("data", this.onData);
+    socket.on("error", this.onError);
+    socket.on("end", this.onEnd);
+    socket.on("close", this.onClose);
+  }
+
+  pump() {
+    if (!this.waiter || this.buffer.length < this.waiter.n) return;
+    const waiter = this.waiter;
+    this.waiter = null;
+    waiter.resolve(this.take(waiter.n));
+  }
+
+  take(n) {
+    const value = this.buffer.subarray(0, n);
+    this.buffer = this.buffer.subarray(n);
+    return value;
+  }
+
+  abort(error) {
+    if (this.failure) return;
+    this.failure = error;
+    if (this.waiter) {
+      const waiter = this.waiter;
+      this.waiter = null;
+      waiter.reject(error);
+    }
+  }
+
+  read(n) {
+    if (this.failure) return Promise.reject(this.failure);
+    if (this.buffer.length >= n) return Promise.resolve(this.take(n));
+    return new Promise((resolve, reject) => {
+      this.waiter = { n, resolve, reject };
+    });
+  }
+
+  // Remove handshake listeners and return any bytes already read past the reply.
+  detach() {
+    this.socket.off("data", this.onData);
+    this.socket.off("error", this.onError);
+    this.socket.off("end", this.onEnd);
+    this.socket.off("close", this.onClose);
+    const rest = this.buffer;
+    this.buffer = Buffer.alloc(0);
+    this.waiter = null;
+    return rest;
+  }
+}
+
+function socksReply(code) {
+  return Buffer.from([5, code >= 1 && code <= 8 ? code : 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+}
+
+// finalwisp sends fully qualified names with a trailing dot to socks5h exits
+// (google.com.). wireproxy resolves names with gVisor's tunnel DNS, which does
+// not accept the trailing dot. This small local SOCKS5 relay accepts finalwisp's
+// request, removes trailing dots, and forwards the request to the real proxy
+// (wireproxy) with its optional username/password. DNS still resolves inside
+// the VPN, and the proxy never sees the VPS IP.
+async function handleNormalizerClient(client, upstreamProxyUrl) {
+  const proxy = new URL(upstreamProxyUrl);
+  const upstreamHost = proxy.hostname.replace(/^\[|\]$/g, "");
+  const upstreamPort = Number(proxy.port || 1080);
+  const username = proxy.username ? decodeURIComponent(proxy.username) : "";
+  const password = proxy.password ? decodeURIComponent(proxy.password) : "";
+  const hasAuth = Boolean(username || password);
+  let upstream = null;
+  let clientReader = null;
+  let upstreamReader = null;
+  let linked = false;
+  let requestReceived = false;
+  const timer = setTimeout(() => {
+    try { client.destroy(); } catch {}
+    try { upstream?.destroy(); } catch {}
+  }, 12_000);
+  try {
+    if (username.length > 255 || password.length > 255) throw new Error("VPN proxy credentials are too long.");
+    client.setNoDelay(true);
+    clientReader = new BufferedSocketReader(client);
+    const greeting = await clientReader.read(2);
+    if (greeting[0] !== 5) { client.destroy(); return; }
+    const methods = await clientReader.read(greeting[1]);
+    if (!methods.includes(0)) { client.end(Buffer.from([5, 0xff])); return; }
+    client.write(Buffer.from([5, 0]));
+    const head = await clientReader.read(4);
+    if (head[0] !== 5 || head[2] !== 0) { client.end(socksReply(1)); return; }
+    const command = head[1];
+    const addressType = head[3];
+    let targetType;
+    let targetBytes;
+    if (addressType === 1) {
+      targetType = 1;
+      targetBytes = await clientReader.read(4);
+    } else if (addressType === 4) {
+      targetType = 4;
+      targetBytes = await clientReader.read(16);
+    } else if (addressType === 3) {
+      const length = await clientReader.read(1);
+      const rawName = await clientReader.read(length[0]);
+      const host = rawName.toString("utf8").replace(/\.+$/, "");
+      if (!host || Buffer.byteLength(host) > 255) { requestReceived = true; client.end(socksReply(1)); return; }
+      targetType = 3;
+      targetBytes = Buffer.from(host);
+    } else {
+      requestReceived = true;
+      client.end(socksReply(8));
+      return;
+    }
+    const portBytes = await clientReader.read(2);
+    requestReceived = true;
+    if (command !== 1) { client.end(socksReply(7)); return; }
+
+    upstream = net.connect({ host: upstreamHost, port: upstreamPort });
+    upstream.setNoDelay(true);
+    await new Promise((resolve, reject) => {
+      const onConnect = () => { upstream.off("error", onError); resolve(); };
+      const onError = (error) => { upstream.off("connect", onConnect); reject(error); };
+      upstream.once("connect", onConnect);
+      upstream.once("error", onError);
+    });
+    upstreamReader = new BufferedSocketReader(upstream);
+    const offered = hasAuth ? [0, 2] : [0];
+    upstream.write(Buffer.from([5, offered.length, ...offered]));
+    const upstreamGreeting = await upstreamReader.read(2);
+    if (upstreamGreeting[0] !== 5) throw new Error("The VPN proxy sent an invalid SOCKS5 reply.");
+    if (upstreamGreeting[1] === 2) {
+      if (!hasAuth) throw new Error("The VPN proxy requires a username and password.");
+      const user = Buffer.from(username);
+      const pass = Buffer.from(password);
+      upstream.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([pass.length]), pass]));
+      const authReply = await upstreamReader.read(2);
+      if (authReply[1] !== 0) throw new Error("The VPN proxy rejected its username or password.");
+    } else if (upstreamGreeting[1] !== 0) {
+      throw new Error("The VPN proxy refused the SOCKS5 login.");
+    }
+    const request = targetType === 3
+      ? Buffer.concat([Buffer.from([5, 1, 0, 3, targetBytes.length]), targetBytes, portBytes])
+      : Buffer.concat([Buffer.from([5, 1, 0, targetType]), targetBytes, portBytes]);
+    upstream.write(request);
+    const replyHead = await upstreamReader.read(4);
+    if (replyHead[0] !== 5) throw new Error("The VPN proxy sent an invalid SOCKS5 connect reply.");
+    const reply = replyHead[1];
+    const replyType = replyHead[3];
+    let consume;
+    if (replyType === 1) consume = 6;
+    else if (replyType === 4) consume = 18;
+    else if (replyType === 3) {
+      const length = await upstreamReader.read(1);
+      consume = length[0] + 2;
+    } else throw new Error("The VPN proxy used an unknown address type.");
+    await upstreamReader.read(consume);
+    if (reply !== 0) { client.end(socksReply(reply)); return; }
+
+    const clientRest = clientReader.detach();
+    const upstreamRest = upstreamReader.detach();
+    clientReader = null;
+    upstreamReader = null;
+    linked = true;
+    let closed = false;
+    const closeBoth = () => {
+      if (closed) return;
+      closed = true;
+      try { client.destroy(); } catch {}
+      try { upstream.destroy(); } catch {}
+    };
+    client.on("error", closeBoth);
+    upstream.on("error", closeBoth);
+    client.on("close", closeBoth);
+    upstream.on("close", closeBoth);
+    client.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+    if (clientRest.length) upstream.write(clientRest);
+    if (upstreamRest.length) client.write(upstreamRest);
+    if (client.readableEnded) upstream.end();
+    else if (upstream.readableEnded) client.end();
+    else {
+      client.pipe(upstream);
+      upstream.pipe(client);
+    }
+  } catch {
+    if (!client.destroyed) {
+      if (requestReceived) { try { client.end(socksReply(1)); } catch { client.destroy(); } }
+      else client.destroy();
+    }
+  } finally {
+    clearTimeout(timer);
+    if (!linked) {
+      try { clientReader?.detach(); } catch {}
+      try { upstreamReader?.detach(); } catch {}
+      try { upstream?.destroy(); } catch {}
+    }
+  }
+}
+
+// Start a loopback-only SOCKS5 relay that strips trailing dots from request
+// hostnames before forwarding to the configured VPN proxy.
+export function startSocks5Normalizer(upstreamProxyUrl) {
+  return new Promise((resolve, reject) => {
+    const sockets = new Set();
+    const server = net.createServer((client) => {
+      sockets.add(client);
+      client.once("close", () => sockets.delete(client));
+      void handleNormalizerClient(client, upstreamProxyUrl);
+    });
+    const onListenError = (error) => reject(error);
+    server.once("error", onListenError);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", onListenError);
+      const { port } = server.address();
+      resolve({
+        url: `socks5h://127.0.0.1:${port}`,
+        port,
+        close() {
+          for (const socket of sockets) { try { socket.destroy(); } catch {} }
+          return new Promise((done) => { try { server.close(() => done()); } catch { done(); } });
+        }
+      });
+    });
+  });
+}
+
 export function createVpnManager({
   profiles = [],
   startWisp = (options) => startRustWisp(options),
   probeExit = (proxy) => probeProxyExitIp(proxy),
+  startNormalizer = (proxy) => startSocks5Normalizer(proxy),
   logger = console
 } = {}) {
   const entries = new Map(profiles.map((profile) => [profile.id, {
     profile,
     instance: null,
+    normalizer: null,
     promise: null,
     ip: "",
     ipCheckedAt: 0,
@@ -311,12 +548,15 @@ export function createVpnManager({
     if (!entry.promise) {
       entry.error = "";
       entry.promise = Promise.resolve()
-        .then(() => startWisp({
-          upstream: entry.profile.proxy,
-          label: `vpn:${entry.profile.id}`,
-          workers: 1,
-          memBudget: "192M"
-        }))
+        .then(async () => {
+          if (!entry.normalizer) entry.normalizer = await startNormalizer(entry.profile.proxy);
+          return startWisp({
+            upstream: entry.normalizer.url,
+            label: `vpn:${entry.profile.id}`,
+            workers: 1,
+            memBudget: "192M"
+          });
+        })
         .then((instance) => {
           entry.instance = instance?.ready ? instance : null;
           if (!entry.instance) entry.error = entry.error || (hasRustWispBinary() ? "Rust Wisp could not start for this VPN." : "Rust Wisp (finalwisp) is not installed on this server.");
@@ -369,6 +609,8 @@ export function createVpnManager({
   function stopAll() {
     for (const entry of entries.values()) {
       try { entry.instance?.stop?.(); } catch {}
+      try { const closing = entry.normalizer?.close?.(); if (closing?.catch) closing.catch(() => {}); } catch {}
+      entry.normalizer = null;
     }
   }
 
