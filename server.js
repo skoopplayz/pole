@@ -1033,12 +1033,13 @@ app.get("/api/favicon", async (request, response) => {
 });
 
 app.get("/health", (_request, response) => {
+  const rustWispReady = Boolean(rustWisp?.ready);
   response.json({
     name: "Polestar",
     wisp: "/wisp/",
-    wispBackend: "wisp-js",
+    wispBackend: rustWispReady ? "finalwisp" : "wisp-js",
     rustWispAvailable: hasRustWispBinary(),
-    rustWispRunning: Boolean(rustWisp?.ready),
+    rustWispRunning: rustWispReady,
     status: "ready"
   });
 });
