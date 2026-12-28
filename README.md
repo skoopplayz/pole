@@ -63,7 +63,7 @@ Set a strong `BARE_TOKEN` environment variable to enable the separate TOMP Bare 
 
 The Chrome Web Store link opens the catalog in Polestar. A web page cannot install or execute Chrome extensions; supporting extension APIs requires a separate browser runtime. [Chemical](https://github.com/chemicaljs/chemical) is a separate Svelte proxy application, not a Chrome extension runtime.
 
-A vertical-tab browser shell using Scramjet 2.1.0, Libcurl (default) or Epoxy transports, and a Node (wisp-js) Wisp backend with an optional Rust (finalwisp) backend that users can turn on in Settings. Requires a long-running Node server or Docker container, not static hosting or short-lived serverless functions.
+A vertical-tab browser shell using Scramjet 2.1.0, Libcurl (default) or Epoxy transports, and a Node (wisp-js) Wisp backend with a Rust (finalwisp) backend that is the default when installed. Requires a long-running Node server or Docker container, not static hosting or short-lived serverless functions.
 
 ## Run locally
 
@@ -88,19 +88,19 @@ docker run --rm -p 8080:8080 polestar
 | `PORT` | `8080` | HTTP and WebSocket listen port; honors platform-assigned ports. |
 | `HOST` | `0.0.0.0` | Bind address; keep this for containers. |
 | `WISP_URL` | unset | Optional public `wss://your-wisp.example/wisp/` endpoint for new profiles. Never put secrets here: this value is sent to the browser. |
-| `RUST_WISP_BIN` | `bin/finalwisp` or `/usr/local/bin/finalwisp` if present | Path to a [finalwisp](https://github.com/theogbob/finalwisp) Rust Wisp binary. finalwisp is off by default. When a user turns on **Settings → General → Use Rust Wisp**, Polestar starts it on `127.0.0.1` on demand and tunnels `/wisp-rust/` upgrades to it. Without it, the bundled wisp-js server handles both paths. |
+| `RUST_WISP_BIN` | `bin/finalwisp` or `/usr/local/bin/finalwisp` if present | Path to a [finalwisp](https://github.com/theogbob/finalwisp) Rust Wisp binary. finalwisp is on by default in Settings when the binary is present. Polestar starts it on `127.0.0.1` at boot and tunnels `/wisp-rust/` upgrades to it. Without it, the bundled wisp-js server handles both paths. |
 | `RUST_WISP_PORT` | unset (random port) | Fixed finalwisp TCP port on `127.0.0.1`. |
 | `RUST_WISP_SOCKET` | unset (temp socket) | Fixed finalwisp Unix socket path. |
 
-With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automatically choosing `wss://` on HTTPS and `ws://` on localhost. No hard-coded third-party demo server is required. Existing saved settings are preserved: choose **Settings → General → Use this host’s Wisp → Save changes** to migrate an older profile. A custom endpoint must actually implement Wisp, allow your origin, and accept TCP streams. Use its exact path; trailing slashes are normalized. Both transports require an endpoint without query parameters or embedded credentials. The **Use Rust Wisp** toggle applies only to the current host’s Wisp endpoint (`/wisp-rust/`) and is off by default.
+With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automatically choosing `wss://` on HTTPS and `ws://` on localhost. No hard-coded third-party demo server is required. Existing saved settings are preserved: choose **Settings → General → Use this host’s Wisp → Save changes** to migrate an older profile. A custom endpoint must actually implement Wisp, allow your origin, and accept TCP streams. Use its exact path; trailing slashes are normalized. Both transports require an endpoint without query parameters or embedded credentials. The **Use Rust Wisp** toggle applies only to the current host’s Wisp endpoint (`/wisp-rust/`) and is on by default when finalwisp is available; saved profiles keep their own setting.
 
-`GET /health` is a process health check, not proof an external Wisp server or destination website is reachable. It reports `wispBackend: "wisp-js"`, `rustWispAvailable`, and `rustWispRunning`. `GET /api/config` provides only the public default endpoint. Both transports and their WASM assets are served locally under `/epoxy/` and `/libcurl/`.
+`GET /health` is a process health check, not proof an external Wisp server or destination website is reachable. It reports `wispBackend: "wisp-js"`, `rustWispAvailable`, and `rustWispRunning`. `GET /api/config` provides only the public default endpoint. Both transports and their WASM assets are served locally under `/epoxy/` and `/libcurl/`. Vendor files under `/scram/`, `/stomp/`, `/uv/`, `/baremux/`, `/utils/`, `/controller/`, `/libcurl/`, `/epoxy/`, `/lucide/`, `/tabler/` and `/fonts/geist/` send a 7-day cache header; files in `public/` such as `app.js` and `kyro.js` stay on revalidate.
 
 ### Reverse proxy (Nginx or Caddy)
 
-Put Nginx or Caddy in front of Node and send all HTTP and WebSocket requests to `127.0.0.1:8080`. Node serves wisp-js on `/wisp/` by default and handles `/wisp-rust/` for users who turn on Rust Wisp. Use [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile) as the starting point, and set your domain and TLS paths in the proxy. The Caddy example uses `flush_interval -1` and HTTP/1.1 to Node so Wisp, Scramjet and cloud game streams and WebSocket signaling are not buffered.
+Put Nginx or Caddy in front of Node and send all HTTP and WebSocket requests to `127.0.0.1:8080`. Node serves wisp-js on `/wisp/` and finalwisp on `/wisp-rust/` (the default when finalwisp is installed). Use [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile) as the starting point, and set your domain and TLS paths in the proxy. The Caddy example uses `flush_interval -1` and HTTP/1.1 to Node so Wisp, Scramjet and cloud game streams and WebSocket signaling are not buffered.
 
-There is no direct proxy rule for finalwisp in the example configs because finalwisp starts only when a user enables Rust Wisp. Node tunnels `/wisp-rust/` to finalwisp on `127.0.0.1` or its Unix socket. Check `GET /health` for `rustWispRunning` after a user enables the setting.
+There is no direct proxy rule for finalwisp in the example configs because Node tunnels `/wisp-rust/` to finalwisp on `127.0.0.1` or its Unix socket. Check `GET /health` for `rustWispRunning` after a user enables the setting.
 
 ### 10 Gbps VPS tuning (4 cores, 8 GB RAM, 10 Gigabit port)
 
@@ -118,21 +118,21 @@ This hardware is enough for finalwisp, but the network path must also be tuned. 
 
    `sysctl net.ipv4.tcp_congestion_control` must print `bbr`. Wisp sends every browser tab over one TCP connection, so CUBIC's slow restart after idle can lower speed a lot. finalwisp enables BBR per connection when `tcp_bbr` is loaded. Polestar logs a warning when Rust Wisp starts if BBR is missing on Linux.
 2. Put Nginx or Caddy in front with [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile). For Nginx, also set `worker_processes auto;`, `worker_rlimit_nofile 1048576;`, `worker_connections 65535;`, and `multi_accept on;` in the main `nginx.conf`. Raise the Docker file descriptor limit with `--ulimit nofile=1048576:1048576`.
-3. To use Rust Wisp, install finalwisp (the Docker image includes it), then turn on **Settings → General → Use Rust Wisp**. finalwisp uses one worker per CPU (4 here), an automatic memory budget (half of host RAM, about 4 GB), and `--max-streams-per-conn 4096`. Keep those defaults unless you need a change.
+3. Rust Wisp is the default in Settings. Install finalwisp (the Docker image includes it); if the toggle is off in a saved profile, turn on **Settings → General → Use Rust Wisp**. finalwisp uses one worker per CPU (4 here), an automatic memory budget (half of host RAM, about 4 GB), and `--max-streams-per-conn 4096`. Keep those defaults unless you need a change.
 4. Test the raw server port and the proxy separately. A native download on the VPS checks the 10 Gigabit port:
 
    ```sh
    curl -sS -o /dev/null --max-time 15 -w '%{speed_download}\n' 'https://speed.cloudflare.com/__down?bytes=200000000' | awk '{printf "%.1f Mbps\n", $1*8/1000000}'
    ```
 
-   Then test in Polestar with a new tab. If the native test is fast but Polestar is slow, the limit is in the browser connection or CPU, not the port. Speedtest.net opens several connections, but they all share one Wisp WebSocket per browser tab, and Epoxy does TLS in browser WebAssembly. Libcurl is the default. Test both Libcurl and Epoxy, turn on Rust Wisp for comparison, close other tabs and heavy extensions, and check client CPU during the test. One browser tab will not reach 10 Gbps; the port is shared and the browser side adds work.
+   Then test in Polestar with a new tab. If the native test is fast but Polestar is slow, the limit is in the browser connection or CPU, not the port. Speedtest.net opens several connections, but they all share one Wisp WebSocket per browser tab, and Epoxy does TLS in browser WebAssembly. Libcurl is the default. Test both Libcurl and Epoxy, turn Rust Wisp off for comparison, close other tabs and heavy extensions, and check client CPU during the test. One browser tab will not reach 10 Gbps; the port is shared and the browser side adds work.
 5. Watch the 4000 GB monthly allowance: at a steady 10 Gbps it lasts about 53 minutes. Over 30 days, 4000 GB averages about 12.3 Mbps, so the 10 Gigabit port is a peak rate, not a sustained allowance. Check the provider's fair-use and throttling rules if speed stays near 25 Mbps after tuning.
 
 ## Rust Wisp and proxy speed
 
-Polestar uses the bundled wisp-js server for `/wisp/` by default. [finalwisp](https://github.com/theogbob/finalwisp) is an optional Rust Wisp server. The Docker image downloads finalwisp v2.1.0 for Linux x86_64 during the build with `node scripts/fetch-finalwisp.mjs`. On macOS or ARM, build or download a Rust Wisp binary and point `RUST_WISP_BIN` at it.
+Polestar uses the bundled wisp-js server for `/wisp/` as a fallback. [finalwisp](https://github.com/theogbob/finalwisp) is the default Rust Wisp server when it is installed. The Docker image downloads finalwisp v2.1.0 for Linux x86_64 during the build with `node scripts/fetch-finalwisp.mjs`. On macOS or ARM, build or download a Rust Wisp binary and point `RUST_WISP_BIN` at it.
 
-finalwisp is off by default. When a user opens **Settings → General** and turns on **Use Rust Wisp**, the browser asks the server to start finalwisp and then uses `/wisp-rust/`. If no binary is available, Polestar keeps wisp-js and the toggle stays off. The setting applies to the current browser profile; other profiles keep using wisp-js.
+finalwisp is the default setting. The server starts it at boot, and the browser uses `/wisp-rust/`; if finalwisp is not running yet, the browser asks the server to start it. If no binary is available, Polestar keeps wisp-js and the toggle turns off. The setting applies to the current browser profile; saved profiles keep their own value.
 
 When finalwisp starts, Polestar runs it on `127.0.0.1` with `--preset none` (no rate limits), one worker per CPU, and finalwisp's auto-tuned speed defaults (BBR, zero-copy, UDP GRO/GSO). It also opens a Unix socket, and Node tunnels `/wisp-rust/` upgrades over that socket with 1 MiB socket buffers when finalwisp supports it. The wisp-js server raises its Wisp upload window (`wisp.options.send_buffer_size = 512`), and the HTTP server uses 1 MiB socket buffers with TCP keepalive. Scramjet, Ultraviolet, PowerMouse, and WebBlox use the selected Wisp backend. `GET /health` reports default `wispBackend: "wisp-js"` plus `rustWispAvailable` and `rustWispRunning`.
 

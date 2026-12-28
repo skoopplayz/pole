@@ -41,8 +41,8 @@ const isGmshelfGamePath = (requestPath) => /^\/(?:seraph|truffled|ugs|ckv|covers
 const dynamoProxy = dynamo({ base: "/dynamo/", impersonate: false, turn: false });
 let rustWisp = null;
 let rustWispPromise = null;
-// finalwisp is opt-in from Settings. Start it only when a browser requests
-// /wisp-rust/, so the default wisp-js path does not spawn an extra process.
+// finalwisp is the default backend in Settings. Start it when the server boots
+// or when a browser requests /wisp-rust/.
 function ensureRustWisp() {
   if (rustWisp?.ready) return Promise.resolve(rustWisp);
   if (!rustWispPromise) {
@@ -79,17 +79,22 @@ app.use((request, response, next) => {
   next();
 });
 
-app.use("/scram/", express.static(scramjetPath));
-app.use("/stomp/", express.static(stompPath));
-app.use("/uv/", express.static(uvPath));
-app.use("/baremux/", express.static(dirOf("@mercuryworkshop/bare-mux")));
-app.use("/utils/", express.static(dirOf("@mercuryworkshop/scramjet-utils")));
-app.use("/controller/", express.static(dirOf("@mercuryworkshop/scramjet-controller")));
-app.use("/libcurl/", express.static(dirOf("@mercuryworkshop/libcurl-transport")));
-app.use("/epoxy/", express.static(dirOf("@mercuryworkshop/epoxy-transport")));
-app.use("/lucide/", express.static(path.join(dirOf("lucide"), "..", "umd")));
-app.use("/tabler/", express.static(path.join(__dirname, "node_modules/@tabler/icons/icons/outline")));
-app.use("/fonts/geist/", express.static(path.join(__dirname, "node_modules/geist/dist/fonts/geist-sans")));
+// Vendor libraries change only when the app is rebuilt, so browsers may keep
+// them for 7 days. Files in public/ (app.js, kyro.js and the rest) stay on
+// revalidate with maxAge 0.
+const VENDOR_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
+const vendorStatic = (dir) => express.static(dir, { maxAge: VENDOR_CACHE_MS });
+app.use("/scram/", vendorStatic(scramjetPath));
+app.use("/stomp/", vendorStatic(stompPath));
+app.use("/uv/", vendorStatic(uvPath));
+app.use("/baremux/", vendorStatic(dirOf("@mercuryworkshop/bare-mux")));
+app.use("/utils/", vendorStatic(dirOf("@mercuryworkshop/scramjet-utils")));
+app.use("/controller/", vendorStatic(dirOf("@mercuryworkshop/scramjet-controller")));
+app.use("/libcurl/", vendorStatic(dirOf("@mercuryworkshop/libcurl-transport")));
+app.use("/epoxy/", vendorStatic(dirOf("@mercuryworkshop/epoxy-transport")));
+app.use("/lucide/", vendorStatic(path.join(dirOf("lucide"), "..", "umd")));
+app.use("/tabler/", vendorStatic(path.join(__dirname, "node_modules/@tabler/icons/icons/outline")));
+app.use("/fonts/geist/", vendorStatic(path.join(__dirname, "node_modules/geist/dist/fonts/geist-sans")));
 app.get("/api/config", (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   // KYRO_INTERNAL_URL wins so the launcher always runs through the Polestar proxy when set.
@@ -1070,8 +1075,8 @@ wisp.options.wisp_version = 2;
 wisp.options.allow_udp_streams = true;
 // Larger Wisp flow-control window for uploads on the wisp-js fallback.
 wisp.options.send_buffer_size = 512;
-// /wisp/ always uses wisp-js by default. /wisp-rust/ starts finalwisp on
-// demand when a user turns on "Use Rust Wisp" in Settings.
+// /wisp/ uses wisp-js as the fallback. /wisp-rust/ uses finalwisp, which the
+// browser picks by default when it is installed.
 const sockets = new Set();
 server.on("connection", (socket) => {
   socket.setNoDelay(true);
@@ -1115,7 +1120,9 @@ server.on("upgrade", async (request, socket, head) => {
 
 server.listen(port, host, () => {
   console.log(`✦ Polestar is ready at http://localhost:${port}`);
-  console.log(`  Polestar listening on ${host}:${port}; Wisp mounted at /wisp/ (wisp-js default); Rust Wisp is opt-in from Settings`);
+  console.log(`  Polestar listening on ${host}:${port}; Wisp at /wisp/ (wisp-js) and /wisp-rust/ (finalwisp, default when installed)`);
+  // Rust Wisp is the default now, so start finalwisp now instead of on the first page load.
+  if (hasRustWispBinary()) void ensureRustWisp();
 });
 
 function shutdown() {
