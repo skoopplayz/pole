@@ -90,26 +90,26 @@
       </div></section>
     </main>
     <div class="vpn-popover" id="vpn-popover" role="dialog" aria-label="VPN server" data-status="off" hidden>
-      <div class="vpn-summary">
-        <div class="vpn-summary-main"><strong id="vpn-provider">Direct</strong><span id="vpn-ip">No VPN</span></div>
-        <div class="vpn-summary-icons" aria-hidden="true">
-          <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
-          <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="1.6"/><rect x="4" y="14" width="16" height="6" rx="1.6"/><path d="M8 7h.01M8 17h.01"/></svg></span>
-        </div>
-        <div class="vpn-summary-side"><strong id="vpn-location">This server</strong><span id="vpn-status-label">Not connected</span><button type="button" id="vpn-change-server" class="vpn-change-link">Change Server</button></div>
+      <div class="vpn-topbar">
+        <button type="button" id="vpn-change-server" class="vpn-top-action" aria-expanded="false" aria-controls="vpn-view-list">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10M14 4l3 3-3 3M17 17H7M10 20l-3-3 3-3"/></svg>
+          <span>Change Server</span>
+        </button>
       </div>
       <p class="vpn-error" id="vpn-error" role="alert" hidden></p>
-      <div class="vpn-server-panel" id="vpn-server-panel">
-        <label class="vpn-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg><input id="vpn-search-input" type="search" placeholder="Search VPN servers" aria-label="Search VPN servers" autocomplete="off" spellcheck="false"></label>
-        <div class="vpn-server-list" id="vpn-server-list" role="listbox" aria-label="VPN servers"></div>
-      </div>
-      <div class="vpn-connections">
-        <span class="vpn-connections-label">Connections</span>
-        <div class="vpn-mode-row">
-          <button type="button" id="vpn-mode-vpn" class="vpn-mode-button" aria-pressed="false">VPN</button>
-          <span class="vpn-circle-icon vpn-mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14m-3-3 3 3-3 3M19 16H5m3-3-3 3 3 3"/></svg></span>
-          <button type="button" id="vpn-mode-direct" class="vpn-mode-button" aria-pressed="true">Direct</button>
+      <div class="vpn-view vpn-view-main" id="vpn-view-main">
+        <button type="button" class="vpn-go" id="vpn-go" aria-label="Connect VPN"><span>GO</span></button>
+        <div class="vpn-summary">
+          <div class="vpn-summary-main"><strong id="vpn-provider">Direct</strong><span id="vpn-ip">No VPN</span></div>
+          <div class="vpn-summary-icons" aria-hidden="true">
+            <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.9-3.5 4-5.5 8-5.5s7.1 2 8 5.5"/></svg></span>
+            <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="6" rx="1.6"/><rect x="4" y="14" width="16" height="6" rx="1.6"/><path d="M8 8h.01M8 17h.01"/></svg></span>
+          </div>
+          <div class="vpn-summary-side"><strong id="vpn-location">This server</strong></div>
         </div>
+      </div>
+      <div class="vpn-view vpn-view-list" id="vpn-view-list" hidden>
+        <div class="vpn-server-list" id="vpn-server-list" role="listbox" aria-label="VPN servers"></div>
       </div>
     </div>
     <dialog class="settings-modal" id="settings-modal"><form method="dialog" class="settings-card" id="settings-form">

@@ -136,9 +136,9 @@ let vpnStatus = "off";
 let vpnError = "";
 let vpnLastProfileId = "";
 let vpnBusy = false;
+let vpnView = "main";
 const vpnButton = document.querySelector("#page-vpn");
 const vpnPopover = document.querySelector("#vpn-popover");
-const vpnSearchInput = document.querySelector("#vpn-search-input");
 function vpnPathId(url) {
   try { const match = /^\/wisp-vpn\/([a-z0-9][a-z0-9_-]{0,39})\/?$/.exec(new URL(url).pathname); return match ? match[1] : ""; }
   catch { return ""; }
@@ -191,19 +191,19 @@ async function reconnectWispForVpn() {
     showConnectionError(error);
   }
 }
-async function applyVpnSelection(id) {
+async function applyVpnSelection(id, { force = false } = {}) {
   if (vpnBusy) return;
   if (id !== "direct" && !vpnProfiles.some((profile) => profile.id === id)) return;
   if (id === "direct") {
     const changed = Boolean(activeVpnId) || settings.vpnId !== "direct";
     vpnSelectedId = "direct"; settings.vpnId = "direct"; activeVpnId = ""; vpnStatus = "off"; vpnError = "";
+    vpnView = "main";
     persistSettings(); renderVpnUi();
     if (engineReady && changed) await reconnectWispForVpn();
-    closeVpnPopover();
     return;
   }
   const profile = vpnProfiles.find((item) => item.id === id);
-  if (id === activeVpnId && vpnStatus === "connected") { closeVpnPopover(); return; }
+  if (id === activeVpnId && vpnStatus === "connected" && !force) { vpnView = "main"; renderVpnUi(); return; }
   const previousActive = activeVpnId;
   const previousSelected = vpnSelectedId;
   vpnBusy = true;
@@ -212,8 +212,9 @@ async function applyVpnSelection(id) {
     settings.vpnId = id;
     persistSettings();
     if (engineReady) await reconnectWispForVpn();
+    vpnView = "main";
+    renderVpnUi();
     toast(`VPN connected to ${profile.name} · ${profile.location}`);
-    closeVpnPopover();
   } catch (error) {
     vpnSelectedId = previousActive || previousSelected;
     renderVpnUi();
@@ -248,13 +249,14 @@ async function startupVpnConnect() {
 function positionVpnPopover() {
   if (!vpnPopover || vpnPopover.hidden || !vpnButton) return;
   const anchor = vpnButton.getBoundingClientRect();
-  const width = vpnPopover.offsetWidth || 408;
+  const width = vpnPopover.offsetWidth || 464;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, anchor.right - width));
   vpnPopover.style.left = `${Math.round(left)}px`;
   vpnPopover.style.top = `${Math.round(anchor.bottom + 8)}px`;
 }
 function openVpnPopover() {
   if (!vpnPopover) return;
+  vpnView = "main";
   vpnPopover.hidden = false;
   vpnButton?.setAttribute("aria-expanded", "true");
   renderVpnUi();
@@ -268,24 +270,15 @@ function closeVpnPopover() {
 function renderVpnServerList() {
   const list = document.querySelector("#vpn-server-list");
   if (!list) return;
-  const query = (vpnSearchInput?.value || "").trim().toLowerCase();
+  const checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
   list.replaceChildren();
   if (!vpnProfiles.length) {
     const empty = document.createElement("p");
     empty.className = "vpn-empty";
     empty.textContent = vpnRustAvailable ? "No VPN servers are set up yet. Add a WireGuard config in vpns.json on the server, then restart Polestar." : "VPN needs Rust Wisp (finalwisp) on the server. Rebuild Polestar, then add a VPN server.";
     list.append(empty);
-    return;
   }
-  const matches = vpnProfiles.filter((profile) => !query || `${profile.name} ${profile.location}`.toLowerCase().includes(query));
-  if (!matches.length) {
-    const empty = document.createElement("p");
-    empty.className = "vpn-empty";
-    empty.textContent = "No VPN servers match your search.";
-    list.append(empty);
-    return;
-  }
-  for (const profile of matches) {
+  for (const profile of vpnProfiles) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "vpn-server";
@@ -301,12 +294,31 @@ function renderVpnServerList() {
     const location = document.createElement("span"); location.textContent = profile.location;
     text.append(name, location);
     const state = document.createElement("span"); state.className = "vpn-server-state";
-    if (isConnected) { state.title = "Connected"; state.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>'; }
+    if (isConnected) { state.title = "Connected"; state.innerHTML = checkIcon; }
     else if (isPending) state.textContent = "…";
     button.append(mark, text, state);
     button.onclick = () => { void applyVpnSelection(profile.id); };
     list.append(button);
   }
+  const direct = document.createElement("button");
+  direct.type = "button";
+  direct.className = "vpn-server vpn-server-direct";
+  direct.setAttribute("role", "option");
+  const directActive = vpnSelectedId === "direct";
+  direct.setAttribute("aria-selected", String(directActive));
+  if (directActive) direct.classList.add("selected");
+  direct.disabled = vpnStatus === "connecting";
+  const directMark = document.createElement("span"); directMark.className = "vpn-server-mark";
+  directMark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>';
+  const directText = document.createElement("span"); directText.className = "vpn-server-text";
+  const directName = document.createElement("strong"); directName.textContent = "Direct";
+  const directDesc = document.createElement("span"); directDesc.textContent = "This server — no VPN";
+  directText.append(directName, directDesc);
+  const directState = document.createElement("span"); directState.className = "vpn-server-state";
+  if (directActive) { directState.title = "Active"; directState.innerHTML = checkIcon; }
+  direct.append(directMark, directText, directState);
+  direct.onclick = () => { void applyVpnSelection("direct"); };
+  list.append(direct);
 }
 function renderVpnUi() {
   const activeProfile = activeVpnId ? vpnProfiles.find((profile) => profile.id === activeVpnId) : null;
@@ -325,33 +337,35 @@ function renderVpnUi() {
     setText("#vpn-provider", activeProfile.name);
     setText("#vpn-ip", activeProfile.ip || "Connected");
     setText("#vpn-location", activeProfile.location);
-    setText("#vpn-status-label", "Connected");
   } else if (vpnStatus === "connecting" && shown) {
     setText("#vpn-provider", shown.name);
     setText("#vpn-ip", "Connecting…");
     setText("#vpn-location", shown.location);
-    setText("#vpn-status-label", "Connecting…");
   } else if (shown && vpnSelectedId !== "direct") {
     setText("#vpn-provider", shown.name);
     setText("#vpn-ip", "Not connected");
     setText("#vpn-location", shown.location);
-    setText("#vpn-status-label", vpnStatus === "error" ? "Connection failed" : "Not connected");
   } else {
     setText("#vpn-provider", "Direct");
     setText("#vpn-ip", "No VPN");
     setText("#vpn-location", "This server");
-    setText("#vpn-status-label", "Not connected");
   }
   if (vpnPopover) vpnPopover.dataset.status = connected ? "connected" : vpnStatus;
   const errorNode = document.querySelector("#vpn-error");
   if (errorNode) { errorNode.textContent = vpnError; errorNode.hidden = !vpnError; }
-  const vpnMode = document.querySelector("#vpn-mode-vpn");
-  const directMode = document.querySelector("#vpn-mode-direct");
-  const vpnModeOn = vpnSelectedId !== "direct" && vpnProfiles.some((profile) => profile.id === vpnSelectedId);
-  vpnMode?.classList.toggle("active", vpnModeOn);
-  vpnMode?.setAttribute("aria-pressed", String(vpnModeOn));
-  directMode?.classList.toggle("active", !vpnModeOn);
-  directMode?.setAttribute("aria-pressed", String(!vpnModeOn));
+  const goButton = document.querySelector("#vpn-go");
+  if (goButton) {
+    const goLabel = vpnStatus === "connecting" ? "Connecting VPN" : connected ? "Reconnect VPN" : "Connect VPN";
+    goButton.disabled = vpnStatus === "connecting";
+    goButton.title = goLabel;
+    goButton.setAttribute("aria-label", goLabel);
+  }
+  const mainView = document.querySelector("#vpn-view-main");
+  const listView = document.querySelector("#vpn-view-list");
+  const changeButton = document.querySelector("#vpn-change-server");
+  if (mainView) mainView.hidden = vpnView !== "main";
+  if (listView) listView.hidden = vpnView !== "list";
+  changeButton?.setAttribute("aria-expanded", String(vpnView === "list"));
   renderVpnServerList();
 }
 vpnButton?.addEventListener("click", (event) => {
@@ -366,15 +380,18 @@ document.addEventListener("pointerdown", (event) => {
 });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeVpnPopover(); });
 window.addEventListener("resize", positionVpnPopover);
-vpnSearchInput?.addEventListener("input", renderVpnServerList);
-document.querySelector("#vpn-change-server")?.addEventListener("click", () => { vpnSearchInput?.focus(); });
-document.querySelector("#vpn-mode-vpn")?.addEventListener("click", () => {
-  if (activeVpnId && vpnStatus === "connected") return;
-  const target = vpnLastProfileId || vpnProfiles.find((profile) => profile.id === vpnSelectedId)?.id || vpnProfiles[0]?.id;
-  if (!target) { toast("No VPN servers are set up yet."); return; }
-  void applyVpnSelection(target);
+document.querySelector("#vpn-change-server")?.addEventListener("click", () => {
+  vpnView = vpnView === "list" ? "main" : "list";
+  renderVpnUi();
 });
-document.querySelector("#vpn-mode-direct")?.addEventListener("click", () => { void applyVpnSelection("direct"); });
+document.querySelector("#vpn-go")?.addEventListener("click", () => {
+  if (vpnBusy) return;
+  const current = vpnProfiles.find((profile) => profile.id === vpnSelectedId);
+  const target = current?.id || vpnLastProfileId || vpnProfiles[0]?.id;
+  if (!target) { toast("No VPN servers are set up yet."); return; }
+  vpnView = "main";
+  void applyVpnSelection(target, { force: true });
+});
 
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
 function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = internalFromUrl(trimmed); if (internal) return "polestar://" + internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
