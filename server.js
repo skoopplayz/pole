@@ -15,6 +15,7 @@ import { createKyroProxy } from "./kyro-proxy.js";
 import { createBloxHandler } from "./blox.js";
 import { createWtWs } from "./wt-relay.mjs";
 import { hasRustWispBinary, startRustWisp } from "./rust-wisp.js";
+import { createVpnManager, loadVpnProfiles } from "./vpn.js";
 import { dynamo } from "dynamo-proxy";
 import { chat as duckChat } from "./lib/duckai.js";
 
@@ -41,6 +42,8 @@ const isGmshelfGamePath = (requestPath) => /^\/(?:seraph|truffled|ugs|ckv|covers
 const dynamoProxy = dynamo({ base: "/dynamo/", impersonate: false, turn: false });
 let rustWisp = null;
 let rustWispPromise = null;
+const vpnProfiles = loadVpnProfiles();
+const vpnManager = createVpnManager({ profiles: vpnProfiles });
 // finalwisp is the default backend in Settings. Start it when the server boots
 // or when a browser requests /wisp-rust/.
 function ensureRustWisp() {
@@ -113,6 +116,27 @@ app.post("/api/wisp/rust", async (_request, response) => {
   if (!hasRustWispBinary()) return response.json({ available: false });
   const instance = await ensureRustWisp();
   response.json({ available: Boolean(instance?.ready) });
+});
+app.get("/api/vpn/profiles", (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.json({
+    available: hasRustWispBinary(),
+    defaultId: vpnProfiles[0]?.id || null,
+    profiles: vpnManager.list()
+  });
+});
+app.post("/api/vpn/connect", express.json({ limit: "4kb" }), async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  if (!hasRustWispBinary()) return response.status(503).json({ ok: false, error: "Rust Wisp (finalwisp) is not installed on this server." });
+  const id = typeof request.body?.id === "string" ? request.body.id : "";
+  if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) return response.status(400).json({ ok: false, error: "Choose a VPN server." });
+  if (!vpnProfiles.some((profile) => profile.id === id)) return response.status(404).json({ ok: false, error: "That VPN server is not configured." });
+  try {
+    const result = await vpnManager.connect(id);
+    response.json({ ok: true, ...result });
+  } catch (error) {
+    response.status(502).json({ ok: false, error: error?.message || "The VPN could not connect." });
+  }
 });
 // Online count: each open Polestar tab sends its browser id every 20 seconds.
 // An id counts as online while it was seen in the last 70 seconds.
@@ -1057,6 +1081,7 @@ app.get("/health", (_request, response) => {
     wispBackend: rustWispReady ? "finalwisp" : "wisp-js",
     rustWispAvailable: hasRustWispBinary(),
     rustWispRunning: rustWispReady,
+    vpnProfiles: vpnManager.list(),
     status: "ready"
   });
 });
@@ -1124,6 +1149,14 @@ server.on("upgrade", async (request, socket, head) => {
     else wisp.routeRequest(request, socket, head);
     return;
   }
+  const vpnMatch = /^\/wisp-vpn\/([a-z0-9][a-z0-9_-]{0,39})\/?$/.exec(requestPath);
+  if (vpnMatch) {
+    // VPN Wisp streams never fall back to wisp-js or a direct connection: a
+    // dead VPN must fail closed so the VPS IP is not exposed.
+    request.url = "/wisp/";
+    await vpnManager.proxyUpgrade(vpnMatch[1], request, socket, head);
+    return;
+  }
   if (requestPath === "/wisp/" || requestPath === "/invisiproxy/wisp" || requestPath.startsWith("/invisiproxy/wisp/")) {
     request.url = "/wisp/";
     wisp.routeRequest(request, socket, head);
@@ -1139,6 +1172,7 @@ server.on("upgrade", async (request, socket, head) => {
 server.listen(port, host, () => {
   console.log(`✦ Polestar is ready at http://localhost:${port}`);
   console.log(`  Polestar listening on ${host}:${port}; Wisp at /wisp/ (wisp-js) and /wisp-rust/ (finalwisp, default when installed)`);
+  if (vpnProfiles.length) console.log(`  VPN exits: ${vpnProfiles.map((profile) => `${profile.id} (${profile.name}, ${profile.location})`).join(", ")}`);
   // Rust Wisp is the default now, so start finalwisp now instead of on the first page load.
   if (hasRustWispBinary()) void ensureRustWisp();
 });
@@ -1146,6 +1180,7 @@ server.listen(port, host, () => {
 function shutdown() {
   console.log("Polestar is shutting down");
   rustWisp?.stop();
+  vpnManager.stopAll();
   server.close(() => process.exit(0));
   for (const socket of sockets) socket.destroy();
   setTimeout(() => process.exit(1), 10000).unref();

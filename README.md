@@ -91,6 +91,8 @@ docker run --rm -p 8080:8080 polestar
 | `RUST_WISP_BIN` | `bin/finalwisp` or `/usr/local/bin/finalwisp` if present | Path to a [finalwisp](https://github.com/theogbob/finalwisp) Rust Wisp binary. finalwisp is on by default in Settings when the binary is present. Polestar starts it on `127.0.0.1` at boot and tunnels `/wisp-rust/` upgrades to it. Without it, the bundled wisp-js server handles both paths. |
 | `RUST_WISP_PORT` | unset (random port) | Fixed finalwisp TCP port on `127.0.0.1`. |
 | `RUST_WISP_SOCKET` | unset (temp socket) | Fixed finalwisp Unix socket path. |
+| `VPN_PROFILES` | unset | JSON array of VPN exits for the toolbar VPN dropdown. Each entry has `id`, `name`, `location` and a `socks5://` or `socks5h://` `proxy` address (for example `socks5h://wireproxy-us:25344`). |
+| `VPN_PROFILES_FILE` | unset | Path to a JSON file that holds the same array as `VPN_PROFILES`. Used when `VPN_PROFILES` is unset; mount it read-only into the container. |
 
 With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automatically choosing `wss://` on HTTPS and `ws://` on localhost. No hard-coded third-party demo server is required. Existing saved settings are preserved: choose **Settings → General → Use this host’s Wisp → Save changes** to migrate an older profile. A custom endpoint must actually implement Wisp, allow your origin, and accept TCP streams. Use its exact path; trailing slashes are normalized. Both transports require an endpoint without query parameters or embedded credentials. The **Use Rust Wisp** toggle applies only to the current host’s Wisp endpoint (`/wisp-rust/`) and is on by default when finalwisp is available; saved profiles keep their own setting.
 
@@ -101,6 +103,25 @@ With no `WISP_URL`, browsers use the current deployment's `/wisp/`, automaticall
 Put Nginx or Caddy in front of Node and send all HTTP and WebSocket requests to `127.0.0.1:8080`. Node serves wisp-js on `/wisp/` and finalwisp on `/wisp-rust/` (the default when finalwisp is installed). Use [`deploy/nginx.conf`](deploy/nginx.conf) or [`deploy/Caddyfile`](deploy/Caddyfile) as the starting point, and set your domain and TLS paths in the proxy. The Caddy example uses `flush_interval -1` and HTTP/1.1 to Node so Wisp, Scramjet and cloud game streams and WebSocket signaling are not buffered.
 
 There is no direct proxy rule for finalwisp in the example configs because Node tunnels `/wisp-rust/` to finalwisp on `127.0.0.1` or its Unix socket. Check `GET /health` for `rustWispRunning` after a user enables the setting.
+
+### VPN exits (wireproxy + WireGuard)
+
+Polestar can send proxied browsing traffic through WireGuard with [wireproxy](https://github.com/windtf/wireproxy). Each VPN exit is a `wireproxy` container on `pole-net` that exposes a SOCKS5 port; Polestar starts one `finalwisp` process per VPN with `--upstream socks5h://… --upstream-trust-dns`. Target sites then see the VPN IP, not the VPS IP. `finalwisp` refuses UDP with an upstream proxy, so WebRTC and cloud game streams stay direct and are not masked. VPN streams fail closed and never fall back to the VPS IP.
+
+1. Put a WireGuard config from your VPN provider in a folder, for example `/opt/wireproxy/us/wg.conf`. The config needs `AllowedIPs = 0.0.0.0/0, ::/0` and a `DNS =` line for `socks5h` lookups.
+2. Add `/opt/wireproxy/us/config` (see [`deploy/vpn/wireproxy.conf.example`](deploy/vpn/wireproxy.conf.example)) with `WGConfig = /etc/wireproxy/wg.conf` and `[Socks5] BindAddress = 0.0.0.0:25344`.
+3. Build and run one container per VPN. Do not publish the SOCKS5 port on the host:
+
+   ```sh
+   git clone https://github.com/windtf/wireproxy.git /opt/wireproxy/src
+   docker build -t wireproxy /opt/wireproxy/src
+   docker run -d --name wireproxy-us --network pole-net --restart unless-stopped \
+     -v /opt/wireproxy/us:/etc/wireproxy:ro wireproxy
+   ```
+4. Create a profiles file (see [`deploy/vpn/vpns.example.json`](deploy/vpn/vpns.example.json)) and mount it into Polestar with `-v /opt/polestar-vpns.json:/app/vpns.json:ro -e VPN_PROFILES_FILE=/app/vpns.json`.
+5. Restart Polestar. Open a web page: the shield button sits between the extension icons and Favorite. Polestar auto-connects to the first profile (or the saved choice) and the shield turns green when the exit IP check passes. Choose **Change Server** or **Direct** in the dropdown to switch. The choice is saved in the browser; choosing **Direct** stops autoconnect for that browser.
+
+`GET /api/vpn/profiles` lists the configured profiles and their connection state. `POST /api/vpn/connect` with JSON `{"id":"us"}` starts that profile's `finalwisp`, checks the exit IP through `https://api.ipify.org`, and returns `{"ok":true,"ip":"…"}`. `GET /health` also lists `vpnProfiles`.
 
 ### 10 Gbps VPS tuning (4 cores, 8 GB RAM, 10 Gigabit port)
 
@@ -248,7 +269,9 @@ render.yaml                  Render Blueprint
 fly.toml                     Fly deployment template
 server.js                    Express assets, health/config, Kyro proxy, Wisp upgrade
 rust-wisp.js                 Optional finalwisp (Rust Wisp) runner and /wisp-rust/ tunnel
+vpn.js                       VPN profiles, per-VPN finalwisp processes and exit IP check
 scripts/fetch-finalwisp.mjs  Downloads finalwisp for Linux x86_64 into bin/finalwisp
+deploy/vpn/                  Example wireproxy and VPN profile configs
 deploy/nginx.conf            Nginx example: /wisp/ straight to finalwisp, rest to Node
 deploy/Caddyfile             Caddy example: HTTPS, Wisp, Scramjet and cloud streams to Node
 deploy/sysctl-10g.conf       Linux BBR and TCP buffer tuning for a 10 Gbps host

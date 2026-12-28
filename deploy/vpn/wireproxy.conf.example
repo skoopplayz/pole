@@ -1,0 +1,7 @@
+# Mount this file and your WireGuard config at /etc/wireproxy inside the
+# wireproxy container. Bind 0.0.0.0 so the pole container can reach it on
+# pole-net. Do not publish this port on the host.
+WGConfig = /etc/wireproxy/wg.conf
+
+[Socks5]
+BindAddress = 0.0.0.0:25344

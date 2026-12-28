@@ -139,18 +139,20 @@ function warnAboutTcpCongestion() {
   } catch {}
 }
 
-export async function startRustWisp() {
+export async function startRustWisp({ upstream = "", label = "", workers = null, memBudget = "" } = {}) {
   const binary = resolveBinary();
   if (!binary) return null;
+  const name = label ? `Rust Wisp (${label})` : "Rust Wisp";
   warnAboutTcpCongestion();
-  const fixedPort = configuredPort();
+  // RUST_WISP_PORT and RUST_WISP_SOCKET belong to the main Wisp backend.
+  // Per-VPN instances always use their own random port and socket path.
+  const fixedPort = label ? null : configuredPort();
   let port;
   if (fixedPort) port = fixedPort;
   else { try { port = await reservePort(); } catch { return null; } }
-  const socketPath = process.env.RUST_WISP_SOCKET
-    ? path.resolve(process.env.RUST_WISP_SOCKET)
-    : path.join(os.tmpdir(), `polestar-wisp-${process.pid}-${Date.now().toString(36)}.sock`);
-  if (process.env.RUST_WISP_SOCKET) {
+  const fixedSocket = process.env.RUST_WISP_SOCKET && !label ? path.resolve(process.env.RUST_WISP_SOCKET) : "";
+  const socketPath = fixedSocket || path.join(os.tmpdir(), `polestar-wisp-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.sock`);
+  if (fixedSocket) {
     try { mkdirSync(path.dirname(socketPath), { recursive: true }); } catch { return null; }
   }
   const socketPreexisting = existsSync(socketPath);
@@ -169,6 +171,12 @@ export async function startRustWisp() {
     "--log-level", "warn",
     "--drain-secs", "2"
   ];
+  if (workers) args.push("--workers", String(workers));
+  if (memBudget) args.push("--mem-budget", memBudget);
+  if (upstream) {
+    args.push("--upstream", upstream, "--connect-timeout", "20");
+    if (/^socks5h:/i.test(upstream)) args.push("--upstream-trust-dns");
+  }
   let exited = false;
   let ready = false;
   let endpoint = { port };
@@ -182,14 +190,14 @@ export async function startRustWisp() {
     exited = true;
     ready = false;
     cleanupSocket();
-    console.warn(`Polestar: Rust Wisp (${binary}) could not start: ${error.message}`);
+    console.warn(`Polestar: ${name} (${binary}) could not start: ${error.message}`);
   });
   child.on("exit", (code, signal) => {
     const wasReady = ready;
     exited = true;
     ready = false;
     cleanupSocket();
-    if (wasReady) console.warn(`Polestar: Rust Wisp stopped (${signal || code}); new Wisp connections use wisp-js.`);
+    if (wasReady) console.warn(`Polestar: ${name} stopped (${signal || code})${label ? "; VPN streams fail until it reconnects." : "; new Wisp connections use wisp-js."}`);
   });
   child.stderr?.on("data", (chunk) => {
     const line = String(chunk).trim();
@@ -199,7 +207,7 @@ export async function startRustWisp() {
   if (!started) {
     try { child.kill("SIGKILL"); } catch {}
     cleanupSocket();
-    console.warn(`Polestar: Rust Wisp (${binary}) did not become ready; using wisp-js.`);
+    console.warn(`Polestar: ${name} (${binary}) did not become ready${label ? "; VPN streams fail." : "; using wisp-js."}`);
     return null;
   }
   if (await canConnect({ path: socketPath })) endpoint = { socketPath };

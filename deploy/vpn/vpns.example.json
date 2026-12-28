@@ -1,0 +1,14 @@
+[
+  {
+    "id": "us",
+    "name": "Mullvad",
+    "location": "New York, NY",
+    "proxy": "socks5h://wireproxy-us:25344"
+  },
+  {
+    "id": "uk",
+    "name": "Proton VPN",
+    "location": "London, UK",
+    "proxy": "socks5h://wireproxy-uk:25344"
+  }
+]
