@@ -26,6 +26,33 @@ The server code and launcher come from [algebra2day/Kyro-Cloud](https://github.c
 | `WS /otta/v1/signal/:id` | WebRTC signaling relay |
 | `GET /kyro/launcher.html` | Kyro launcher page (also `launcher.css`, `launcher.js`) |
 
+## Alternative launcher: cloud.html (account pool)
+
+`cloud.html` is a self-contained Ottaplay launcher, built on the [stratus-api](https://github.com/x8rr/stratus-api) pattern. `stratus.js` holds the account pool. `server.js` serves it at `/cloud.html` and `/api/cloud/*` (the same paths are proxied by Polestar when `KYRO_INTERNAL_URL` is set).
+
+- The pool makes accounts ahead of time through Tor (one new exit IP per account). Each account is a real Ottaplay account with a login token, kept for up to 45 minutes.
+- Accounts are made at a fixed rate: `OTTA_ACCOUNTS_PER_HOUR` (default 20), evenly spaced by `OTTA_POOL_SPACING_MS` (default 3 minutes), up to `OTTA_POOL_TARGET` (default 10) ready accounts. Nothing is made until the cloud page asks for a batch.
+- Picking a game reserves one ready account from the pool right away. If the pool is empty, the account is made then, inside the same hourly allowance. If the pool is empty and the hourly limit is reached, the launch waits for the next slot.
+- The game is launched with its Ottaplay game id and game key (`/pages/gameDetail` gives the key, cached in `games-cache.json`). The game slot on Ottaplay is still requested and claimed in the same way as the Kyro launcher.
+- A session lasts up to 20 minutes. The server and the page both count down, check the remaining time with Ottaplay, stop the game (`/jyapi/stopGame`), close the sockets and delete the session when time runs out or the player leaves. A reserved session that never enters its stream is released after 3 minutes.
+- If the page is reloaded during a launch, the reserved session is joined again from the same browser (`clientId`); a running game can be opened in another window through `join_url` (`OTTA_PUBLIC_URL`).
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /cloud.html` | Account pool launcher page |
+| `GET /api/cloud/health` | Service and pool status |
+| `GET /api/cloud/games` | Ottaplay game catalog, with game ids and keys |
+| `GET /api/cloud/pool?clientId=...` | Pool status and the sessions held for this browser |
+| `POST /api/cloud/pool/start` | Start making pool accounts |
+| `POST /api/cloud/session` | Reserve an account and start a game (NDJSON progress stream) |
+| `POST /api/cloud/game` | Open the stream: ICE servers and signaling WebSocket URL |
+| `POST /api/cloud/ping` | Heartbeat and time left (404 with `code: out_of_time` when the 20 minutes are over) |
+| `POST /api/cloud/release` | Give back a reserved session that never entered |
+| `POST /api/cloud/quit` | End a session now |
+| `WS /api/cloud/signal/:id` | WebRTC signaling relay |
+
+Open `http://127.0.0.1:3012/cloud.html` after `node kyro-cloud/server.js`, or `http://127.0.0.1:8080/cloud.html` from Polestar. You can also open `kyro-cloud/cloud.html` as a file; it finds the local cloud server on `http://127.0.0.1:3012`.
+
 ## Environment variables
 
 | Variable | Default | Purpose |
@@ -34,7 +61,12 @@ The server code and launcher come from [algebra2day/Kyro-Cloud](https://github.c
 | `HOST` / `OTTA_HOST` / `KYRO_HOST` | `127.0.0.1` (`0.0.0.0` in the image) | Listen address |
 | `OTTA_MAIL_HOST` | `http://127.0.0.1:4400` | `malq` temporary mail API |
 | `OTTA_CHROME` | Playwright Chromium | Chromium executable path |
-| `OTTA_QUALITY` | `7` | Ignored. Sessions always use Standard quality. |
+| `OTTA_POOL_TARGET` | `10` | Accounts to keep ready in the pool for `cloud.html` |
+| `OTTA_ACCOUNTS_PER_HOUR` | `20` | Maximum accounts the pool makes per hour |
+| `OTTA_POOL_SPACING_MS` | `3600000 / OTTA_ACCOUNTS_PER_HOUR` | Time between two pool accounts |
+| `OTTA_POOL_MAX_AGE_MS` | `2700000` | Age at which an unused pooled account is dropped |
+| `OTTA_ACCOUNT_POOL` | `1` | Set to `0` to turn off the pool and the account requests from `cloud.html` |
+| `OTTA_PUBLIC_URL` | `http://HOST:PORT` | Public origin for "Open game in another window" links |
 | `OTTA_TOR_SOCKS` | `socks5://127.0.0.1:9050` | Tor SOCKS proxy for signup |
 | `OTTA_TOR_SOCKS_CURL` | `127.0.0.1:9050` | Tor SOCKS proxy for `curl` exit checks |
 | `OTTA_TOR_CONTROL_PORT` | `9051` | Tor control port |

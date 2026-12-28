@@ -7,7 +7,10 @@ export const kyroProxyRoutes = new Set([
   "GET /otta/v1/health", "GET /otta/v1/games",
   "POST /otta/v1/createSession", "POST /otta/v1/startGame", "POST /otta/v1/setQuality",
   "POST /otta/v1/pingSession", "POST /otta/v1/quitSession",
-  "GET /kyro/launcher.html", "GET /kyro/launcher.css", "GET /kyro/launcher.js"
+  "GET /kyro/launcher.html", "GET /kyro/launcher.css", "GET /kyro/launcher.js",
+  "GET /cloud.html", "GET /api/cloud/health", "GET /api/cloud/games", "GET /api/cloud/pool",
+  "POST /api/cloud/session", "POST /api/cloud/game", "POST /api/cloud/ping", "POST /api/cloud/quit",
+  "POST /api/cloud/release", "POST /api/cloud/pool/start", "POST /api/cloud/pool/want"
 ]);
 
 export function createKyroProxy(base) {

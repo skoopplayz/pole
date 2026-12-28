@@ -65,11 +65,11 @@ app.use((request, response, next) => {
   // not carry the proxy isolation headers (they would block remote game images).
   const requestPath = request.path;
   const isMainDocument = requestPath === "/" || requestPath === "/index.html";
-  if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath)) {
+  if (requestPath.startsWith("/kyro") || isGmshelfGamePath(requestPath) || requestPath === "/cloud.html") {
     // These run in a frame inside the isolated Polestar page. Credentialless COEP
     // lets the frame load under that policy and still fetch remote game assets.
     response.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
-  } else if (!requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/")) {
+  } else if (!requestPath.startsWith("/otta/") && !requestPath.startsWith("/api/kyro/") && !requestPath.startsWith("/api/cloud/")) {
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     // The main page loads the Hilltop Ads popunder script, which has no CORP
     // header. Credentialless COEP still isolates the page and lets it load.
@@ -1086,7 +1086,7 @@ server.on("upgrade", async (request, socket, head) => {
     bare.routeUpgrade(request, socket, head).catch(() => socket.destroy());
     return;
   }
-  if (kyroProxy && /^\/otta\/v1\/signal\/[0-9a-f-]{36}$/i.test(requestPath)) {
+  if (kyroProxy && (/^\/otta\/v1\/signal\/[0-9a-f-]{36}$/i.test(requestPath) || /^\/api\/cloud\/signal\/[0-9a-f-]{36}$/i.test(requestPath))) {
     kyroProxy.upgrade(request, socket, head);
     return;
   }

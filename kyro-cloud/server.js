@@ -6,6 +6,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { WebSocket, WebSocketServer } = require('ws');
 const { chromium } = require('playwright-core');
+const { createSessionManager, createCloudRouter, friendlyError: cloudFriendlyError } = require('./stratus');
 
 const PORT = Number(process.env.OTTA_PORT || process.env.KYRO_PORT || process.env.PORT || 3012);
 const HOST = process.env.OTTA_HOST || process.env.KYRO_HOST || process.env.HOST || '127.0.0.1';
@@ -32,6 +33,16 @@ const MAX_CONCURRENT_SESSIONS = 20;
 const MAX_ACCOUNT_CREATIONS = 2;
 const ACCOUNT_TIMEOUT_MS = 260000;
 const ACCOUNT_ATTEMPTS = 4;
+// Account pool (stratus-style): pre-made accounts, made at a fixed rate per hour.
+// Nothing is made until a batch of accounts is asked for from the cloud page.
+const POOL_TARGET = Number(process.env.OTTA_POOL_TARGET || 10);
+const ACCOUNTS_PER_HOUR = Number(process.env.OTTA_ACCOUNTS_PER_HOUR || 20);
+const POOL_SPACING_MS = Number(process.env.OTTA_POOL_SPACING_MS || Math.ceil(3600000 / Math.max(1, ACCOUNTS_PER_HOUR)));
+const POOL_MAX_AGE_MS = Number(process.env.OTTA_POOL_MAX_AGE_MS || 45 * 60 * 1000);
+const POOL_ENABLED = process.env.OTTA_ACCOUNT_POOL !== '0';
+// Public origin used for "Open game in another window" links.
+const PUBLIC_ORIGIN = (process.env.OTTA_PUBLIC_URL || `http://${HOST}:${PORT}`).replace(/\/$/, '');
+let poolWantedUntil = 0;
 const QUEUE_TIMEOUT_MS = 8 * 60 * 1000;
 const STARTGAME_TIMEOUT_MS = 30000;
 const READY_TIMEOUT_MS = 150000;
@@ -765,29 +776,7 @@ async function createOttaAccount() {
 }
 
 function friendlyError(error) {
-  const msg = String((error && error.message) || error || 'Unknown error');
-  if (/tor exit is not available|tor control|control_auth_cookie/i.test(msg)) {
-    return 'The Tor exit is not available right now. Wait a moment, then try again.';
-  }
-  if (/rate limit|too many|try again later|throttl/i.test(msg)) {
-    return 'Ottaplay is rate-limiting new accounts right now. Wait a minute, then try again.';
-  }
-  if (/temporar|dispos|throwaway|not supported|domain/i.test(msg)) {
-    return 'Ottaplay refused the temporary email address. Try again to get a different mail provider.';
-  }
-  if (/paid|membership|recharge|3004/i.test(msg)) {
-    return 'This game needs a paid Ottaplay membership. Pick another game.';
-  }
-  if (/rejected the new account login|status 100/i.test(msg)) {
-    return 'Ottaplay rejected the new account login. Try again.';
-  }
-  if (/temporary mail service/i.test(msg)) {
-    return 'The temporary mail service is not responding. Try again in a moment.';
-  }
-  if (/executable doesn't exist|browserType\.launch|browser has been closed|playwright/i.test(msg)) {
-    return 'The signup browser could not start. Check the server logs.';
-  }
-  return msg;
+  return cloudFriendlyError(error);
 }
 
 let catalog = null;
@@ -1290,6 +1279,98 @@ app.get('/health', (req, res) => {
   res.json({ ok: true, service: 'kyro', sessions: sessions.size, creating: activeCreations, uptime: process.uptime() });
 });
 
+// ---------------------------------------------------------------------------
+// Stratus-style Ottaplay cloud (cloud.html): pre-made account pool, also
+// reachable through the Polestar server at /api/cloud/*.
+// ---------------------------------------------------------------------------
+const cloudLog = (message) => log('[cloud] ' + message);
+const cloudManager = createSessionManager({
+  config: {
+    poolTarget: POOL_TARGET,
+    accountsPerHour: ACCOUNTS_PER_HOUR,
+    poolSpacingMs: POOL_SPACING_MS,
+    poolMaxAgeMs: POOL_MAX_AGE_MS,
+    maxReservations: MAX_CONCURRENT_SESSIONS,
+    maxSessionSeconds: MAX_SESSION_SECONDS,
+    pingTimeoutMs: PING_TIMEOUT_MS,
+  },
+  log: cloudLog,
+  servers: () => ({ WebSocket, decodeToken, stopGame, cost: doCost }),
+  createAccount: async ({ purpose }) => {
+    cloudLog(`making an account for the ${purpose} through Tor`);
+    return createOttaAccount();
+  },
+});
+
+async function joinUrlFor(uuid) {
+  return `${PUBLIC_ORIGIN}/cloud.html?session=${encodeURIComponent(uuid)}`;
+}
+
+const cloudRouter = createCloudRouter({
+  express,
+  manager: cloudManager,
+  config: {
+    maxReservations: MAX_CONCURRENT_SESSIONS,
+    queueTimeoutMs: QUEUE_TIMEOUT_MS,
+    startGameTimeoutMs: STARTGAME_TIMEOUT_MS,
+    readyTimeoutMs: READY_TIMEOUT_MS,
+    costIntervalMs: COST_INTERVAL_MS,
+  },
+  log: cloudLog,
+  onJoinUrl: joinUrlFor,
+  api: {
+    resolveGame,
+    initGame,
+    pollQueue,
+    claimGame,
+    applyServerData,
+    applyInitialQuality,
+  },
+});
+
+app.get('/cloud', (req, res) => res.redirect('/cloud.html'));
+app.get('/cloud.html', (req, res) => res.sendFile(path.join(__dirname, 'cloud.html')));
+app.use('/api/cloud', cloudRouter);
+
+app.get('/api/cloud/health', (req, res) => {
+  res.json({
+    ok: true,
+    service: 'kyro-cloud',
+    pool: cloudManager.poolStatus(),
+    sessions: cloudManager.reservations.size,
+    uptime: process.uptime(),
+  });
+});
+
+app.get('/api/cloud/games', async (req, res) => {
+  try {
+    const games = await getCatalog(req.query.refresh === '1');
+    res.json({ count: games.length, updated_at: catalogAt, games });
+  } catch (e) {
+    res.status(502).json({ error: friendlyError(e) });
+  }
+});
+
+// Start (or keep) making the pool accounts. Called when the cloud page opens,
+// so no accounts are made for servers that never use the pool.
+app.post('/api/cloud/pool/start', (req, res) => {
+  if (!POOL_ENABLED) return res.json({ ok: true, pool: cloudManager.poolStatus(), disabled: true });
+  cloudManager.maybeFill();
+  res.json({ ok: true, pool: cloudManager.poolStatus() });
+});
+
+if (POOL_ENABLED) {
+  setInterval(() => {
+    // Keep the pool warm only while the cloud page has asked for accounts.
+    if (Date.now() >= poolWantedUntil) return;
+    cloudManager.maybeFill();
+  }, 60000).unref?.();
+}
+app.post('/api/cloud/pool/want', (req, res) => {
+  poolWantedUntil = Date.now() + 2 * 60 * 1000;
+  res.json({ ok: true });
+});
+
 app.get('/otta/v1/games', async (req, res) => {
   try {
     const games = await getCatalog(req.query.refresh === '1');
@@ -1564,9 +1645,15 @@ server.on('upgrade', (req, socket, head) => {
   const match = pathname.match(/^\/otta\/v1\/signal\/([0-9a-f-]{36})$/i);
   if (!match) return socket.destroy();
   const session = sessions.get(match[1]);
-  if (!session || session.state !== 'active') return socket.destroy();
+  const cloudReservation = cloudManager.reservations.get(match[1]);
+  if (!cloudReservation || cloudReservation.state !== 'active') {
+    if (!session || session.state !== 'active') return socket.destroy();
+  }
 
   wss.handleUpgrade(req, socket, head, (ws) => {
+    if (cloudReservation && cloudReservation.state === 'active') {
+      return cloudRouter.attachSignalSocket(cloudReservation, ws);
+    }
     if (session.clientWs && session.clientWs.readyState === WebSocket.OPEN) {
       try { session.clientWs.close(1000, 'replaced'); } catch {}
     }
@@ -1617,6 +1704,7 @@ setInterval(() => {
 process.on('unhandledRejection', (error) => log('unhandled rejection: ' + ((error && error.stack) || error)));
 
 function shutdown() {
+  cloudManager.stop();
   for (const uuid of sessions.keys()) killSession(uuid, 'shutdown');
   try { wss.close(); } catch {}
   server.close(() => process.exit(0));

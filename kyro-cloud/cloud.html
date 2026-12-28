@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#07080c">
+  <title>Ottaplay Cloud</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #07080c;
+      --panel: #10121a;
+      --panel2: #171a24;
+      --line: rgba(255, 255, 255, 0.09);
+      --text: #eef1f7;
+      --muted: #9aa3b5;
+      --accent: #6d8bff;
+      --accent2: #a86bff;
+      --ok: #3ddc97;
+      --warn: #f6b955;
+      --bad: #ff6b7a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; }
+    body {
+      background: radial-gradient(1200px 600px at 20% -10%, #1a2142 0%, transparent 60%),
+                  radial-gradient(900px 500px at 100% 0%, #2a1a42 0%, transparent 55%), var(--bg);
+      color: var(--text);
+      font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 18px 20px 60px; }
+    header { display: flex; align-items: center; gap: 14px; padding: 4px 0 18px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-right: 6px; }
+    .brand-logo {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: grid; place-items: center; font-weight: 800; color: #fff;
+    }
+    .brand h1 { font-size: 19px; margin: 0; letter-spacing: 0.2px; }
+    .brand small { display: block; color: var(--muted); font-size: 11px; font-weight: 500; }
+    .search { flex: 1; min-width: 220px; position: relative; }
+    .search input {
+      width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+      padding: 11px 14px; outline: none;
+    }
+    .search input:focus { border-color: var(--accent); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px; font-size: 12px; color: var(--muted);
+      white-space: nowrap;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.bad { background: var(--bad); }
+    .pool-bar {
+      display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px;
+    }
+    .pool-bar b { color: var(--text); }
+    .pool-bar .spacer { flex: 1; }
+    .btn {
+      border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 600; cursor: pointer;
+      background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    }
+    .btn:hover { border-color: rgba(255, 255, 255, 0.22); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); border-color: transparent; color: #fff; }
+    .btn-ghost { background: transparent; }
+    .btn-sm { padding: 7px 11px; font-size: 12px; }
+    .my-session {
+      display: flex; gap: 12px; align-items: center; background: linear-gradient(90deg, rgba(61, 220, 151, 0.12), rgba(109, 139, 255, 0.1));
+      border: 1px solid rgba(61, 220, 151, 0.35); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px;
+    }
+    .my-session img { width: 62px; height: 40px; object-fit: cover; border-radius: 8px; background: #000; }
+    .my-session .t { font-weight: 700; }
+    .my-session .s { color: var(--muted); font-size: 12px; }
+    .my-session .spacer { flex: 1; }
+    .meta { color: var(--muted); margin: 4px 2px 12px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+    .card {
+      position: relative; text-align: left; border: 1px solid var(--line); background: var(--panel);
+      border-radius: 14px; overflow: hidden; cursor: pointer; padding: 0; transition: transform .12s ease, border-color .12s ease;
+    }
+    .card:hover { transform: translateY(-2px); border-color: rgba(109, 139, 255, 0.7); }
+    .card img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: #0c0e15; }
+    .card .card-info { display: block; padding: 9px 11px 11px; }
+    .card .card-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card .card-tag { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .card .live {
+      position: absolute; top: 8px; left: 8px; background: rgba(61, 220, 151, 0.9); color: #04130c;
+      font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; display: none;
+    }
+    .card.is-live .live { display: block; }
+    .card .hold {
+      position: absolute; top: 8px; right: 8px; background: rgba(7, 8, 12, 0.78); color: var(--muted);
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; display: none;
+    }
+    .card.held .hold { display: block; }
+    .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 60px 10px; }
+    .overlay {
+      position: fixed; inset: 0; z-index: 50; background: rgba(4, 5, 9, 0.94); backdrop-filter: blur(8px);
+      display: flex; flex-direction: column;
+    }
+    .session-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px;
+      border-bottom: 1px solid var(--line); background: rgba(10, 12, 18, 0.9);
+    }
+    .s-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .s-left img { width: 46px; height: 30px; border-radius: 6px; object-fit: cover; background: #000; }
+    .s-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+    .s-right { display: flex; align-items: center; gap: 10px; }
+    .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 16px; padding: 4px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); }
+    .timer.warn { color: var(--warn); border-color: rgba(246, 185, 85, 0.5); }
+    .stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; }
+    .panel { max-width: 460px; width: 92%; text-align: center; padding: 30px 26px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; }
+    .panel h2 { margin: 0 0 8px; font-size: 20px; }
+    .panel p { margin: 5px 0; color: var(--muted); }
+    .panel .muted { font-size: 12px; }
+    .actions { display: flex; gap: 10px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+    .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.14); border-top-color: var(--accent); margin: 0 auto 14px; animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .stream-wrap { position: absolute; inset: 0; background: #000; }
+    .stream-wrap video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+    .connecting { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.7); }
+    .connecting p { color: #dbe1ef; }
+    .audio-btn { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: var(--accent); border: 0; color: #fff; padding: 8px 14px; border-radius: 999px; font-weight: 700; cursor: pointer; }
+    .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1b1f2b; border: 1px solid var(--line); padding: 9px 14px; border-radius: 10px; z-index: 80; font-size: 13px; }
+    .foot { margin-top: 26px; color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    .foot a { color: var(--accent); text-decoration: none; }
+    @media (max-width: 640px) {
+      .wrap { padding: 12px 12px 50px; }
+      .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 9px; }
+      .s-title { max-width: 34vw; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img class="brand-logo" src="/ottaplay-logo.png" alt="" onerror="this.style.display='none'">
+        <h1>Ottaplay Cloud<small>Cloud gaming with a pre-made account pool</small></h1>
+      </div>
+      <div class="search">
+        <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search games" aria-label="Search games">
+      </div>
+      <div class="pill" id="backendPill" title="Cloud service"><span class="dot" id="backendDot"></span><span id="backendText">Checking cloud service…</span></div>
+    </header>
+
+    <div class="pool-bar">
+      <span>Account pool: <b id="poolReady">–</b> ready / <b id="poolTarget">–</b> target</span>
+      <span>Made this hour: <b id="poolHour">–</b></span>
+      <span id="poolNote">Accounts are made in the background through Tor.</span>
+      <span class="spacer"></span>
+      <button class="btn btn-sm" id="refreshPool" type="button">Refresh</button>
+    </div>
+
+    <div class="my-session" id="mySession" hidden>
+      <img id="mySessionImg" alt="">
+      <div>
+        <div class="t" id="mySessionTitle"></div>
+        <div class="s" id="mySessionInfo"></div>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn btn-primary btn-sm" id="mySessionJoin" type="button">Join session</button>
+      <button class="btn btn-ghost btn-sm" id="mySessionRelease" type="button">Release</button>
+    </div>
+
+    <div class="meta" id="meta">Loading games…</div>
+    <div class="grid" id="grid"></div>
+
+    <div class="foot">
+      <span>Sign-in page: <a href="https://www.ottaplay.com/login?redirect_uri=https%3A%2F%2Fwww.ottaplay.com%2F%23%2Fplatform%2Fcloudgame" target="_blank" rel="noopener">ottaplay.com</a></span>
+      <span>Each session lasts up to 20 minutes and ends by itself.</span>
+      <span>Official cloud: <a href="https://www.ottaplay.com/#/platform/cloudgame" target="_blank" rel="noopener">Ottaplay Cloud</a></span>
+    </div>
+  </div>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="session-bar">
+      <div class="s-left">
+        <img id="sessionCover" alt="">
+        <div class="s-title" id="sessionTitle"></div>
+      </div>
+      <div class="s-right">
+        <div id="timer" class="timer">20:00</div>
+        <button id="exitBtn" class="btn btn-ghost btn-sm" type="button">Exit</button>
+      </div>
+    </div>
+    <div class="stage">
+      <div id="launchPanel" class="panel">
+        <div id="launchSpinner" class="spinner"></div>
+        <h2 id="launchTitle">Preparing your game…</h2>
+        <p id="launchText"></p>
+        <p id="launchSub" class="muted"></p>
+        <div id="launchActions" class="actions" hidden>
+          <button id="retryBtn" class="btn btn-primary" type="button">Try again</button>
+          <button id="backBtn" class="btn btn-ghost" type="button">Back to games</button>
+        </div>
+      </div>
+      <div id="streamWrap" class="stream-wrap" hidden>
+        <video id="stream" autoplay playsinline muted></video>
+        <div id="connecting" class="connecting">
+          <div class="spinner"></div>
+          <p id="connectingText">Connecting to the game…</p>
+        </div>
+        <button id="audioBtn" class="audio-btn" type="button" hidden>Click to allow audio</button>
+      </div>
+      <div id="endedPanel" class="panel" hidden>
+        <h2 id="endedTitle">Session ended</h2>
+        <p id="endedText"></p>
+        <div class="actions">
+          <button id="endedBackBtn" class="btn btn-primary" type="button">Back to games</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // ------------------------------------------------------------------
+    // Kyro personal edits: 60a7118 (keep the cloud UI predictable),
+    // f71f420 and 9d31343 (Restore lost cloud work) — top bar layout,
+    // the launcher pinned to the viewport and the audio button wording.
+    // ------------------------------------------------------------------
+    const MAX_SESSION_SECONDS = 20 * 60;
+    const POOL_STARTED = 'otta-cloud-pool-started';
+    const POOL_POLL_MS = 5000;
+    const DEFAULT_API = 'http://127.0.0.1:3012';
+    const OFFICIAL_CLOUD_URL = 'https://www.ottaplay.com/#/platform/cloudgame';
+
+    const $ = (id) => document.getElementById(id);
+    const qInput = $('q');
+    const gridEl = $('grid');
+    const metaEl = $('meta');
+    const overlay = $('overlay');
+    const sessionCover = $('sessionCover');
+    const sessionTitleEl = $('sessionTitle');
+    const timerEl = $('timer');
+    const exitBtn = $('exitBtn');
+    const launchPanel = $('launchPanel');
+    const launchSpinner = $('launchSpinner');
+    const launchTitle = $('launchTitle');
+    const launchText = $('launchText');
+    const launchSub = $('launchSub');
+    const launchActions = $('launchActions');
+    const retryBtn = $('retryBtn');
+    const backBtn = $('backBtn');
+    const streamWrap = $('streamWrap');
+    const streamEl = $('stream');
+    const connecting = $('connecting');
+    const connectingText = $('connectingText');
+    const audioBtn = $('audioBtn');
+    const endedPanel = $('endedPanel');
+    const endedTitle = $('endedTitle');
+    const endedText = $('endedText');
+    const endedBackBtn = $('endedBackBtn');
+    const toastEl = $('toast');
+    const poolReadyEl = $('poolReady');
+    const poolTargetEl = $('poolTarget');
+    const poolHourEl = $('poolHour');
+    const poolNoteEl = $('poolNote');
+    const backendDot = $('backendDot');
+    const backendText = $('backendText');
+    const mySession = $('mySession');
+    const mySessionImg = $('mySessionImg');
+    const mySessionTitle = $('mySessionTitle');
+    const mySessionInfo = $('mySessionInfo');
+    const mySessionJoin = $('mySessionJoin');
+    const mySessionRelease = $('mySessionRelease');
+
+    let apiBase = DEFAULT_API;
+    let clientId = '';
+    try {
+      clientId = localStorage.getItem('otta-cloud-client-id') || '';
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(clientId)) {
+        clientId = 'c' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem('otta-cloud-client-id', clientId);
+      }
+    } catch (error) {
+      clientId = 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+
+    let games = [];
+    let query = '';
+    let current = null;
+    let tickTimer = null;
+    let pingTimer = null;
+    let connectTimer = null;
+    let disconnectTimer = null;
+    let poolTimer = null;
+    let tick = 0;
+    let lastPool = null;
+    let myOpen = null; // session held for this client (prepared, not started here yet)
+    let activeOpen = null; // running session that can be opened in another window
+    let lastSeenOpenKey = '';
+
+    let pc = null;
+    let pendingCandidates = [];
+    let remoteDescriptionSet = false;
+    let _dc = null;
+    let sigWs = null;
+    let streamFocused = false;
+    let pointerLocked = false;
+    let vMouseX = 0;
+    let vMouseY = 0;
+    let curX = 0;
+    let curY = 0;
+    let mouseButtons = 0;
+    const activeKeys = new Set();
+
+    // ---- helpers ------------------------------------------------------
+    function showToast(text) {
+      if (!toastEl) return;
+      toastEl.textContent = text;
+      toastEl.hidden = false;
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => { toastEl.hidden = true; }, 4200);
+    }
+    function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+    function fmt(seconds) {
+      const s = Math.max(0, Math.round(seconds));
+      const m = Math.floor(s / 60);
+      return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }
+    async function api(path, options = {}) {
+      const response = await fetch(apiBase + path, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        signal: AbortSignal.timeout(options.timeout || 30000),
+      });
+      let data = null;
+      try { data = await response.json(); } catch {}
+      if (!response.ok) {
+        const error = new Error((data && data.error) || ('HTTP ' + response.status));
+        error.status = response.status;
+        error.data = data;
+        throw error;
+      }
+      return data;
+    }
+    function notifyParent(type, extra) {
+      try {
+        window.parent.postMessage(Object.assign({ source: 'stratus-cloud', type }, extra || {}), '*');
+      } catch {}
+    }
+
+    // ---- queue estimate (strategy from stratus-api) --------------------
+    function createQueueTracker() {
+      const startedAt = Date.now();
+      const samples = [];
+      let position = 0;
+      let lastChangeAt = startedAt;
+      return {
+        startedAt,
+        update(raw) {
+          const value = Math.max(1, Math.round(Number(raw)) + 1 || 1);
+          if (value !== position) { position = value; lastChangeAt = Date.now(); }
+          samples.push({ at: lastChangeAt, pos: position });
+          while (samples.length > 2 && Date.now() - samples[0].at > 8 * 60 * 1000) samples.shift();
+        },
+        get position() { return position; },
+        estimate() {
+          if (position <= 1) return { position, readyIn: 0 };
+          const first = samples[0];
+          const last = samples[samples.length - 1];
+          if (samples.length > 1 && last.pos < first.pos) {
+            const moved = first.pos - last.pos;
+            const minutes = (last.at - first.at) / 60000;
+            if (moved > 0 && minutes > 0.05) {
+              const rate = moved / minutes;
+              return { position, readyIn: Math.max(1, Math.ceil((position - 1) / rate)) };
+            }
+          }
+          return { position, readyIn: null };
+        },
+        get goalTime() {
+          const info = this.estimate();
+          const first = samples[0], last = samples[samples.length - 1];
+          if (samples.length > 1 && last.pos < first.pos && info.readyIn != null) {
+            return last.at + info.readyIn * 60000;
+          }
+          return 0;
+        },
+      };
+    }
+
+    // ---- backend + catalog ---------------------------------------------
+    async function connectBackend() {
+      // 1. Served by the cloud server itself (http://host:3012/cloud.html).
+      // 2. Proxied through Polestar (/api/cloud/*).
+      // 3. The local cloud server, from a file opened on this computer.
+      const candidates = [location.protocol.startsWith('http') ? '' : null, '/api', DEFAULT_API];
+      // Reuse the server that answered before, so a page opened from the file
+      // system also finds a cloud server that says it is reachable.
+      try { const savedApi = sessionStorage.getItem('otta-cloud-api'); if (savedApi) candidates.push(savedApi); } catch {}
+      try {
+        const params = new URLSearchParams(location.search);
+        if (params.get('api')) candidates.unshift(String(params.get('api')).replace(/\/$/, ''));
+      } catch {}
+      for (const base of candidates) {
+        if (base === null) continue;
+        try {
+          const response = await fetch(base + '/cloud/health', { signal: AbortSignal.timeout(3500) });
+          const data = await response.json();
+          if (response.ok && data && data.ok) {
+            apiBase = base;
+            try { sessionStorage.setItem('otta-cloud-api', apiBase); } catch {}
+            backendDot.className = 'dot ok';
+            backendText.textContent = 'Cloud service online';
+            return true;
+          }
+        } catch {}
+      }
+      backendDot.className = 'dot bad';
+      backendText.textContent = 'Cloud service offline — run kyro-cloud/server.js';
+      return false;
+    }
+
+    async function askPool() {
+      try { await api('/cloud/pool/start', { method: 'POST', body: '{}', timeout: 8000 }); } catch {}
+    }
+    async function wantPool() {
+      try { await api('/cloud/pool/want', { method: 'POST', body: '{}', timeout: 8000 }); } catch {}
+    }
+
+    async function loadGames() {
+      metaEl.textContent = 'Loading games…';
+      try {
+        const data = await api('/cloud/games');
+        games = Array.isArray(data.games) ? data.games : [];
+        render();
+      } catch (error) {
+        console.error('[cloud]', error);
+        metaEl.textContent = 'Could not load games: ' + (error.message || 'try again.');
+      }
+    }
+
+    function render() {
+      const q = query.trim().toLowerCase();
+      const shown = games.filter((g) => !q || (g.name + ' ' + (g.labels || []).join(' ')).toLowerCase().includes(q));
+      gridEl.textContent = '';
+      const frag = document.createDocumentFragment();
+      for (const game of shown) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'card';
+        card.title = game.name;
+        card.setAttribute('aria-label', 'Play ' + game.name);
+        if (current && current.game && String(current.game.id) === String(game.id) && !current.ended) card.classList.add('is-live');
+        if (myOpen && String(myOpen.game_id) === String(game.id)) card.classList.add('held');
+
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        if (game.img || game.icon) img.src = game.img || game.icon;
+        img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+
+        const live = document.createElement('span');
+        live.className = 'live';
+        live.textContent = 'LIVE';
+        const hold = document.createElement('span');
+        hold.className = 'hold';
+        hold.textContent = 'ACCOUNT HELD';
+        const info = document.createElement('span');
+        info.className = 'card-info';
+        const name = document.createElement('span');
+        name.className = 'card-name';
+        name.textContent = game.name;
+        const tag = document.createElement('span');
+        tag.className = 'card-tag';
+        tag.textContent = (game.labels && game.labels.slice(0, 2).join(' · ')) || ('ID ' + game.id);
+        info.append(name, tag);
+        card.append(img, live, hold, info);
+        card.addEventListener('click', () => startLaunch(game));
+        frag.appendChild(card);
+      }
+      if (!shown.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = games.length ? 'No games match your search.' : 'No games are listed right now.';
+        frag.appendChild(empty);
+      }
+      gridEl.appendChild(frag);
+      metaEl.textContent = shown.length + ' of ' + games.length + ' games';
+      qInput.placeholder = 'Search ' + games.length + ' games…';
+    }
+
+    // ---- account pool status -------------------------------------------
+    async function refreshPool() {
+      try {
+        const data = await api('/cloud/pool?clientId=' + encodeURIComponent(clientId), { timeout: 10000 });
+        lastPool = data.pool;
+        poolReadyEl.textContent = data.pool.ready;
+        poolTargetEl.textContent = data.pool.target;
+        poolHourEl.textContent = data.pool.madeLastHour + ' / ' + data.pool.perHour;
+        if (data.pool.filling) poolNoteEl.textContent = 'Making a new account through Tor…';
+        else if (data.pool.nextAttemptInMs > 0) poolNoteEl.textContent = 'Next account attempt in ' + Math.max(1, Math.ceil(data.pool.nextAttemptInMs / 1000)) + 's';
+        else poolNoteEl.textContent = 'Accounts are made in the background through Tor.';
+        if (data.pool.lastError && data.pool.ready === 0 && !data.pool.filling) poolNoteEl.textContent = 'Pool: ' + data.pool.lastError;
+
+        // Sessions held for this browser: show a Join button if a stream is ready.
+        const open = (data.sessions || []).find((s) => s.state === 'finished_queue' || s.state === 'queued');
+        const currentUuid = current && !current.ended ? current.uuid : '';
+        const stream = (data.sessions || []).find((s) => s.state === 'active' && s.id !== currentUuid && s.join_url) || null;
+        myOpen = open || null;
+        activeOpen = open ? null : stream;
+        if (open) {
+          const key = open.id + ':' + open.state;
+          if (key !== lastSeenOpenKey) {
+            lastSeenOpenKey = key;
+            if (open.cover) { mySessionImg.src = open.cover; mySessionImg.style.display = ''; } else mySessionImg.style.display = 'none';
+            mySessionTitle.textContent = open.title || ('Game ' + open.game_id);
+            mySessionInfo.textContent = open.state === 'queued' ? 'Waiting in Ottaplay queue…' : 'Your reserved account is ready. Join to play.';
+            mySession.hidden = false;
+            mySessionJoin.hidden = open.state !== 'finished_queue';
+            mySessionRelease.hidden = false;
+            mySessionJoin.textContent = 'Join session';
+          }
+        } else if (stream) {
+          const key = 'active:' + stream.id;
+          if (key !== lastSeenOpenKey) {
+            lastSeenOpenKey = key;
+            if (stream.cover) { mySessionImg.src = stream.cover; mySessionImg.style.display = ''; } else mySessionImg.style.display = 'none';
+            mySessionTitle.textContent = stream.title || ('Game ' + stream.game_id);
+            mySessionInfo.textContent = 'Your game is still running. Open it in another window to keep playing.';
+            mySession.hidden = false;
+            mySessionJoin.hidden = false;
+            mySessionJoin.textContent = 'Open game';
+            mySessionRelease.hidden = true;
+          }
+        } else if (!mySession.hidden) {
+          mySession.hidden = true;
+          lastSeenOpenKey = '';
+        }
+      } catch (error) {
+        backendDot.className = 'dot bad';
+        backendText.textContent = 'Cloud service offline';
+      }
+    }
+
+    // ---- stream peer ------------------------------------------------
+    function resetPeer() {
+      if (sigWs) {
+        try { sigWs.onmessage = null; sigWs.onclose = null; sigWs.onerror = null; sigWs.close(); } catch {}
+        sigWs = null;
+      }
+      if (pc) {
+        try { pc.oniceconnectionstatechange = null; pc.close(); } catch {}
+        pc = null;
+      }
+      _dc = null;
+      pendingCandidates = [];
+      remoteDescriptionSet = false;
+      streamFocused = false;
+      pointerLocked = false;
+      activeKeys.clear();
+      mouseButtons = 0;
+      if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
+      if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+      try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
+      try { streamEl.pause(); } catch {}
+      streamEl.srcObject = null;
+      streamEl.style.cursor = '';
+      audioBtn.hidden = true;
+      connecting.hidden = false;
+    }
+
+    function quitRemote(uuid) {
+      if (!uuid) return;
+      try {
+        fetch(apiBase + '/cloud/quit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uuid }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
+
+    function openOverlay(game) {
+      overlay.hidden = false;
+      document.body.style.overflow = 'hidden';
+      sessionTitleEl.textContent = game.name;
+      sessionCover.style.visibility = game.cover || game.img || game.icon ? '' : 'hidden';
+      sessionCover.onerror = () => { sessionCover.style.visibility = 'hidden'; };
+      sessionCover.src = game.cover || game.img || game.icon || '';
+      launchPanel.hidden = false;
+      streamWrap.hidden = true;
+      endedPanel.hidden = true;
+      launchActions.hidden = true;
+      launchSpinner.hidden = false;
+      launchTitle.textContent = 'Preparing your game…';
+      launchText.textContent = 'Reserving a pre-made Ottaplay account.';
+      launchSub.textContent = '';
+      timerEl.textContent = '20:00';
+      timerEl.classList.remove('warn');
+      toastEl.hidden = true;
+    }
+
+    function showLaunchError(title, text) {
+      if (!current) return;
+      notifyParent('error', { title, text });
+      launchPanel.hidden = false;
+      streamWrap.hidden = true;
+      endedPanel.hidden = true;
+      launchSpinner.hidden = true;
+      launchActions.hidden = false;
+      launchTitle.textContent = title || 'Could not start';
+      launchText.textContent = text || 'Try again.';
+      launchSub.textContent = '';
+    }
+
+    function closeOverlay() {
+      const sess = current;
+      if (sess) {
+        sess.ended = true;
+        try { if (sess.abort) sess.abort.abort(); } catch {}
+        const uuid = sess.uuid;
+        sess.uuid = null;
+        if (uuid) quitRemote(uuid);
+      }
+      current = null;
+      render();
+      if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      resetPeer();
+      overlay.hidden = true;
+      document.body.style.overflow = '';
+      refreshPool();
+    }
+
+    function showEnded(title, text, isLimit) {
+      if (!current || current.ended) return;
+      notifyParent('ended', { title, text });
+      closeOverlay();
+      overlay.hidden = false;
+      launchPanel.hidden = true;
+      streamWrap.hidden = true;
+      endedPanel.hidden = false;
+      endedTitle.textContent = title || 'Session ended';
+      endedText.textContent = text || 'Pick a game to play again.';
+      notifyParent('closed');
+    }
+
+    function timerTick(sess) {
+      if (current !== sess || sess.ended) return;
+      const left = Math.max(0, Math.ceil((sess.endsAt - Date.now()) / 1000));
+      timerEl.textContent = fmt(left);
+      timerEl.classList.toggle('warn', left > 0 && left <= 60);
+      if (left <= 0) {
+        const uuid = sess.uuid;
+        sess.ended = true;
+        sess.uuid = null;
+        if (uuid) quitRemote(uuid);
+        if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+        if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+        resetPeer();
+        showEnded('20 minute limit reached.', 'Your session is over. The account and slot were released. Pick a game to play again.', true);
+      }
+    }
+
+    function startTimers(sess) {
+      if (tickTimer) clearInterval(tickTimer);
+      if (pingTimer) clearInterval(pingTimer);
+      timerTick(sess);
+      tickTimer = setInterval(() => timerTick(sess), 250);
+      pingTimer = setInterval(async () => {
+        if (current !== sess || sess.ended || !sess.active) return;
+        try {
+          const response = await fetch(apiBase + '/cloud/ping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uuid: sess.uuid }),
+            signal: AbortSignal.timeout(10000),
+          });
+          const data = await response.json().catch(() => null);
+          if (response.status === 404 || response.status === 410) {
+            if (current === sess && !sess.ended) {
+              const limit = data && data.code === 'out_of_time';
+              showEnded(limit ? '20 minute limit reached.' : 'Session ended.', limit ? 'Your session is over. Pick a game to play again.' : 'The game session closed on the server. Pick a game to play again.', limit);
+            }
+            return;
+          }
+          if (!response.ok || !data) return;
+          if (Number.isFinite(data.session_time_limit_seconds) && Number.isFinite(data.session_time_used_seconds)) {
+            const left = Math.max(0, data.session_time_limit_seconds - data.session_time_used_seconds);
+            const localLeft = Math.max(0, (sess.endsAt - Date.now()) / 1000);
+            if (Math.abs(left - localLeft) > 3) sess.endsAt = Date.now() + left * 1000;
+          }
+        } catch {}
+      }, 15000);
+    }
+
+    function sigSend(obj) {
+      if (sigWs && sigWs.readyState === WebSocket.OPEN) sigWs.send(JSON.stringify(obj));
+    }
+
+    function onLive(sess) {
+      if (current !== sess || sess.ended) return;
+      if (streamEl.classList.contains('visible')) return;
+      if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+      connecting.hidden = true;
+      streamEl.classList.add('visible');
+      streamEl.play().catch(() => {});
+      notifyParent('live');
+      audioBtn.hidden = false;
+    }
+
+    function setupStream(sess, iceServers, signalingWs, fromJoin) {
+      const ws = new WebSocket(signalingWs);
+      sigWs = ws;
+      if (connectTimer) clearTimeout(connectTimer);
+      connectTimer = setTimeout(() => {
+        if (current !== sess || sess.ended || streamEl.classList.contains('visible')) return;
+        const uuid = sess.uuid;
+        sess.ended = true;
+        sess.uuid = null;
+        if (uuid) quitRemote(uuid);
+        if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+        if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+        resetPeer();
+        streamWrap.hidden = true;
+        showLaunchError('The stream did not connect in time.', 'The game is not responding right now. Try again or pick another game.');
+      }, 165000);
+
+      ws.onmessage = async (event) => {
+        if (current !== sess || sess.ended) return;
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+
+        if (msg.type === 'session_error') {
+          console.error('[cloud]', msg.message);
+          notifyParent('error', { title: 'Could not connect to the game.', text: msg.message || 'Try again.' });
+          const uuid = sess.uuid;
+          sess.ended = true;
+          sess.uuid = null;
+          if (uuid) quitRemote(uuid);
+          if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+          if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+          resetPeer();
+          streamWrap.hidden = true;
+          showLaunchError('Could not connect to the game.', msg.message || 'The game did not start. Try again or pick another game.');
+          return;
+        }
+        if (msg.type === 'session_end') {
+          showEnded('Session ended', msg.message || 'The game session ended. Pick a game to play again.', false);
+          return;
+        }
+        if (msg.type === 'game_ready') {
+          if (pc) return;
+          pc = new RTCPeerConnection({ iceServers });
+          pendingCandidates = [];
+          remoteDescriptionSet = false;
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+          pc.addTransceiver('video', { direction: 'recvonly' });
+          const dc = pc.createDataChannel('JYSDK', { id: 1, ordered: false, maxRetransmits: 0 });
+          dc.onopen = () => { _dc = dc; setupCursorHandling(dc); };
+          pc.ondatachannel = (ev) => { if (ev.channel && ev.channel.label === 'JYSDK') _dc = ev.channel; };
+          pc.ontrack = (ev) => {
+            if (!streamEl.srcObject) streamEl.srcObject = new MediaStream();
+            streamEl.srcObject.addTrack(ev.track);
+            streamEl.play().catch(() => {});
+          };
+          pc.onicecandidate = (ev) => { if (ev.candidate) sigSend({ type: 'rtc_candidate', candidate: ev.candidate.toJSON() }); };
+          pc.oniceconnectionstatechange = () => {
+            if (!pc || current !== sess || sess.ended) return;
+            const state = pc.iceConnectionState;
+            if (state === 'connected' || state === 'completed') {
+              if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
+              onLive(sess);
+            } else if (state === 'failed') {
+              showEnded('Connection failed.', 'The game stream could not connect. Pick a game to try again.', false);
+            } else if (state === 'disconnected') {
+              if (disconnectTimer) clearTimeout(disconnectTimer);
+              disconnectTimer = setTimeout(() => {
+                if (pc && pc.iceConnectionState === 'disconnected' && current === sess && !sess.ended) {
+                  showEnded('Connection lost.', 'The game stream disconnected. Pick a game to play again.', false);
+                }
+              }, 4000);
+            }
+          };
+          try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            sigSend({ type: 'rtc_offer', sdp: offer.sdp });
+          } catch {
+            showEnded('Connection failed.', 'Could not create the game stream connection.', false);
+          }
+        } else if (msg.type === 'rtc_answer') {
+          if (!pc) return;
+          const currentPc = pc;
+          currentPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).then(() => {
+            if (pc !== currentPc) return;
+            remoteDescriptionSet = true;
+            const queued = pendingCandidates.splice(0);
+            for (const candidate of queued) currentPc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+          }).catch(() => {});
+        } else if (msg.type === 'rtc_candidate') {
+          if (!pc || !msg.candidate) return;
+          const cand = typeof msg.candidate === 'string' ? { candidate: msg.candidate } : msg.candidate;
+          if (!remoteDescriptionSet) pendingCandidates.push(cand);
+          else pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+      };
+      ws.onclose = () => {
+        if (current === sess && !sess.ended) {
+          showEnded('Connection closed.', 'The game stream closed. Pick a game to play again.', false);
+        }
+      };
+      ws.onerror = () => {
+        if (current === sess && !sess.ended) {
+          showEnded('Connection error.', 'The game stream could not connect. Pick a game to try again.', false);
+        }
+      };
+      if (fromJoin) {
+        connectingText.textContent = 'Reconnecting to your game…';
+      }
+    }
+
+    function setupCursorHandling(dc) {
+      const MIMEMAP = { 0: 'image/x-icon', 1: 'image/jpeg', 2: 'image/png', 3: 'image/gif' };
+      let currentCursorUrl = null;
+      dc.onmessage = (event) => {
+        if (!(event.data instanceof ArrayBuffer)) return;
+        const view = new DataView(event.data);
+        if (view.byteLength > 4 && view.getUint8(0) === 163 && view.getUint8(1) === 6) {
+          if (view.byteLength <= 32) {
+            streamEl.style.cursor = 'none';
+            if (currentCursorUrl) { URL.revokeObjectURL(currentCursorUrl); currentCursorUrl = null; }
+          } else {
+            const mimeType = MIMEMAP[view.getUint8(2)] || 'image/png';
+            const hotX = view.getUint8(3);
+            const hotY = view.getUint8(4);
+            const blob = new Blob([event.data.slice(5)], { type: mimeType });
+            if (currentCursorUrl) URL.revokeObjectURL(currentCursorUrl);
+            currentCursorUrl = URL.createObjectURL(blob);
+            streamEl.style.cursor = 'url(' + currentCursorUrl + ') ' + hotX + ' ' + hotY + ', default';
+            if (document.pointerLockElement === streamEl) document.exitPointerLock();
+          }
+        }
+      };
+    }
+
+    function getVideoRect() {
+      const rect = streamEl.getBoundingClientRect();
+      const vw = streamEl.videoWidth || rect.width;
+      const vh = streamEl.videoHeight || rect.height;
+      const scale = Math.min(rect.width / vw, rect.height / vh);
+      const rw = vw * scale;
+      const rh = vh * scale;
+      return { left: rect.left + (rect.width - rw) / 2, top: rect.top + (rect.height - rh) / 2, width: rw, height: rh };
+    }
+
+    function isUiTarget(event) {
+      const target = event && event.target;
+      return !!(target && target.closest && target.closest('.session-bar, .panel, .audio-btn'));
+    }
+
+    // ---- input (same protocol as the Kyro launcher) --------------------
+    function sendKey(keyCode, isDown) {
+      if (isDown) activeKeys.add(keyCode); else activeKeys.delete(keyCode);
+      const buf = new ArrayBuffer(24);
+      const view = new DataView(buf);
+      view.setUint8(0, 1); view.setUint8(2, 1); view.setUint8(3, 1);
+      view.setUint16(4, keyCode);
+      view.setUint8(6, isDown ? 1 : 0);
+      let offset = 7;
+      for (const key of activeKeys) {
+        if (key !== keyCode && key > 0 && key < 255 && offset < 21) {
+          view.setUint16(offset, key); offset += 2;
+          view.setUint8(offset, 1); offset += 1;
+        }
+      }
+      view.setUint8(offset, 255); offset += 1;
+      view.setUint8(1, offset - 1);
+      dcSend(buf.slice(0, offset));
+    }
+
+    function sendMouse(moveX, moveY, scroll) {
+      moveX = Math.max(-127, Math.min(127, moveX || 0));
+      moveY = Math.max(-127, Math.min(127, moveY || 0));
+      const rect = getVideoRect();
+      const absX = Math.floor(((curX - rect.left) / rect.width) * 10000);
+      const absY = Math.floor(((curY - rect.top) / rect.height) * 10000);
+      const buf = new ArrayBuffer(12);
+      const view = new DataView(buf);
+      view.setUint8(0, 1); view.setUint8(1, 11); view.setUint8(2, 2); view.setUint8(3, 8);
+      view.setUint16(4, Math.max(0, Math.min(10000, absX)));
+      view.setUint16(6, Math.max(0, Math.min(10000, absY)));
+      view.setInt8(8, moveX); view.setInt8(9, moveY);
+      view.setUint8(10, mouseButtons); view.setInt8(11, scroll || 0);
+      dcSend(buf);
+    }
+
+    const GAMEPAD_BTN_MASK = [4096, 8192, 16384, 32768, 256, 512, 0, 0, 32, 16, 64, 128, 1, 2, 4, 8, 0];
+    function sendGamepad() {
+      const gamepads = (navigator.getGamepads && navigator.getGamepads()) || [];
+      for (let i = 0; i < gamepads.length; i += 1) {
+        const gamepad = gamepads[i];
+        if (!gamepad) continue;
+        let mask = 0, leftTrigger = 0, rightTrigger = 0;
+        for (let b = 0; b < Math.min(gamepad.buttons.length, 17); b += 1) {
+          const button = gamepad.buttons[b];
+          const pressed = typeof button === 'object' ? button.pressed : button > 0;
+          const value = typeof button === 'object' ? button.value : button;
+          if (pressed) {
+            if (b === 6) leftTrigger = Math.round(value * 255);
+            else if (b === 7) rightTrigger = Math.round(value * 255);
+            else mask |= GAMEPAD_BTN_MASK[b];
+          }
+        }
+        const axes = gamepad.axes;
+        const lx = axes[0] ? Math.round(32767 * axes[0]) : 0;
+        const ly = axes[1] ? Math.round(-32767 * axes[1]) : 0;
+        const rx = axes[2] ? Math.round(32767 * axes[2]) : 0;
+        const ry = axes[3] ? Math.round(-32767 * axes[3]) : 0;
+        const buf = new ArrayBuffer(17);
+        const view = new DataView(buf);
+        view.setUint8(0, 1); view.setUint8(1, 16); view.setUint8(2, 3); view.setUint8(3, 2);
+        view.setUint8(4, i); view.setUint16(5, mask);
+        view.setUint8(7, leftTrigger); view.setUint8(8, rightTrigger);
+        view.setInt16(9, lx); view.setInt16(11, ly); view.setInt16(13, rx); view.setInt16(15, ry);
+        dcSend(buf);
+      }
+    }
+    function dcSend(buf) {
+      if (_dc && _dc.readyState === 'open') { try { _dc.send(buf); } catch {} }
+    }
+    function inputLoop() {
+      if (_dc && _dc.readyState === 'open') sendGamepad();
+      requestAnimationFrame(inputLoop);
+    }
+    requestAnimationFrame(inputLoop);
+
+    document.addEventListener('pointerlockchange', () => {
+      pointerLocked = document.pointerLockElement === streamEl;
+      if (pointerLocked) {
+        const rect = getVideoRect();
+        vMouseX = curX - rect.left;
+        vMouseY = curY - rect.top;
+      }
+    });
+    streamEl.addEventListener('playing', () => { if (current && !current.ended) onLive(current); });
+    streamEl.addEventListener('click', () => {
+      if (!_dc) return;
+      streamFocused = true;
+      try {
+        if (navigator.keyboard && navigator.keyboard.lock) {
+          const promise = navigator.keyboard.lock();
+          if (promise && promise.catch) promise.catch(() => {});
+        }
+      } catch {}
+    });
+    document.addEventListener('click', (event) => {
+      if (streamFocused && !streamEl.contains(event.target)) {
+        streamFocused = false;
+        try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch {}
+      }
+    });
+    document.addEventListener('mousemove', (event) => {
+      if (streamFocused && _dc && !isUiTarget(event)) {
+        const moveX = event.movementX || 0;
+        const moveY = event.movementY || 0;
+        if (pointerLocked) {
+          const rect = getVideoRect();
+          vMouseX = Math.max(0, Math.min(rect.width, vMouseX + moveX));
+          vMouseY = Math.max(0, Math.min(rect.height, vMouseY + moveY));
+          curX = rect.left + vMouseX;
+          curY = rect.top + vMouseY;
+        } else { curX = event.clientX; curY = event.clientY; }
+        sendMouse(moveX, moveY, 0);
+      } else { curX = event.clientX; curY = event.clientY; }
+    });
+    document.addEventListener('mousedown', (event) => {
+      if (!streamFocused || !_dc || isUiTarget(event)) return;
+      if (streamEl.style.cursor === 'none' && !pointerLocked) { try { streamEl.requestPointerLock(); } catch {} }
+      mouseButtons = event.buttons;
+      sendMouse(0, 0, 0);
+    });
+    document.addEventListener('mouseup', (event) => {
+      if (!streamFocused || !_dc || isUiTarget(event)) return;
+      mouseButtons = event.buttons;
+      sendMouse(0, 0, 0);
+    });
+    document.addEventListener('contextmenu', (event) => {
+      if (streamFocused && !isUiTarget(event)) event.preventDefault();
+    });
+    streamEl.addEventListener('wheel', (event) => {
+      if (!streamFocused) return;
+      event.preventDefault();
+      sendMouse(0, 0, event.deltaY > 0 ? -1 : 1);
+    }, { passive: false });
+    document.addEventListener('keydown', (event) => {
+      if (!streamFocused || !_dc) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      sendKey(event.keyCode, true);
+    }, { capture: true });
+    document.addEventListener('keyup', (event) => {
+      if (!streamFocused || !_dc) return;
+      event.preventDefault();
+      event.stopPropagation();
+      sendKey(event.keyCode, false);
+    }, { capture: true });
+
+    /// [HM] Kyro personal edit e18e5f9 (fix Cloud stream audio): keep the
+    /// stream muted until the user asks for sound, because autoplay with
+    /// sound is blocked and leaves the stream frozen.
+    audioBtn.addEventListener('click', () => {
+      streamEl.muted = false;
+      streamEl.play().catch(() => {});
+      audioBtn.hidden = true;
+    });
+
+    // ---- launch flow -------------------------------------------------
+    async function beginStream(sess) {
+      if (current !== sess || sess.ended) return;
+      try {
+        const data = await api('/cloud/game', {
+          method: 'POST',
+          body: JSON.stringify({ uuid: sess.uuid }),
+          timeout: 30000,
+        });
+        if (current !== sess || sess.ended) return;
+        sess.active = true;
+        sess.maxSeconds = Number(data.max_seconds) || MAX_SESSION_SECONDS;
+        sess.endsAt = Date.now() + sess.maxSeconds * 1000;
+        launchPanel.hidden = true;
+        endedPanel.hidden = true;
+        streamWrap.hidden = false;
+        connecting.hidden = false;
+        connectingText.textContent = 'Connecting to the game…';
+        resetPeer();
+        startTimers(sess);
+        setupStream(sess, data.ice_servers || [], data.signaling_ws, false);
+      } catch (error) {
+        console.error('[cloud]', error);
+        if (current !== sess || sess.ended) return;
+        const message = error.message || 'Try again in a moment.';
+        if (error.status === 410 || error.status === 404) {
+          // The reservation expired. Do not leave it in the list.
+          try { await api('/cloud/release', { method: 'POST', body: JSON.stringify({ uuid: sess.uuid }) }); } catch {}
+          showLaunchError('Session expired.', message);
+        } else {
+          showLaunchError('Could not open the stream.', message);
+        }
+      }
+    }
+
+    // A session reserved before the page reloaded (for example with ?session=<id>).
+    let pendingSessionId = '';
+    try { pendingSessionId = new URLSearchParams(location.search).get('session') || ''; } catch {}
+
+    async function startLaunch(game) {
+      if (current && !current.ended) {
+        if (current.game && String(current.game.id) === String(game.id)) { overlay.hidden = false; return; }
+        closeOverlay();
+      }
+      if (myOpen) {
+        showToast('You already hold a reserved account for ' + (myOpen.title || 'a game') + '. Join or release it first.');
+        return;
+      }
+      pendingSessionId = '';
+      // The pool starts making accounts the first time a batch is asked for.
+      let started = true;
+      try { started = localStorage.getItem(POOL_STARTED) === '1'; } catch {}
+      if (!started) {
+        try { localStorage.setItem(POOL_STARTED, '1'); } catch {}
+        await askPool();
+      }
+      const sess = {
+        game,
+        uuid: null,
+        abort: new AbortController(),
+        active: false,
+        ended: false,
+        maxSeconds: MAX_SESSION_SECONDS,
+        endsAt: 0,
+        queue: null,
+      };
+      current = sess;
+      openOverlay(game);
+      render();
+
+      let res;
+      try {
+        res = await fetch(apiBase + '/cloud/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            game_id: game.id,
+            game_key: game.key || undefined,
+            title: game.name,
+            cover: game.cover || game.img || game.icon || '',
+            quality: 7,
+            clientId,
+          }),
+          signal: sess.abort.signal,
+        });
+      } catch (error) {
+        console.error('[cloud]', error);
+        if (current !== sess || sess.ended) return;
+        return showLaunchError('Could not reach the launcher service.', 'Start kyro-cloud/server.js and try again.');
+      }
+      if (current !== sess || sess.ended) return;
+      if (!res.ok || !res.body) {
+        let msg = 'HTTP ' + res.status;
+        try { const json = await res.json(); if (json && json.error) msg = json.error; } catch {}
+        console.error('[cloud]', msg);
+        return showLaunchError('Could not start the session.', msg);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let finished = false;
+      let errored = false;
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          if (current !== sess || sess.ended) { try { reader.cancel(); } catch {} return; }
+          buf += decoder.decode(chunk.value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, idx).trim();
+            buf = buf.slice(idx + 1);
+            if (!line) continue;
+            let msg;
+            try { msg = JSON.parse(line); } catch { continue; }
+            if (msg.uuid && !sess.uuid) {
+              sess.uuid = msg.uuid;
+              // Lets the user leave and come back without losing the reserved account.
+              try { localStorage.setItem('otta-cloud-open-session', msg.uuid); } catch {}
+            }
+            if (msg.status === 'queue' && msg.queue_pos != null) {
+              if (!sess.queue) sess.queue = createQueueTracker();
+              sess.queue.update(msg.queue_pos);
+            }
+            if (msg.status === 'reserving') {
+              launchText.textContent = 'Reserving a pre-made account from the pool…';
+              launchSub.textContent = 'Pool: ' + msg.pool.ready + ' / ' + msg.pool.target + ' ready.';
+            } else if (msg.status === 'account_ready') {
+              launchTitle.textContent = 'Almost ready…';
+              launchText.textContent = 'Preparing ' + game.name + '…';
+              launchSub.textContent = msg.pooled ? 'Used a pre-made account. Making a new spare in the background.' : 'No spare account was ready, so a new one was made through Tor.';
+            } else if (msg.status === 'requesting_game') {
+              launchTitle.textContent = 'Preparing ' + game.name + '…';
+              launchText.textContent = 'Opening a game slot on Ottaplay.';
+            } else if (msg.status === 'queue') {
+              launchTitle.textContent = 'Waiting for ' + game.name + '…';
+              const info = sess.queue ? sess.queue.estimate() : { position: 1, readyIn: null };
+              launchText.textContent = info.position === 1 ? 'You are next in the Ottaplay queue.' : 'You are number ' + info.position + ' in the Ottaplay queue.';
+              launchSub.textContent = info.readyIn ? 'Ready in about ' + info.readyIn + ' minute(s). The 20 minute timer starts when the stream opens.' : 'The 20 minute timer starts when the stream opens.';
+            } else if (msg.status === 'finished_queue') {
+              finished = true;
+              launchTitle.textContent = 'Almost ready…';
+              launchText.textContent = 'Your turn. Opening your game…';
+              launchSub.textContent = 'Please wait a moment.';
+              await beginStream(sess);
+            } else if (msg.status === 'error') {
+              errored = true;
+              console.error('[cloud]', msg.error);
+              try { localStorage.removeItem('otta-cloud-open-session'); } catch {}
+              if (current === sess) showLaunchError('Could not start the game.', msg.error || 'Try again in a moment.');
+            }
+          }
+        }
+      } catch (error) {
+        if (current !== sess || sess.ended) return;
+        if (error && error.name === 'AbortError') return;
+        console.error('[cloud]', error);
+        return showLaunchError('Launch stopped.', 'Try again in a moment.');
+      }
+      if (current !== sess || sess.ended) return;
+      if (!finished && !errored) {
+        showLaunchError('Launch stopped.', 'The launcher closed before the game was ready. Try again.');
+      }
+      refreshPool();
+    }
+
+    // ---- resume / join a prepared session -----------------------------
+    async function joinOpenSession(sessionInfo) {
+      if (current && !current.ended) closeOverlay();
+      const game = {
+        id: sessionInfo.game_id,
+        name: sessionInfo.title || 'Game ' + sessionInfo.game_id,
+        cover: sessionInfo.cover || '',
+      };
+      const sess = { game, uuid: sessionInfo.id, abort: new AbortController(), active: false, ended: false, maxSeconds: sessionInfo.max_seconds || MAX_SESSION_SECONDS, endsAt: 0 };
+      current = sess;
+      openOverlay(game);
+      launchText.textContent = 'Joining your reserved session…';
+      await beginStream(sess);
+    }
+
+    async function resumeFromPool() {
+      let data;
+      try {
+        data = await api('/cloud/pool?clientId=' + encodeURIComponent(clientId), { timeout: 10000 });
+        lastPool = data.pool;
+      } catch { return; }
+      const sessions = data.sessions || [];
+      let savedUuid = pendingSessionId;
+      if (!savedUuid) { try { savedUuid = localStorage.getItem('otta-cloud-open-session') || ''; } catch {} }
+      myOpen = sessions.find((s) => s.state === 'finished_queue' || s.state === 'queued') || null;
+      const pending = savedUuid ? sessions.find((s) => s.id === savedUuid) : null;
+      if (pending && !myOpen) myOpen = pending;
+      const active = sessions.find((s) => s.state === 'active');
+      if (active && active.join_url) {
+        mySessionImg.style.display = active.cover ? '' : 'none';
+        if (active.cover) mySessionImg.src = active.cover;
+        mySessionTitle.textContent = active.title || 'Game ' + active.game_id;
+        mySessionInfo.textContent = 'Your game is still running. Open it in another window to keep playing.';
+        mySession.hidden = false;
+        mySessionJoin.hidden = false;
+        mySessionJoin.textContent = 'Open game';
+        mySessionJoin.onclick = () => { window.open(active.join_url, '_blank'); };
+        mySessionRelease.hidden = true;
+        lastSeenOpenKey = active.id;
+        return;
+      }
+      mySessionRelease.hidden = false;
+      mySessionJoin.textContent = 'Join session';
+      if (savedUuid && !myOpen && !activeOpen) {
+        try { localStorage.removeItem('otta-cloud-open-session'); } catch {}
+      }
+    }
+
+    // ---- events -------------------------------------------------------
+    qInput.addEventListener('input', () => { query = qInput.value || ''; render(); });
+    $('refreshPool').addEventListener('click', () => { refreshPool(); });
+    exitBtn.addEventListener('click', () => { closeOverlay(); notifyParent('closed'); });
+    backBtn.addEventListener('click', () => { closeOverlay(); notifyParent('closed'); });
+    endedBackBtn.addEventListener('click', () => { closeOverlay(); notifyParent('closed'); });
+    retryBtn.addEventListener('click', () => {
+      const game = current && current.game;
+      closeOverlay();
+      if (game) startLaunch(game);
+    });
+    mySessionJoin.addEventListener('click', () => {
+      if (myOpen) joinOpenSession(myOpen);
+      else if (activeOpen) window.open(activeOpen.join_url, '_blank');
+    });
+    mySessionRelease.addEventListener('click', async () => {
+      if (!myOpen) return;
+      const id = myOpen.id;
+      myOpen = null;
+      mySession.hidden = true;
+      lastSeenOpenKey = '';
+      try { localStorage.removeItem('otta-cloud-open-session'); } catch {}
+      try { await api('/cloud/release', { method: 'POST', body: JSON.stringify({ uuid: id }) }); } catch {}
+      showToast('Reserved account released.');
+      refreshPool();
+    });
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (data && data.source === 'polestar' && data.type === 'quit') closeOverlay();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !current || !current.active || current.ended) return;
+      const left = Math.max(0, Math.ceil((current.endsAt - Date.now()) / 1000));
+      timerEl.textContent = fmt(left);
+    });
+    window.addEventListener('beforeunload', () => {
+      // If the player leaves the page mid-game, free the server slot.
+      if (!current || !current.uuid || current.ended) return;
+      try {
+        fetch(apiBase + '/cloud/release', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uuid: current.uuid }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    });
+
+    // ---- boot ---------------------------------------------------------
+    (async function boot() {
+      await connectBackend();
+      await loadGames();
+      await refreshPool();
+      await resumeFromPool();
+      setInterval(() => { refreshPool(); }, POOL_POLL_MS);
+      setInterval(() => { if (!myOpen && !activeOpen) wantPool(); }, 60000);
+      // A reload keeps the prepared session: join it when the game is ready.
+      (async () => {
+        const saved = pendingSessionId || (() => { try { return localStorage.getItem('otta-cloud-open-session') || ''; } catch { return ''; } })();
+        for (let i = 0; i < 120; i += 1) {
+          if (!saved) return;
+          if (current && !current.ended) return;
+          const open = myOpen;
+          if (open && open.id === saved && open.state === 'finished_queue') {
+            try { localStorage.removeItem('otta-cloud-open-session'); } catch {}
+            await joinOpenSession(open);
+            return;
+          }
+          await sleep(1000);
+        }
+      })();
+    })();
+
+    window.ottaCloud = { apiBase, clientId, reconnect: connectBackend };
+  })();
+  </script>
+</body>
+</html>
