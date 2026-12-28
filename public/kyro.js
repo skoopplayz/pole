@@ -1092,6 +1092,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       if (response.ok && account && typeof account.email === "string" && typeof account.password === "string") {
         return { account: { email: account.email, password: account.password } };
       }
+      if (response.status === 404) {
+        return { error: "The cloud service is not connected to Polestar. Set KYRO_INTERNAL_URL on the Polestar server, restart it, and check that the Kyro service is running." };
+      }
       return { error: (data && data.error) || "Could not make a new account through Tor. Check that the cloud service is running, then try again." };
     } catch (error) {
       return { error: "Could not reach the cloud service to make a new account through Tor. Check that it is running, then try again." };

@@ -49,7 +49,7 @@ RUN git init -q malq \
  && cd malq \
  && bun install --production
 
-COPY launcher.html launcher.css launcher.js server.js entrypoint.sh torrc ./
+COPY launcher.html launcher.css launcher.js cloud.html stratus.js server.js entrypoint.sh torrc ./
 RUN chmod +x /opt/kyro/entrypoint.sh \
  && mkdir -p /var/lib/kyro-tor /data \
  && chown -R node:node /opt/kyro /var/lib/kyro-tor /data \
