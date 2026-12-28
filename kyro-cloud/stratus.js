@@ -74,10 +74,24 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     while (stamps.length && now - stamps[0] >= ONE_HOUR) stamps.shift();
   }
 
+  // Remove ready accounts that are too old. Each pooled account is used at
+  // most once: it is removed from the pool when a launch takes it.
+  function prunePool(now = Date.now()) {
+    let removed = 0;
+    for (let i = pool.length - 1; i >= 0; i--) {
+      if (now - pool[i].createdAt >= POOL_MAX_AGE_MS) {
+        pool.splice(i, 1);
+        removed += 1;
+      }
+    }
+    if (removed) log(`pool: dropped ${removed} stale account${removed === 1 ? '' : 's'}`);
+  }
+
   function poolStatus() {
     const now = Date.now();
     pruneStamps(now);
-    const ready = POOL_ENABLED ? pool.filter((a) => now - a.createdAt < POOL_MAX_AGE_MS).length : 0;
+    if (POOL_ENABLED) prunePool(now);
+    const ready = POOL_ENABLED ? pool.length : 0;
     const nextAt = state.retryAt > now
       ? state.retryAt
       : (stamps.length >= ACCOUNTS_PER_HOUR ? stamps[0] + ONE_HOUR + 1000 : 0);
@@ -100,19 +114,16 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     stats.created += 1;
   }
 
+  // Remove the next ready account from the pool. It is never put back.
   function takeFromPool() {
-    const now = Date.now();
-    while (pool.length) {
-      const account = pool.shift();
-      if (now - account.createdAt < POOL_MAX_AGE_MS) return account;
-      log('pool: dropped a stale account');
-    }
-    return null;
+    prunePool();
+    return pool.shift() || null;
   }
 
   function maybeFill() {
     if (!POOL_ENABLED) return;
     if (state.filling) return;
+    prunePool();
     if (pool.length >= POOL_TARGET) return;
     if (Date.now() < state.retryAt) return;
     fillPool().catch(() => {});
@@ -123,6 +134,7 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     state.filling = true;
     try {
       for (;;) {
+        prunePool();
         if (pool.length >= POOL_TARGET) return;
         const now = Date.now();
         pruneStamps(now);
@@ -162,11 +174,23 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     }
   }
 
+  // Hand out a ready pooled account to a caller that is not a reservation
+  // (the Polestar Cloud loader). Returns null when the pool is off or empty.
+  function takePooledAccount() {
+    if (!POOL_ENABLED) return null;
+    const pooled = takeFromPool();
+    if (!pooled) return null;
+    log(`pool: using ${pooled.email} for one launch (${pool.length}/${POOL_TARGET} ready left)`);
+    maybeFill();
+    return pooled;
+  }
+
   // Reserve an account for a launch. Uses a pre-made account first when the
   // pool is on. Otherwise the account is made now through Tor.
   async function reserveAccount() {
     const pooled = POOL_ENABLED ? takeFromPool() : null;
     if (pooled) {
+      log(`pool: using ${pooled.email} for one session (${pool.length}/${POOL_TARGET} ready left)`);
       maybeFill();
       return { ...pooled, pooled: true };
     }
@@ -426,6 +450,7 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     fillPool,
     maybeFill,
     reserveAccount,
+    takePooledAccount,
     killReservation,
     resetPingTimeout,
     connectUpstream,
@@ -458,6 +483,8 @@ function createCloudRouter({
   const router = express.Router();
   const QUALITY = { 6: 'Speed', 7: 'Standard', 8: 'High', 9: 'Very-High', 10: 'Top' };
   const STANDARD_QUALITY = 7;
+  const configuredQuality = Number(config.defaultQuality);
+  const DEFAULT_QUALITY = QUALITY[configuredQuality] ? configuredQuality : STANDARD_QUALITY;
   const READY_TIMEOUT_MS = Math.max(10_000, num(config.readyTimeoutMs, 150_000));
   const MAX_RESERVATIONS = Math.max(1, Math.trunc(num(config.maxReservations, 25)));
 
@@ -526,7 +553,7 @@ function createCloudRouter({
   // Reserve a pre-made account and start the game session. Answers with NDJSON
   // progress lines, the same steps as the Kyro launcher.
   router.post('/session', async (req, res) => {
-    const { game_id, game_key, title, quality, cover } = req.body || {};
+    const { game_id, game_key, title, cover } = req.body || {};
     if (!game_id && !game_key) return res.status(400).json({ error: 'Pick a game first.' });
     if (manager.reservations.size >= MAX_RESERVATIONS) {
       return res.status(429).json({ error: 'All cloud slots are busy right now. Wait a minute and try again.' });
@@ -542,8 +569,8 @@ function createCloudRouter({
       game_key: typeof game_key === 'string' ? game_key : '',
       title: typeof title === 'string' ? title : '',
       cover: typeof cover === 'string' ? cover : '',
-      quality: STANDARD_QUALITY,
-      requested_quality: STANDARD_QUALITY,
+      quality: DEFAULT_QUALITY,
+      requested_quality: DEFAULT_QUALITY,
       level_config: null,
       rate_level_sent: false,
       account: null,

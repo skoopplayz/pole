@@ -15,7 +15,8 @@ ENV NODE_ENV=production \
     OTTA_TOR_SOCKS_CURL=127.0.0.1:9050 \
     OTTA_TOR_CONTROL_PORT=9051 \
     OTTA_TOR_COOKIE=/var/lib/kyro-tor/control_auth_cookie \
-    OTTA_QUALITY=7 \
+    OTTA_QUALITY=10 \
+    OTTA_ACCOUNT_POOL=1 \
     KYRO_DATA_DIR=/data \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 

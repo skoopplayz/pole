@@ -20,7 +20,7 @@ The server code and launcher come from [algebra2day/Kyro-Cloud](https://github.c
 | `GET /otta/v1/games` | Ottaplay game catalog |
 | `POST /otta/v1/createSession` | Create an account and start a launch (NDJSON progress stream) |
 | `POST /otta/v1/startGame` | Open the session and return ICE servers and the signaling WebSocket URL |
-| `POST /otta/v1/setQuality` | Change stream quality |
+| `POST /otta/v1/setQuality` | Change stream quality (falls back to Standard if Ottaplay refuses a higher grade) |
 | `POST /otta/v1/pingSession` | Keep the session alive and read the remaining time |
 | `POST /otta/v1/quitSession` | End a session |
 | `WS /otta/v1/signal/:id` | WebRTC signaling relay |
@@ -30,10 +30,11 @@ The server code and launcher come from [algebra2day/Kyro-Cloud](https://github.c
 
 `cloud.html` is a self-contained Ottaplay launcher, built on the [stratus-api](https://github.com/x8rr/stratus-api) pattern. `stratus.js` holds the account pool. `server.js` serves it at `/cloud.html` and `/api/cloud/*` (the same paths are proxied by Polestar when `KYRO_INTERNAL_URL` is set).
 
-- The account pool is off by default. When a game starts, a new account is made through Tor (one new exit IP per account), then the game runs with that account. `OTTA_ACCOUNTS_PER_HOUR` (default 20) caps how many accounts are made per hour.
-- Set `OTTA_ACCOUNT_POOL=1` to turn the pool on. It then makes accounts ahead of time through Tor and keeps them for up to 45 minutes, at `OTTA_POOL_SPACING_MS` (default 3 minutes between accounts) up to `OTTA_POOL_TARGET` (default 10) ready accounts. Nothing is made until the cloud page asks for a batch.
+- Kyro sessions ask Ottaplay for the grade in `OTTA_QUALITY` (default `10`, Top). A higher grade that Ottaplay refuses, for example on a new account, falls back to Standard (`7`), then Speed (`6`).
+- The account pool is on by default. It makes accounts ahead of time through Tor (one new exit IP per account) and keeps them for up to 45 minutes, at `OTTA_POOL_SPACING_MS` (default 3 minutes between accounts) up to `OTTA_POOL_TARGET` (default 10) ready accounts. `OTTA_ACCOUNTS_PER_HOUR` (default 20) caps how many accounts are made per hour. Launches take a ready account from the pool at once. A pooled account is used once and removed; it is never returned to the pool. Unused accounts older than 45 minutes are dropped. The Tor account queue is always on; `OTTA_ACCOUNT_QUEUE_MAX` limits waiting requests.
+- Set `OTTA_ACCOUNT_POOL=0` to turn the pool off. Then no accounts are made ahead of time, and every launch makes a new account through Tor when the game starts.
 - With the pool on, picking a game reserves one ready account right away. If the pool is empty, the account is made then, inside the same hourly allowance.
-- Polestar's Cloud loader also asks `POST /api/cloud/account` for one new account through Tor before it signs in and starts the game.
+- Polestar's Cloud loader asks `POST /api/cloud/account` for one account before it signs in and starts the game. With the pool on, that request gets a ready pooled account at once and the pool refills in the background; if the pool is empty, it waits in the Tor queue as before. The loader asks the backend to start the pool when the Cloud page opens (`POST /api/cloud/pool/start` and `/api/cloud/pool/want`).
 - All accounts are made through one Tor queue. Up to `MAX_ACCOUNT_CREATIONS` (2) are made at the same time; more requests wait, oldest first. `POST /api/cloud/account` sends `X-Queue-Ticket` in its headers at once and the loader checks `GET /api/cloud/account/queue?ticket=...` to show its place in line. A request that leaves while waiting gives up its place. The queue holds up to `OTTA_ACCOUNT_QUEUE_MAX` (default 20) waiting requests.
 - The game is launched with its Ottaplay game id and game key (`/pages/gameDetail` gives the key, cached in `games-cache.json`). The game slot on Ottaplay is still requested and claimed in the same way as the Kyro launcher.
 - A session lasts up to 20 minutes. The server and the page both count down, check the remaining time with Ottaplay, stop the game (`/jyapi/stopGame`), close the sockets and delete the session when time runs out or the player leaves. A reserved session that never enters its stream is released after 3 minutes.
@@ -65,12 +66,13 @@ Open `http://127.0.0.1:3012/cloud.html` after `node kyro-cloud/server.js`, or `h
 | `HOST` / `OTTA_HOST` / `KYRO_HOST` | `127.0.0.1` (`0.0.0.0` in the image) | Listen address |
 | `OTTA_MAIL_HOST` | `http://127.0.0.1:4400` | `malq` temporary mail API |
 | `OTTA_CHROME` | Playwright Chromium | Chromium executable path |
-| `OTTA_POOL_TARGET` | `10` | Accounts to keep ready in the pool for `cloud.html` |
+| `OTTA_QUALITY` | `10` in the image (`7` if unset) | Stream grade for new sessions: `6` Speed, `7` Standard, `8` High, `9` Very-High, `10` Top. Invalid values use `7`. If Ottaplay refuses a higher grade, the session falls back to Standard `7`. |
+| `OTTA_POOL_TARGET` | `10` | Accounts to keep ready in the pool for launches |
 | `OTTA_ACCOUNTS_PER_HOUR` | `20` | Maximum accounts the pool makes per hour |
 | `OTTA_ACCOUNT_QUEUE_MAX` | `20` | Maximum requests waiting in the Tor account queue |
 | `OTTA_POOL_SPACING_MS` | `3600000 / OTTA_ACCOUNTS_PER_HOUR` | Time between two pool accounts |
 | `OTTA_POOL_MAX_AGE_MS` | `2700000` | Age at which an unused pooled account is dropped |
-| `OTTA_ACCOUNT_POOL` | `0` | Set to `1` to keep pre-made accounts ready in the pool |
+| `OTTA_ACCOUNT_POOL` | `1` | `0` turns the ready-account pool off |
 | `OTTA_PUBLIC_URL` | `http://HOST:PORT` | Public origin for "Open game in another window" links |
 | `OTTA_TOR_SOCKS` | `socks5://127.0.0.1:9050` | Tor SOCKS proxy for signup |
 | `OTTA_TOR_SOCKS_CURL` | `127.0.0.1:9050` | Tor SOCKS proxy for `curl` exit checks |

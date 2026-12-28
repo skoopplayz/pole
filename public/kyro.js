@@ -264,6 +264,19 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     leftObserver.observe(panel);
   }
   window.addEventListener("resize", syncPanelBox);
+  // Ask the Kyro backend to keep accounts ready while the Cloud page is open.
+  // It is a no-op when the backend runs with OTTA_ACCOUNT_POOL=0.
+  let poolWarmAt = 0;
+  function warmPool(force = false) {
+    const host = hostElement();
+    if (!host || !host.getClientRects().length) return;
+    const now = Date.now();
+    if (!force && now - poolWarmAt < 60000) return;
+    poolWarmAt = now;
+    for (const path of ["/api/cloud/pool/start", "/api/cloud/pool/want"]) {
+      fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", cache: "no-store" }).catch(() => {});
+    }
+  }
   function syncMount() {
     const host = hostElement();
     if (host) {
@@ -271,6 +284,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       // tab is opened, instead of covering the whole browser.
       if (loader.parentElement !== host) host.append(loader);
       host.classList.toggle("is-playing", !loader.hidden);
+      warmPool();
     } else if (!loader.isConnected) {
       document.body.append(loader);
     }
@@ -988,6 +1002,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   async function start(game) {
     if (busy) return;
     busy = true;
+    warmPool(true);
     currentGame = game;
     const session = ++generation;
     detachFrame();

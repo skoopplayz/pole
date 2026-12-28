@@ -50,7 +50,8 @@ Environment=HOME=$HOME
 Environment=OTTA_HOST=127.0.0.1
 Environment=OTTA_PORT=3012
 Environment=OTTA_MAIL_HOST=http://127.0.0.1:4400
-Environment=OTTA_QUALITY=7
+Environment=OTTA_QUALITY=10
+Environment=OTTA_ACCOUNT_POOL=1
 ExecStart=$NODE_BIN $SCRIPT_DIR/server.js
 Restart=always
 RestartSec=3

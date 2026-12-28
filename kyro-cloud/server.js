@@ -35,13 +35,13 @@ const MAX_ACCOUNT_CREATIONS = 2;
 const ACCOUNT_TIMEOUT_MS = 260000;
 const ACCOUNT_ATTEMPTS = 4;
 // Account pool (stratus-style): pre-made accounts, made at a fixed rate per hour.
-// Off by default: accounts are made through Tor when a game starts. Set
-// OTTA_ACCOUNT_POOL=1 to keep accounts ready ahead of time.
+// On by default so launches take a ready account at once. Set
+// OTTA_ACCOUNT_POOL=0 to turn the pool off and make every account on demand.
 const POOL_TARGET = Number(process.env.OTTA_POOL_TARGET || 10);
 const ACCOUNTS_PER_HOUR = Number(process.env.OTTA_ACCOUNTS_PER_HOUR || 20);
 const POOL_SPACING_MS = Number(process.env.OTTA_POOL_SPACING_MS || Math.ceil(3600000 / Math.max(1, ACCOUNTS_PER_HOUR)));
 const POOL_MAX_AGE_MS = Number(process.env.OTTA_POOL_MAX_AGE_MS || 45 * 60 * 1000);
-const POOL_ENABLED = process.env.OTTA_ACCOUNT_POOL === '1';
+const POOL_ENABLED = process.env.OTTA_ACCOUNT_POOL !== '0';
 // Public origin used for "Open game in another window" links.
 const PUBLIC_ORIGIN = (process.env.OTTA_PUBLIC_URL || `http://${HOST}:${PORT}`).replace(/\/$/, '');
 let poolWantedUntil = 0;
@@ -55,10 +55,15 @@ const GAMES_CACHE_MS = 6 * 60 * 60 * 1000;
 
 const QUALITY_GRADES = { 6: 'Speed', 7: 'Standard', 8: 'High', 9: 'Very-High', 10: 'Top' };
 const STANDARD_QUALITY = 7;
+const OTTA_QUALITY = Number(process.env.OTTA_QUALITY || STANDARD_QUALITY);
+// OTTA_QUALITY sets the grade for new Kyro sessions. Invalid values use Standard.
+const DEFAULT_QUALITY = QUALITY_GRADES[OTTA_QUALITY] ? OTTA_QUALITY : STANDARD_QUALITY;
 
-// Sessions always use Standard quality.
-function normalizeQuality() {
-  return STANDARD_QUALITY;
+// Keep a valid grade from a session (for example after a fallback to Standard);
+// otherwise use the configured OTTA_QUALITY grade.
+function normalizeQuality(value) {
+  const grade = Number(value);
+  return QUALITY_GRADES[grade] ? grade : DEFAULT_QUALITY;
 }
 
 const AES_KEY = Buffer.from('fd39e724f7c1e4b3d34bc7c72b5349c3', 'utf8');
@@ -1287,11 +1292,11 @@ app.get('/kyro/launcher.js', (req, res) => {
 });
 
 app.get('/otta/v1/health', (req, res) => {
-  res.json({ ok: true, sessions: sessions.size, creating: accountQueue.status().active, queue: accountQueue.status(), uptime: process.uptime() });
+  res.json({ ok: true, sessions: sessions.size, creating: accountQueue.status().active, queue: accountQueue.status(), quality: DEFAULT_QUALITY, quality_label: QUALITY_GRADES[DEFAULT_QUALITY], uptime: process.uptime() });
 });
 
 app.get('/health', (req, res) => {
-  res.json({ ok: true, service: 'kyro', sessions: sessions.size, creating: accountQueue.status().active, queue: accountQueue.status(), uptime: process.uptime() });
+  res.json({ ok: true, service: 'kyro', sessions: sessions.size, creating: accountQueue.status().active, queue: accountQueue.status(), quality: DEFAULT_QUALITY, quality_label: QUALITY_GRADES[DEFAULT_QUALITY], uptime: process.uptime() });
 });
 
 // ---------------------------------------------------------------------------
@@ -1331,6 +1336,7 @@ const cloudRouter = createCloudRouter({
     startGameTimeoutMs: STARTGAME_TIMEOUT_MS,
     readyTimeoutMs: READY_TIMEOUT_MS,
     costIntervalMs: COST_INTERVAL_MS,
+    defaultQuality: DEFAULT_QUALITY,
   },
   log: cloudLog,
   onJoinUrl: joinUrlFor,
@@ -1354,6 +1360,8 @@ app.get('/api/cloud/health', (req, res) => {
     service: 'kyro-cloud',
     pool: cloudManager.poolStatus(),
     sessions: cloudManager.reservations.size,
+    quality: DEFAULT_QUALITY,
+    quality_label: QUALITY_GRADES[DEFAULT_QUALITY],
     uptime: process.uptime(),
   });
 });
@@ -1362,6 +1370,14 @@ app.get('/api/cloud/health', (req, res) => {
 // Cloud loader. Requests wait in the Tor account queue; the response sends a
 // queue ticket in its headers at once and the login details when ready.
 app.post('/api/cloud/account', async (req, res) => {
+  // With the pool on, hand out a ready account at once and refill in the
+  // background. If the pool is empty, fall through to the Tor queue.
+  const pooled = cloudManager.takePooledAccount();
+  if (pooled) {
+    cloudLog(`using a ready pooled account (${cloudManager.poolStatus().ready} left)`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, pooled: true, account: { email: pooled.email, password: pooled.password, nickname: pooled.nickname } });
+  }
   const entry = accountQueue.enqueue('launch');
   if (!entry) {
     return res.status(503).json({ error: 'The Tor account queue is full right now. Try again in a few minutes.' });
@@ -1436,7 +1452,7 @@ app.get('/otta/v1/games', async (req, res) => {
 });
 
 app.post('/otta/v1/createSession', async (req, res) => {
-  const { game_id, game_key, title, quality } = req.body || {};
+  const { game_id, game_key, title } = req.body || {};
   if (!game_id && !game_key) {
     return res.status(400).json({ error: 'Pick a game first.' });
   }
@@ -1458,8 +1474,8 @@ app.post('/otta/v1/createSession', async (req, res) => {
     game_id: Number(game_id) || 0,
     game_key: typeof game_key === 'string' ? game_key : '',
     title: typeof title === 'string' ? title : '',
-    quality: normalizeQuality(quality),
-    requested_quality: normalizeQuality(quality),
+    quality: DEFAULT_QUALITY,
+    requested_quality: DEFAULT_QUALITY,
     level_config: null,
     rate_level_sent: false,
     account: null,
@@ -1641,9 +1657,6 @@ app.post('/otta/v1/setQuality', async (req, res) => {
   if (!QUALITY_GRADES[grade]) {
     return res.status(400).json({ error: 'Pick a stream quality from Speed to Top.' });
   }
-  if (grade !== STANDARD_QUALITY) {
-    return res.status(409).json({ error: 'Stream quality is fixed at Standard.' });
-  }
   const session = sessions.get(uuid);
   if (!session) return res.status(404).json({ error: 'Session not found or expired.' });
   if (session.state !== 'active') return res.status(409).json({ error: 'The stream is not ready yet.' });
@@ -1651,14 +1664,23 @@ app.post('/otta/v1/setQuality', async (req, res) => {
     return res.json({ ok: true, quality: grade, label: QUALITY_GRADES[grade] });
   }
   try {
-    const level = await requestDisplayGrade(session, grade);
+    let applied = grade;
+    let level;
+    try {
+      level = await requestDisplayGrade(session, applied);
+    } catch (e) {
+      if (applied === STANDARD_QUALITY) throw e;
+      log(`quality ${uuid.slice(0, 8)}: change to grade ${applied} (${QUALITY_GRADES[applied]}) refused: ${e.message}; trying Standard`);
+      applied = STANDARD_QUALITY;
+      level = await requestDisplayGrade(session, applied);
+    }
     if (!sessions.has(uuid) || session.closing) return;
     session.level_config = level;
-    session.quality = grade;
+    session.quality = applied;
     session.rate_level_sent = false;
     const sent = sendRateLevel(session);
-    log(`quality ${uuid.slice(0, 8)}: changed to grade ${grade} (${QUALITY_GRADES[grade]})${sent ? '' : ' (will send when the stream is ready)'}`);
-    res.json({ ok: true, quality: grade, label: QUALITY_GRADES[grade] });
+    log(`quality ${uuid.slice(0, 8)}: changed to grade ${applied} (${QUALITY_GRADES[applied]})${applied !== grade ? ` fallback from ${grade}` : ''}${sent ? '' : ' (will send when the stream is ready)'}`);
+    res.json({ ok: true, quality: applied, label: QUALITY_GRADES[applied] });
   } catch (e) {
     log(`quality ${uuid.slice(0, 8)}: change to grade ${grade} refused: ${e.message}`);
     res.status(409).json({ error: qualityErrorMessage(e, grade) });
