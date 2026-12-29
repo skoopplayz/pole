@@ -249,14 +249,13 @@ function positionVpnPopover() {
   const anchor = vpnButton.getBoundingClientRect();
   const bar = vpnButton.closest(".page-address");
   const barBottom = bar ? bar.getBoundingClientRect().bottom : anchor.bottom;
-  const width = vpnPopover.offsetWidth || 224;
+  const width = vpnPopover.offsetWidth || 324;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, anchor.right - width));
-  const top = Math.max(0, Math.round(barBottom));
-  const caret = Math.max(14, Math.min(width - 14, anchor.left + anchor.width / 2 - left));
+  const top = Math.max(8, Math.round(barBottom) + 8);
+  const origin = Math.max(14, Math.min(width - 14, anchor.left + anchor.width / 2 - left));
   vpnPopover.style.left = `${Math.round(left)}px`;
   vpnPopover.style.top = `${top}px`;
-  vpnPopover.style.setProperty("--vpn-caret-left", `${Math.round(caret - 5)}px`);
-  vpnPopover.style.setProperty("--vpn-caret-x", `${Math.round(caret)}px`);
+  vpnPopover.style.setProperty("--vpn-caret-x", `${Math.round(origin)}px`);
 }
 function openVpnPopover() {
   if (!vpnPopover) return;
@@ -283,30 +282,63 @@ function renderVpnUi() {
     vpnButton.setAttribute("aria-label", vpnButton.title);
   }
   const setText = (selector, text) => { const node = document.querySelector(selector); if (node) node.textContent = text; };
+  const hasServers = vpnProfiles.length > 0;
+  let profileName = "Direct", location = "This server", ipText = "No VPN";
+  let headline = "VPN is off", statusLabel = "Direct connection", pill = "Off";
+  let description = hasServers
+    ? "Browsing uses this server’s direct connection. Connect to send traffic through a VPN exit."
+    : "No VPN servers are set up on this server yet. Add VPN profiles on the server to turn protection on.";
+  let buttonLabel = hasServers ? "Connect VPN" : "No servers set up";
   if (connected) {
-    setText("#vpn-provider", activeProfile.name);
-    setText("#vpn-ip", activeProfile.ip || "Connected");
-    setText("#vpn-location", activeProfile.location);
+    profileName = activeProfile.name;
+    location = activeProfile.location || "Unknown";
+    ipText = activeProfile.ip || "Connected";
+    headline = "VPN is on";
+    statusLabel = `${activeProfile.name}${activeProfile.location ? ` · ${activeProfile.location}` : ""}`;
+    pill = "Protected";
+    description = `Browsing now runs through ${activeProfile.name}${activeProfile.location ? ` in ${activeProfile.location}` : ""}. Sites see the exit IP below, not this server.`;
+    buttonLabel = "Disconnect VPN";
   } else if (vpnStatus === "connecting" && shown) {
-    setText("#vpn-provider", shown.name);
-    setText("#vpn-ip", "Connecting…");
-    setText("#vpn-location", shown.location);
+    profileName = shown.name;
+    location = shown.location || "Unknown";
+    ipText = "Checking…";
+    headline = "Connecting…";
+    statusLabel = `${shown.name}${shown.location ? ` · ${shown.location}` : ""}`;
+    pill = "Connecting";
+    description = "Setting up the secure tunnel and checking the exit IP. This can take a few seconds.";
+    buttonLabel = "Connecting…";
+  } else if (vpnStatus === "error") {
+    if (shown) { profileName = shown.name; location = shown.location || "Unknown"; }
+    ipText = "Not connected";
+    headline = "VPN not connected";
+    statusLabel = shown ? `${shown.name}${shown.location ? ` · ${shown.location}` : ""}` : "Direct connection";
+    pill = "Error";
+    description = "Browsing stays on this server’s direct connection until a VPN exit connects.";
+    buttonLabel = shown ? "Try again" : "Connect VPN";
   } else if (shown && vpnSelectedId !== "direct") {
-    setText("#vpn-provider", shown.name);
-    setText("#vpn-ip", "Not connected");
-    setText("#vpn-location", shown.location);
-  } else {
-    setText("#vpn-provider", "Direct");
-    setText("#vpn-ip", "No VPN");
-    setText("#vpn-location", "This server");
+    profileName = shown.name;
+    location = shown.location || "Unknown";
+    ipText = "Not connected";
+    headline = "VPN is off";
+    statusLabel = `${shown.name}${shown.location ? ` · ${shown.location}` : ""}`;
+    description = `Browsing uses this server’s direct connection. Connect to route traffic through ${shown.name}.`;
+    buttonLabel = `Connect to ${shown.name}`;
   }
+  setText("#vpn-provider", profileName);
+  setText("#vpn-location", location);
+  setText("#vpn-ip", ipText);
+  setText("#vpn-headline", headline);
+  setText("#vpn-status-label", statusLabel);
+  setText("#vpn-desc", description);
+  setText("#vpn-pill", pill);
   if (vpnPopover) vpnPopover.dataset.status = connected ? "connected" : vpnStatus;
   const errorNode = document.querySelector("#vpn-error");
   if (errorNode) { errorNode.textContent = vpnError; errorNode.hidden = !vpnError; }
   const goButton = document.querySelector("#vpn-go");
   if (goButton) {
-    const goLabel = vpnStatus === "connecting" ? "Connecting VPN" : connected ? "Disconnect VPN" : "Connect VPN";
-    goButton.disabled = vpnStatus === "connecting";
+    const goLabel = vpnStatus === "connecting" ? "Connecting VPN" : connected ? "Disconnect VPN" : buttonLabel;
+    setText("#vpn-go-label", buttonLabel);
+    goButton.disabled = vpnStatus === "connecting" || (!hasServers && !connected);
     goButton.title = goLabel;
     goButton.setAttribute("aria-label", goLabel);
     goButton.setAttribute("aria-pressed", String(connected));

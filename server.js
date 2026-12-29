@@ -1055,6 +1055,65 @@ app.get("/api/music/image", async (request, response) => {
     response.sendStatus(502);
   }
 });
+// lrc.red: primary lyrics source. Their API asks for a User-Agent that names
+// the app with a link and a contact address, and a credit link where shown.
+const LRCRED_BASE = "https://lrc.red";
+const LRCRED_UA = "Polestar/1.0 (https://github.com/skoopplayz/pole; your-github-email@example.com)";
+function lrcRedHitScore(hit, title, artist, album, duration) {
+  if (!hit || typeof hit.isrc !== "string" || !/^[A-Za-z0-9]{12}$/.test(hit.isrc)) return -1;
+  const hitTitle = musicNorm(hit.title);
+  const titleKey = musicNorm(title);
+  if (!hitTitle || !titleKey) return -1;
+  let score = 0;
+  if (hitTitle === titleKey) score += 6;
+  else if (musicCoreTitle(hit.title) && musicCoreTitle(hit.title) === musicCoreTitle(title)) score += 3;
+  else if (hitTitle.includes(titleKey) || titleKey.includes(hitTitle)) score += 2;
+  else return -1;
+  const hitArtist = musicNorm(hit.artist);
+  const artistKey = musicNorm(artist);
+  if (artistKey) {
+    if (hitArtist === artistKey) score += 5;
+    else if (hitArtist.includes(artistKey) || artistKey.includes(hitArtist)) score += 3;
+    else {
+      const tokens = artistKey.split(" ").filter(token => token.length > 1);
+      const hitTokens = hitArtist.split(" ");
+      const shared = tokens.filter(token => hitTokens.includes(token)).length;
+      if (!shared) return -1;
+      if (shared >= Math.ceil(tokens.length * 0.5)) score += 2;
+    }
+  }
+  const hitDuration = Number(hit.duration) || 0;
+  if (duration > 0 && hitDuration > 0) {
+    const diff = Math.abs(hitDuration - duration);
+    if (diff <= 3) score += 4;
+    else if (diff <= 8) score += 2;
+    else if (diff > 20) score -= 2;
+  }
+  const hitAlbum = musicNorm(hit.album);
+  const albumKey = musicNorm(album);
+  if (albumKey && hitAlbum && (hitAlbum === albumKey || hitAlbum.includes(albumKey) || albumKey.includes(hitAlbum))) score += 1;
+  return score;
+}
+async function lrcRedLyrics(track, artist, album, duration) {
+  const query = [artist, track].filter(Boolean).join(" ").replace(/[\u2018\u2019\u02bc'`\u00b4]/g, "").replace(/\s+/g, " ").trim();
+  if (!query) return null;
+  const options = { timeout: 7000, headers: { "user-agent": LRCRED_UA, accept: "application/json" } };
+  const result = await musicJson(`${LRCRED_BASE}/search.json?q=${encodeURIComponent(query)}`, options);
+  const hits = Array.isArray(result && result.hits) ? result.hits : [];
+  let best = null;
+  let bestScore = 3;
+  for (const hit of hits.slice(0, 25)) {
+    const score = lrcRedHitScore(hit, track, artist, album, duration);
+    if (score > bestScore) { bestScore = score; best = hit; }
+  }
+  if (!best) return null;
+  const body = await musicBody(`${LRCRED_BASE}/s/${best.isrc}.lrc`, { timeout: 7000, headers: { "user-agent": LRCRED_UA, accept: "text/plain" } });
+  const text = String(body || "").replace(/\r\n?/g, "\n").trim();
+  if (!text) return null;
+  if (/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(text)) return { synced: text, plain: "" };
+  const plain = text.split("\n").filter(line => !/^\[(?:ti|ar|al|length|by|offset|re|ve|tool):/i.test(line.trim())).join("\n").trim();
+  return plain ? { synced: "", plain } : null;
+}
 app.get("/api/music/lyrics", async (request, response) => {
   response.setHeader("Cache-Control", "no-store");
   const track = musicClean(request.query.track).slice(0, 120);
@@ -1071,6 +1130,13 @@ app.get("/api/music/lyrics", async (request, response) => {
       let plain = "";
       let sourceName = "";
       if (track) {
+        try {
+          const hit = await lrcRedLyrics(track, artist, album, duration);
+          if (hit) { synced = hit.synced; plain = hit.plain; sourceName = "lrc.red"; }
+        } catch {}
+      }
+      // LRCLIB is the backup when lrc.red has no lyrics for the track.
+      if (track && !synced && !plain) {
         const base = new URLSearchParams({ track_name: track });
         if (artist) base.set("artist_name", artist);
         if (album) base.set("album_name", album);

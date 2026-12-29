@@ -90,19 +90,23 @@
       </div></section>
     </main>
     <div class="vpn-popover" id="vpn-popover" role="dialog" aria-label="VPN" data-status="off" hidden>
-      <button type="button" class="vpn-go" id="vpn-go" aria-label="Connect VPN" aria-pressed="false">
-        <svg class="vpn-go-shield-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m2 2 20 20"/></svg>
-        <svg class="vpn-go-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
-      </button>
-      <div class="vpn-summary">
-        <div class="vpn-summary-main"><strong id="vpn-provider">Direct</strong><span id="vpn-ip">No VPN</span></div>
-        <div class="vpn-summary-icons" aria-hidden="true">
-          <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.9-3.5 4-5.5 8-5.5s7.1 2 8 5.5"/></svg></span>
-          <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="6" rx="1.6"/><rect x="4" y="14" width="16" height="6" rx="1.6"/><path d="M8 8h.01M8 17h.01"/></svg></span>
-        </div>
-        <div class="vpn-summary-side"><strong id="vpn-location">This server</strong></div>
+      <header class="vpn-head">
+        <span class="vpn-head-icon" aria-hidden="true">
+          <svg class="vpn-go-shield-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m2 2 20 20"/></svg>
+          <svg class="vpn-go-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+        </span>
+        <div class="vpn-head-text"><strong id="vpn-headline">VPN is off</strong><span id="vpn-status-label">Direct connection</span></div>
+        <span class="vpn-pill" id="vpn-pill">Off</span>
+      </header>
+      <p class="vpn-desc" id="vpn-desc">Browsing uses this server’s direct connection. Connect to route traffic through a VPN exit.</p>
+      <div class="vpn-card">
+        <div class="vpn-row"><span>Server</span><strong id="vpn-provider">Direct</strong></div>
+        <div class="vpn-row"><span>Location</span><strong id="vpn-location">This server</strong></div>
+        <div class="vpn-row"><span>Exit IP</span><strong id="vpn-ip">No VPN</strong></div>
       </div>
       <p class="vpn-error" id="vpn-error" role="alert" hidden></p>
+      <button type="button" class="vpn-go" id="vpn-go" aria-label="Connect VPN" aria-pressed="false"><span class="vpn-go-dot" aria-hidden="true"></span><span id="vpn-go-label">Connect VPN</span></button>
+      <p class="vpn-note">Cloud games and WebRTC stay direct. If the VPN exit drops, VPN browsing stops instead of using this server.</p>
     </div>
     <dialog class="settings-modal" id="settings-modal"><form method="dialog" class="settings-card" id="settings-form">
       <div class="settings-heading"><div><h2>Settings</h2></div><button class="icon-button" value="cancel" aria-label="Close settings">×</button></div>
