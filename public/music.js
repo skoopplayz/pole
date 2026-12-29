@@ -200,7 +200,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       </div>
       <div class="music-player-right">
         <button type="button" class="music-control music-player-tool music-queue-button" data-music-action="open-queue" aria-label="Queue" title="Queue" aria-pressed="false">${icon("playlist")}</button>
-        <button type="button" class="music-control music-player-tool music-lyrics-button" data-music-action="show-lyrics" aria-label="Lyrics" title="Lyrics" aria-pressed="false">${icon("microphone")}</button>
+        <button type="button" class="music-control music-player-tool music-lyrics-button" data-music-action="show-lyrics" aria-label="Lyrics" title="Lyrics" aria-pressed="false">${icon("quote")}</button>
         <div class="music-volume-group">
           <button type="button" class="music-control music-mute" data-music-action="mute" aria-label="Mute" title="Mute">${icon("volume")}</button>
           <input class="music-range music-volume" type="range" min="0" max="100" step="1" value="80" aria-label="Volume" />
@@ -479,13 +479,38 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const actionAttribute = playable ? `data-play="${esc(key)}"` : `data-open-track="${esc(key)}"`;
     const actionLabel = playable ? `Play ${track.title} by ${track.artist}` : `Open ${track.title} in a new tab`;
     return `<div class="music-row${rank ? " has-rank" : ""}${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
-      ${rank ? `<span class="music-row-rank">${String(rank).padStart(2, "0")}</span>` : ""}
-      <button type="button" class="music-row-play" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${icon(playable ? "player-play" : "external-link")}</button>
-      <button type="button" class="music-art music-art-sm music-row-art" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${artMarkup(track)}</button>
-      <div class="music-row-main"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span class="music-row-artist">${artistLinkMarkup(track.artist)}</span></div>
+      ${rank ? `<span class="music-row-rank${rank <= 3 ? " is-top" : ""}">${rank}</span>` : ""}
+      <button type="button" class="music-art music-row-art" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">
+        ${artMarkup(track)}
+        <span class="music-song-hover" aria-hidden="true">${icon(playable ? "filled:player-play" : "external-link")}</span>
+      </button>
+      <div class="music-row-main">
+        <button type="button" class="music-row-title" ${actionAttribute} data-list="${esc(listId)}" title="${esc(track.title)}">${esc(track.title)}</button>
+        <span class="music-row-artist">${artistLinkMarkup(track.artist)}</span>
+      </div>
       <span class="music-row-duration">${formatTime(track.duration)}</span>
       ${trackMenuButtonMarkup(track, listId)}
     </div>`;
+  }
+  function chartCardMarkup(track, listId, rank) {
+    const key = trackKey(track);
+    const playable = track.playable !== false;
+    const actionAttribute = playable ? `data-play="${esc(key)}"` : `data-open-track="${esc(key)}"`;
+    const actionLabel = playable ? `Play ${track.title} by ${track.artist}` : `Open ${track.title} in a new tab`;
+    return `<article class="music-chart-card${rank === 1 ? " is-first" : ""}${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
+      <button type="button" class="music-art music-chart-art" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">
+        ${artMarkup(track)}
+        <span class="music-chart-rank" aria-hidden="true">${rank}</span>
+        <span class="music-song-hover" aria-hidden="true">${icon(playable ? "filled:player-play" : "external-link")}</span>
+      </button>
+      <div class="music-chart-foot">
+        <div class="music-chart-meta">
+          <button type="button" class="music-song-title" ${actionAttribute} data-list="${esc(listId)}" title="${esc(track.title)}">${esc(track.title)}</button>
+          <div class="music-song-sub">${artistLinkMarkup(track.artist)}</div>
+        </div>
+        ${trackMenuButtonMarkup(track, listId)}
+      </div>
+    </article>`;
   }
   function songRowMarkup(track, listId, { artistLink = true, subtitle = "" } = {}) {
     const key = trackKey(track);
@@ -536,9 +561,11 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function searchSkeletonMarkup() {
     return `<div class="music-search-list music-search-skeleton" aria-hidden="true">${Array.from({ length: 5 }, (_, index) => `<div class="music-search-skeleton-row" style="--delay:${(index * 0.08).toFixed(2)}s"><span class="music-search-skeleton-art"></span><span class="music-search-skeleton-lines"><i></i><i></i></span></div>`).join("")}</div>`;
   }
-  function listMarkup(tracks, listId, { ranked = false } = {}) {
-    const clean = registerList(listId, tracks);
-    return `<div class="music-list">${clean.map((track, index) => trackRowMarkup(track, listId, ranked ? index + 1 : 0)).join("")}</div>`;
+  function rowsMarkup(clean, listId, { ranked = false, rankStart = 0 } = {}) {
+    return `<div class="music-list">${clean.map((track, index) => trackRowMarkup(track, listId, ranked ? rankStart + index + 1 : 0)).join("")}</div>`;
+  }
+  function listMarkup(tracks, listId, { ranked = false, rankStart = 0 } = {}) {
+    return rowsMarkup(registerList(listId, tracks), listId, { ranked, rankStart });
   }
   function playlistTileMarkup(playlist) {
     return `<article class="music-tile">
@@ -579,9 +606,6 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function sectionLinkMarkup(label, view, attribute = "data-music-view") {
     return `<button type="button" class="music-section-link" ${attribute}="${esc(view)}">${esc(label)}</button>`;
   }
-  function viewHeadMarkup(title, subtitle = "", aside = "") {
-    return `<header class="music-view-head"><div class="music-view-head-text"><h1>${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${aside ? `<span class="music-pill">${esc(aside)}</span>` : ""}</header>`;
-  }
   function panelMarkup(body) {
     return `<div class="music-panel">${body}</div>`;
   }
@@ -596,7 +620,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
 
   function renderHome() {
     const root = viewRoots.home;
-    let html = viewHeadMarkup("Home", "Your music, mixes and what is rising right now.");
+    let html = "";
     if (!state.charts) {
       html += state.chartsError
         ? stateMarkup("music", "Charts could not load", state.chartsError, "retry-charts", "Try again")
@@ -640,7 +664,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
 
     const columns = [];
     if (state.charts.audius.length) columns.push(`<div class="music-column">${sectionHead("Fresh finds", "Independent artists")}${panelMarkup(listMarkup(state.charts.audius.slice(0, 5), "home-audius-list"))}</div>`);
-    if (state.charts.netease.length) columns.push(`<div class="music-column">${sectionHead("Popular now", "US favorites right now")}${panelMarkup(listMarkup(state.charts.netease.slice(0, 6), "home-netease"))}</div>`);
+    if (state.charts.netease.length) columns.push(`<div class="music-column">${sectionHead("Popular now", "", sectionLinkMarkup("See all", "charts"))}${panelMarkup(listMarkup(state.charts.netease.slice(0, 6), "home-netease", { ranked: true }))}</div>`);
     if (columns.length) html += `<div class="music-columns">${columns.join("")}</div>`;
     root.innerHTML = html;
     hydrateImages(root);
@@ -697,18 +721,29 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function renderCharts() {
     const root = viewRoots.charts;
     if (!state.charts) {
-      root.innerHTML = viewHeadMarkup("Charts", "See what is rising right now.") + (state.chartsError
+      root.innerHTML = state.chartsError
         ? stateMarkup("music", "Charts could not load", state.chartsError, "retry-charts", "Try again")
-        : stateMarkup("music", "Loading charts…", "Getting the latest top tracks.", "loading"));
+        : stateMarkup("music", "Loading charts…", "Getting the latest top tracks.", "loading");
       paintIcons();
       return;
     }
-    const tracks = combinedChartTracks(state.charts);
-    let html = viewHeadMarkup("Charts", "Top tracks in the United States right now.", `${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`);
+    const tracks = registerList("chart-top", combinedChartTracks(state.charts));
+    let html = "";
     if (!tracks.length) {
       html += stateMarkup("music", "No tracks in the charts", "Try again later.");
     } else {
-      html += panelMarkup(listMarkup(tracks, "chart-top", { ranked: true }));
+      const podium = tracks.slice(0, 3);
+      const rest = tracks.slice(3);
+      html += `<div class="music-chart-podium">${podium.map((track, index) => chartCardMarkup(track, "chart-top", index + 1)).join("")}</div>`;
+      if (rest.length) {
+        const half = Math.ceil(rest.length / 2);
+        const left = rest.slice(0, half);
+        const right = rest.slice(half);
+        html += `<div class="music-chart-rest">
+          <div class="music-panel">${rowsMarkup(left, "chart-top", { ranked: true, rankStart: podium.length })}</div>
+          <div class="music-panel">${rowsMarkup(right, "chart-top", { ranked: true, rankStart: podium.length + left.length })}</div>
+        </div>`;
+      }
     }
     root.innerHTML = html;
     hydrateImages(root);
@@ -717,7 +752,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
 
   function renderLibrary() {
     const root = viewRoots.library;
-    let html = viewHeadMarkup("Library", "Recent plays and favorite artists stay on this device.", `${state.recent.length} saved`);
+    let html = "";
     if (state.favorites.length) html += sectionHead("Favorite artists", "Saved in this browser") + artistStripMarkup(state.favorites);
     if (!state.recent.length) {
       html += stateMarkup("clock", "Your library is empty", "Play a track and it will show up here.", "focus-search", "Find music");
