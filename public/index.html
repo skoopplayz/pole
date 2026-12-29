@@ -90,6 +90,13 @@
       </div></section>
     </main>
     <div class="vpn-popover" id="vpn-popover" role="dialog" aria-label="VPN" data-status="off" hidden>
+      <div class="vpn-head">
+        <strong class="vpn-title">VPN</strong>
+        <div class="vpn-mode" role="group" aria-label="VPN mode">
+          <button type="button" class="vpn-mode-tab" data-vpn-mode="vpn" aria-pressed="false">VPN</button>
+          <button type="button" class="vpn-mode-tab" data-vpn-mode="direct" aria-pressed="false">Direct</button>
+        </div>
+      </div>
       <button type="button" class="vpn-go" id="vpn-go" aria-label="Connect VPN" aria-pressed="false">
         <svg class="vpn-go-shield-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m2 2 20 20"/></svg>
         <svg class="vpn-go-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
@@ -100,7 +107,19 @@
           <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.9-3.5 4-5.5 8-5.5s7.1 2 8 5.5"/></svg></span>
           <span class="vpn-circle-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="6" rx="1.6"/><rect x="4" y="14" width="16" height="6" rx="1.6"/><path d="M8 8h.01M8 17h.01"/></svg></span>
         </div>
-        <div class="vpn-summary-side"><strong id="vpn-location">This server</strong></div>
+      </div>
+      <div class="vpn-details">
+        <div class="vpn-detail-row"><span>Server</span><strong id="vpn-detail-server">Direct</strong></div>
+        <div class="vpn-detail-row"><span>Location</span><strong id="vpn-detail-location">This server</strong></div>
+        <div class="vpn-detail-row"><span>Exit IP</span><strong id="vpn-detail-ip">—</strong></div>
+      </div>
+      <div class="vpn-servers">
+        <span class="vpn-servers-title">Change Server</span>
+        <label class="vpn-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></svg>
+          <input id="vpn-server-search" type="search" placeholder="Search servers…" aria-label="Search VPN servers" autocomplete="off" spellcheck="false" />
+        </label>
+        <div class="vpn-server-list" id="vpn-server-list" role="listbox" aria-label="VPN servers"></div>
       </div>
       <p class="vpn-error" id="vpn-error" role="alert" hidden></p>
     </div>

@@ -137,6 +137,7 @@ let vpnStatus = "off";
 let vpnError = "";
 let vpnLastProfileId = "";
 let vpnBusy = false;
+let vpnServerQuery = "";
 const vpnButton = document.querySelector("#page-vpn");
 const vpnPopover = document.querySelector("#vpn-popover");
 function vpnPathId(url) {
@@ -249,7 +250,7 @@ function positionVpnPopover() {
   const anchor = vpnButton.getBoundingClientRect();
   const bar = vpnButton.closest(".page-address");
   const barBottom = bar ? bar.getBoundingClientRect().bottom : anchor.bottom;
-  const width = vpnPopover.offsetWidth || 236;
+  const width = vpnPopover.offsetWidth || 252;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, anchor.right - width));
   const top = Math.max(0, Math.round(barBottom));
   const caret = Math.max(14, Math.min(width - 14, anchor.left + anchor.width / 2 - left));
@@ -261,6 +262,9 @@ function positionVpnPopover() {
 function openVpnPopover() {
   if (!vpnPopover) return;
   vpnPopover.hidden = false;
+  vpnServerQuery = "";
+  const search = document.querySelector("#vpn-server-search");
+  if (search) search.value = "";
   vpnButton?.setAttribute("aria-expanded", "true");
   renderVpnUi();
   positionVpnPopover();
@@ -270,11 +274,40 @@ function closeVpnPopover() {
   vpnPopover.hidden = true;
   vpnButton?.setAttribute("aria-expanded", "false");
 }
+function vpnSelectedTarget() {
+  const saved = vpnProfiles.find((profile) => profile.id === settings.vpnId);
+  return saved?.id || vpnLastProfileId || vpnProfiles[0]?.id || "";
+}
+function renderVpnServers() {
+  const list = document.querySelector("#vpn-server-list");
+  if (!list) return;
+  const query = vpnServerQuery.trim().toLowerCase();
+  const directActive = vpnSelectedId === "direct" && !activeVpnId;
+  const entries = [{ id: "direct", name: "Direct", location: "This server · No VPN", active: directActive }].concat(
+    vpnProfiles.map((profile) => ({
+      id: profile.id,
+      name: profile.name,
+      location: profile.location || "VPN server",
+      active: vpnStatus === "connected" && activeVpnId === profile.id ? true : vpnSelectedId === profile.id
+    }))
+  );
+  const filtered = query ? entries.filter((entry) => `${entry.name} ${entry.location}`.toLowerCase().includes(query)) : entries;
+  if (!filtered.length) {
+    list.innerHTML = `<p class="vpn-server-empty">No servers match “${escapeText(vpnServerQuery.trim())}”.</p>`;
+    return;
+  }
+  list.innerHTML = filtered.map((entry) => `<button type="button" class="vpn-server${entry.active ? " is-active" : ""}" role="option" aria-selected="${entry.active}" data-vpn-server="${escapeText(entry.id)}">
+      <span class="vpn-server-dot${entry.active ? " is-on" : ""}"></span>
+      <span class="vpn-server-copy"><strong>${escapeText(entry.name)}</strong><small>${escapeText(entry.location)}</small></span>
+      ${entry.active ? `<span class="vpn-server-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 7"/></svg></span>` : ""}
+    </button>`).join("");
+}
 function renderVpnUi() {
   const activeProfile = activeVpnId ? vpnProfiles.find((profile) => profile.id === activeVpnId) : null;
   const selectedProfile = vpnSelectedId !== "direct" ? vpnProfiles.find((profile) => profile.id === vpnSelectedId) : null;
   const shown = vpnStatus === "connected" ? activeProfile : selectedProfile;
   const connected = vpnStatus === "connected" && Boolean(activeProfile);
+  const vpnMode = vpnSelectedId !== "direct" || Boolean(activeVpnId);
   if (vpnButton) {
     vpnButton.classList.toggle("vpn-connected", connected);
     vpnButton.classList.toggle("vpn-connecting", vpnStatus === "connecting");
@@ -284,24 +317,44 @@ function renderVpnUi() {
   }
   const setText = (selector, text) => { const node = document.querySelector(selector); if (node) node.textContent = text; };
   const hasServers = vpnProfiles.length > 0;
+  let statusTitle = "Direct";
+  let statusNote = "No VPN";
+  let detailServer = "Direct";
+  let detailLocation = "This server";
+  let detailIp = "—";
   if (connected) {
-    setText("#vpn-provider", activeProfile.name);
-    setText("#vpn-ip", activeProfile.ip || "Connected");
-    setText("#vpn-location", activeProfile.location || "Unknown");
+    statusTitle = "Connected";
+    statusNote = `Protected by ${activeProfile.name}`;
+    detailServer = activeProfile.name;
+    detailLocation = activeProfile.location || "Unknown";
+    detailIp = activeProfile.ip || "Connected";
   } else if (vpnStatus === "connecting" && shown) {
-    setText("#vpn-provider", shown.name);
-    setText("#vpn-ip", "Connecting…");
-    setText("#vpn-location", shown.location || "Unknown");
+    statusTitle = "Connecting…";
+    statusNote = `Connecting to ${shown.name}`;
+    detailServer = shown.name;
+    detailLocation = shown.location || "Unknown";
+    detailIp = "Connecting…";
+  } else if (vpnStatus === "error" && shown) {
+    statusTitle = "Not Connected";
+    statusNote = "The VPN could not connect";
+    detailServer = shown.name;
+    detailLocation = shown.location || "Unknown";
   } else if (shown && vpnSelectedId !== "direct") {
-    setText("#vpn-provider", shown.name);
-    setText("#vpn-ip", "Not connected");
-    setText("#vpn-location", shown.location || "Unknown");
-  } else {
-    setText("#vpn-provider", "Direct");
-    setText("#vpn-ip", "No VPN");
-    setText("#vpn-location", "This server");
+    statusTitle = "Not Connected";
+    statusNote = `Selected ${shown.name}`;
+    detailServer = shown.name;
+    detailLocation = shown.location || "Unknown";
   }
+  setText("#vpn-provider", statusTitle);
+  setText("#vpn-ip", statusNote);
+  setText("#vpn-detail-server", detailServer);
+  setText("#vpn-detail-location", detailLocation);
+  setText("#vpn-detail-ip", detailIp);
   if (vpnPopover) vpnPopover.dataset.status = connected ? "connected" : vpnStatus;
+  document.querySelectorAll(".vpn-mode-tab").forEach((tab) => {
+    const on = tab.dataset.vpnMode === "vpn" ? vpnMode : !vpnMode;
+    tab.setAttribute("aria-pressed", String(on));
+  });
   const errorNode = document.querySelector("#vpn-error");
   if (errorNode) { errorNode.textContent = vpnError; errorNode.hidden = !vpnError; }
   const goButton = document.querySelector("#vpn-go");
@@ -312,6 +365,7 @@ function renderVpnUi() {
     goButton.setAttribute("aria-label", goLabel);
     goButton.setAttribute("aria-pressed", String(connected));
   }
+  renderVpnServers();
 }
 vpnButton?.addEventListener("click", (event) => {
   event.stopPropagation();
@@ -328,10 +382,31 @@ window.addEventListener("resize", positionVpnPopover);
 document.querySelector("#vpn-go")?.addEventListener("click", () => {
   if (vpnBusy) return;
   if (activeVpnId && vpnStatus === "connected") { void applyVpnSelection("direct"); return; }
-  const saved = vpnProfiles.find((profile) => profile.id === settings.vpnId);
-  const target = saved?.id || vpnLastProfileId || vpnProfiles[0]?.id;
+  const target = vpnSelectedTarget();
   if (!target) { toast("No VPN servers are set up yet."); return; }
   void applyVpnSelection(target, { force: true });
+});
+document.querySelector("#vpn-popover")?.addEventListener("click", (event) => {
+  const modeTab = event.target.closest(".vpn-mode-tab");
+  if (modeTab) {
+    if (vpnBusy) return;
+    if (modeTab.dataset.vpnMode === "direct") { void applyVpnSelection("direct"); return; }
+    const target = vpnSelectedTarget();
+    if (!target) { toast("No VPN servers are set up yet."); return; }
+    void applyVpnSelection(target, { force: true });
+    return;
+  }
+  const server = event.target.closest("[data-vpn-server]");
+  if (server) {
+    if (vpnBusy) return;
+    const id = server.dataset.vpnServer || "";
+    if (id === "direct") void applyVpnSelection("direct");
+    else if (id) void applyVpnSelection(id);
+  }
+});
+document.querySelector("#vpn-server-search")?.addEventListener("input", (event) => {
+  vpnServerQuery = event.target.value || "";
+  renderVpnServers();
 });
 
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
