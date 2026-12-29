@@ -257,7 +257,7 @@ The Hilltop popunder script runs on the main Polestar page. A Scramjet plugin fo
 
 ## Music
 
-The Music view uses server-side routes under `/api/music/*` for Deezer, Audius, NetEase via Meting, LRCLIB lyrics and the optional TIDAL catalog. TIDAL search results open on TIDAL because the catalog API does not provide audio streams.
+The Music view uses server-side routes under `/api/music/*` for Deezer, Audius, NetEase via Meting, LRCLIB lyrics and the optional TIDAL catalog. Deezer tracks are matched to a full NetEase stream and never use the 30-second preview; if no full match exists, the track cannot play. Covers are fetched through the server image proxy with alternate CDN and mirror URLs. TIDAL search results open on TIDAL because the catalog API does not provide audio streams.
 
 Optional TIDAL environment variables:
 
