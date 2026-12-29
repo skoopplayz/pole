@@ -361,7 +361,7 @@ function applyAppearance() { document.body.dataset.theme = settings.theme; docum
 const SEARCH_ENGINE_NAMES = { duckduckgo: "DuckDuckGo", google: "Google", brave: "Brave", bing: "Bing", qwant: "Qwant" };
 function setStartPlaceholder() { const name = SEARCH_ENGINE_NAMES[settings.searchEngine] || "DuckDuckGo"; elements.startSearch.placeholder = `Search with ${name} or enter URL`; }
 function updateStatus(ready) { elements.status.classList.toggle("ready", ready); elements.status.querySelector("span").textContent = ready ? `Wisp Connected · ${engineName()} Ready` : "Connecting to Polestar Wisp…"; elements.connection.classList.toggle("ready", ready); elements.connection.lastChild.textContent = ready ? ` Wisp connected — ${engineName()} ready` : " Checking Polestar Wisp status…"; }
-const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", camera:"camera", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off", home:"home", "trending-up":"trending-up", playlist:"playlist", "player-play":"player-play", "player-pause":"player-pause", "player-track-prev":"player-track-prev", "player-track-next":"player-track-next", "arrows-shuffle":"arrows-shuffle", repeat:"repeat", "repeat-once":"repeat-once", volume:"volume", "external-link":"external-link", clock:"clock", refresh:"refresh", list:"list", disc:"disc" };
+const tablerNames = { "settings-2":"settings", gamepad:"device-gamepad-2", sparkles:"sparkles", "volume-2":"volume-2", "volume-off":"volume-off", "panel-left-close":"layout-sidebar-left-collapse", "panel-left":"layout-sidebar", "rotate-cw":"refresh", "refresh-cw":"refresh", "chevron-left":"chevron-left", "chevron-right":"chevron-right", "columns-2":"layout-columns", "globe-2":"world", globe:"world", "maximize":"maximize", "ellipsis":"dots", "pencil":"pencil", "plus":"plus", search:"search", star:"star", puzzle:"puzzle", "chevron-down":"chevron-down", history:"history", x:"x", "arrow-left":"arrow-left", "arrow-right":"arrow-right", check:"check", play:"player-play", trash:"trash", music:"music", "music-off":"music-off", copy:"copy", camera:"camera", "eye-off":"eye-off", bolt:"bolt", "device-speaker":"device-speaker", "device-speaker-off":"device-speaker-off", home:"home", "trending-up":"trending-up", playlist:"playlist", "player-play":"player-play", "player-pause":"player-pause", "player-track-prev":"player-track-prev", "player-track-next":"player-track-next", "arrows-shuffle":"arrows-shuffle", repeat:"repeat", "repeat-once":"repeat-once", volume:"volume", "external-link":"external-link", clock:"clock", refresh:"refresh", list:"list", disc:"disc", microphone:"microphone", "microphone-2":"microphone-2", quote:"quote", waveform:"waveform" };
 const iconCache = new Map();
 function renderIcons() {
   document.querySelectorAll("i[data-lucide]").forEach((element) => {
@@ -377,16 +377,20 @@ function renderIcons() {
       element.replaceWith(svg);
       return;
     }
-    const name = ["cloud", "heart"].includes(element.dataset.lucide) ? element.dataset.lucide : tablerNames[element.dataset.lucide];
+    const raw = element.dataset.lucide;
+    const name = ["cloud", "heart"].includes(raw) ? raw : tablerNames[raw] || (raw.startsWith("filled:") ? raw : "");
     if (!name) return;
-    if (!iconCache.has(name)) iconCache.set(name, fetch(`/tabler/${name}.svg`).then((response) => { if (!response.ok) throw new Error("Icon unavailable"); return response.text(); }));
-    iconCache.get(name).then((svg) => {
+    const filled = name.startsWith("filled:");
+    const file = filled ? name.slice(7) : name;
+    const cacheKey = filled ? `filled:${file}` : file;
+    if (!iconCache.has(cacheKey)) iconCache.set(cacheKey, fetch(`/tabler${filled ? "-filled" : ""}/${file}.svg`).then((response) => { if (!response.ok) throw new Error("Icon unavailable"); return response.text(); }));
+    iconCache.get(cacheKey).then((svg) => {
       if (!element.isConnected) return;
       const template = document.createElement("template");
       template.innerHTML = svg;
       const icon = template.content.firstElementChild;
       icon.classList.add("tabler-icon");
-      icon.setAttribute("stroke-width", "1.7");
+      if (!filled) icon.setAttribute("stroke-width", "1.7");
       element.replaceWith(icon);
     }).catch(() => { if (element.isConnected) window.lucide?.createIcons({ icons: window.lucide.icons }); });
   });
