@@ -750,6 +750,77 @@ async function fetchDeezerUsChart(limit = 20) {
   if (!tracks.length) throw new Error("No US chart tracks");
   return tracks;
 }
+function deezerArtistSummary(artist) {
+  if (!artist || !artist.id) return null;
+  const name = musicClean(artist.name) || "Unknown artist";
+  const summary = {
+    id: String(artist.id), name,
+    fans: Math.max(0, Number(artist.nb_fan) || 0),
+    albums: Math.max(0, Number(artist.nb_album) || 0),
+    link: typeof artist.link === "string" && /^https:\/\/(?:www\.)?deezer\.com\//i.test(artist.link) ? artist.link : `https://www.deezer.com/artist/${artist.id}`
+  };
+  return withCover(summary, [artist.picture_xl, artist.picture_big, artist.picture_medium, artist.picture_small, artist.cover]);
+}
+async function fetchDeezerChartArtists(limit = 14) {
+  const data = await musicJson(`https://api.deezer.com/chart/0/artists?limit=${limit}`, { timeout: 8000 });
+  return (Array.isArray(data?.data) ? data.data : []).map(deezerArtistSummary).filter(Boolean).slice(0, limit);
+}
+function artistNameScore(candidate, name) {
+  const left = musicNorm(candidate);
+  const right = musicNorm(name);
+  if (!left || !right) return 0;
+  if (left === right) return 10;
+  if (left.includes(right) || right.includes(left)) return 6;
+  const tokens = right.split(" ").filter(token => token.length > 1);
+  if (!tokens.length) return 0;
+  const leftTokens = left.split(" ");
+  const hits = tokens.filter(token => leftTokens.includes(token)).length;
+  return hits && hits >= Math.ceil(tokens.length * 0.6) ? 3 : 0;
+}
+async function deezerArtistPage(name, id) {
+  let artistId = /^\d{1,15}$/.test(String(id || "")) ? String(id) : "";
+  let summary = null;
+  if (artistId) {
+    const info = await musicJson(`https://api.deezer.com/artist/${artistId}`, { timeout: 7000 });
+    summary = deezerArtistSummary(info);
+  } else {
+    const search = await musicJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=10`, { timeout: 7000 });
+    let best = null;
+    for (const item of Array.isArray(search?.data) ? search.data : []) {
+      const score = artistNameScore(item && item.name, name);
+      if (!score) continue;
+      if (!best || score > best.score) best = { score, item };
+    }
+    if (!best) return null;
+    artistId = String(best.item.id);
+    summary = deezerArtistSummary(best.item);
+  }
+  if (!summary) return null;
+  let tracks = [];
+  try {
+    const top = await musicJson(`https://api.deezer.com/artist/${artistId}/top?limit=20`, { timeout: 8000 });
+    tracks = (Array.isArray(top?.data) ? top.data : []).map(deezerTrack).filter(Boolean).slice(0, 20);
+    await enrichAppleCovers(tracks);
+  } catch {}
+  if (!tracks.length && !summary.cover) return null;
+  return { artist: summary, tracks };
+}
+app.get("/api/music/artist", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const id = musicClean(request.query.id).slice(0, 20);
+  const name = musicClean(request.query.name).slice(0, 120);
+  if (!name && !/^\d{1,15}$/.test(id)) return response.status(400).json({ error: "Missing artist name." });
+  try {
+    const data = await cachedMusic(`artist:${id || name.toLowerCase()}`, 10 * 60 * 1000, async () => {
+      const page = await deezerArtistPage(name, id);
+      if (!page) throw new Error("Artist not found");
+      return page;
+    });
+    response.json(data);
+  } catch {
+    response.status(404).json({ error: "This artist could not be loaded." });
+  }
+});
 async function tidalAccessToken() {
   if (!tidalConfigured) throw new Error("TIDAL is not configured");
   if (tidalTokenCache.token && tidalTokenCache.expiresAt > Date.now()) return tidalTokenCache.token;
@@ -821,10 +892,11 @@ app.get("/api/music/charts", async (_request, response) => {
   response.setHeader("Cache-Control", "no-store");
   try {
     const data = await cachedMusic("music:charts", 10 * 60 * 1000, async () => {
-      const [deezerResult, audiusResult, neteaseResult, playlistsResult] = await Promise.allSettled([
+      const [deezerResult, audiusResult, neteaseResult, artistsResult, playlistsResult] = await Promise.allSettled([
         fetchDeezerUsChart(20),
         musicJson("https://api.audius.co/v1/tracks/trending?limit=12").then(data => (data?.data || []).map(audiusTrack).filter(Boolean)),
         fetchNeteaseChart(20),
+        fetchDeezerChartArtists(14),
         musicJson("https://api.deezer.com/chart/0/playlists?limit=6").then(data => Promise.all((data?.data || []).map(async item => {
           const id = String(item.id);
           let covers = [item.picture_big, item.picture_medium, item.picture_small];
@@ -853,6 +925,7 @@ app.get("/api/music/charts", async (_request, response) => {
       const audius = value(audiusResult);
       const netease = value(neteaseResult);
       const playlists = value(playlistsResult);
+      const artists = value(artistsResult);
       if (!deezer.length && !audius.length && !netease.length) throw new Error("No music charts available");
       const warmTracks = [];
       for (let index = 0; index < 4; index += 1) {
@@ -861,7 +934,7 @@ app.get("/api/music/charts", async (_request, response) => {
       }
       setTimeout(() => warmChartStreams(warmTracks), 0);
       await Promise.allSettled([enrichAppleCovers(deezer), enrichAppleCovers(audius), enrichAppleCovers(netease), enrichAppleCovers(playlists)]);
-      return { deezer, audius, netease, playlists, updatedAt: Date.now() };
+      return { deezer, audius, netease, playlists, artists, updatedAt: Date.now() };
     });
     response.json(data);
   } catch {
@@ -1059,6 +1132,7 @@ app.get("/api/music/image", async (request, response) => {
 // the app with a link and a contact address, and a credit link where shown.
 const LRCRED_BASE = "https://lrc.red";
 const LRCRED_UA = "Polestar/1.0 (https://github.com/skoopplayz/pole; your-github-email@example.com)";
+const LRCLIB_UA = "Polestar/1.0 (https://github.com/skoopplayz/pole)";
 function lrcRedHitScore(hit, title, artist, album, duration) {
   if (!hit || typeof hit.isrc !== "string" || !/^[A-Za-z0-9]{12}$/.test(hit.isrc)) return -1;
   const hitTitle = musicNorm(hit.title);
@@ -1129,6 +1203,7 @@ app.get("/api/music/lyrics", async (request, response) => {
       let synced = "";
       let plain = "";
       let sourceName = "";
+      let instrumental = false;
       if (track) {
         try {
           const hit = await lrcRedLyrics(track, artist, album, duration);
@@ -1142,18 +1217,21 @@ app.get("/api/music/lyrics", async (request, response) => {
         if (album) base.set("album_name", album);
         if (duration > 0 && duration < 36000) base.set("duration", String(Math.round(duration)));
         try {
-          const found = await musicJson(`https://lrclib.net/api/get?${base}`);
+          const found = await musicJson(`https://lrclib.net/api/get?${base}`, { headers: { "user-agent": LRCLIB_UA } });
           if (found && (found.syncedLyrics || found.plainLyrics)) {
             synced = String(found.syncedLyrics || ""); plain = String(found.plainLyrics || ""); sourceName = "lrclib";
+          } else if (found && found.instrumental) {
+            instrumental = true; sourceName = "lrclib";
           }
         } catch {}
-        if (!synced && !plain) {
+        if (!synced && !plain && !instrumental) {
           try {
             const search = new URLSearchParams({ track_name: track });
             if (artist) search.set("artist_name", artist);
-            const list = await musicJson(`https://lrclib.net/api/search?${search}`);
+            const list = await musicJson(`https://lrclib.net/api/search?${search}`, { headers: { "user-agent": LRCLIB_UA } });
             const match = Array.isArray(list) ? list.find(item => item && (item.syncedLyrics || item.plainLyrics)) : null;
             if (match) { synced = String(match.syncedLyrics || ""); plain = String(match.plainLyrics || ""); sourceName = "lrclib"; }
+            else if (Array.isArray(list) && list.some(item => item && item.instrumental)) { instrumental = true; sourceName = "lrclib"; }
           } catch {}
         }
       }
@@ -1166,8 +1244,8 @@ app.get("/api/music/lyrics", async (request, response) => {
           }
         } catch {}
       }
-      if (!synced && !plain) throw new Error("No lyrics found");
-      return { syncedLyrics: synced, plainLyrics: plain, source: sourceName };
+      if (!synced && !plain && !instrumental) throw new Error("No lyrics found");
+      return { syncedLyrics: synced, plainLyrics: plain, source: sourceName, instrumental };
     });
     response.json(data);
   } catch {

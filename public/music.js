@@ -1,7 +1,9 @@
 const RECENT_KEY = "polestar-music-recent";
 const VOLUME_KEY = "polestar-music-volume";
+const ARTISTS_KEY = "polestar-music-artists";
 const SOURCE_LABEL = { deezer: "Deezer", audius: "Audius", netease: "NetEase", tidal: "TIDAL" };
-const VIEWS = ["home", "search", "charts", "library", "now"];
+const VIEWS = ["home", "search", "charts", "library", "now", "artist"];
+const RETURN_VIEWS = ["home", "charts", "library", "search"];
 
 function icon(name) {
   return `<i data-lucide="${name}"></i>`;
@@ -21,6 +23,19 @@ function formatTime(value) {
   const minutes = Math.floor(total / 60) % 60;
   const hours = Math.floor(total / 3600);
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}` : `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+function formatCount(value) {
+  const number = Math.max(0, Number(value) || 0);
+  if (number >= 1000000) return `${(number / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (number >= 1000) return `${(number / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(Math.round(number));
+}
+function normalizeArtistName(name) {
+  return String(name == null ? "" : name).replace(/\s+/g, " ").trim().toLowerCase();
+}
+function trackAlbumMeta(track) {
+  const album = track.album && track.album.trim().toLowerCase() !== track.title.trim().toLowerCase() ? track.album.trim() : "";
+  return [album, track.duration > 0 ? formatTime(track.duration) : ""].filter(Boolean).join(" · ");
 }
 function trackKey(track) { return track ? `${track.source}:${track.id}` : ""; }
 function trackDedupeKey(track) {
@@ -67,15 +82,39 @@ function uniqueTracks(tracks) {
   return result;
 }
 function parseLrc(text) {
+  const rawLines = String(text || "").split(/\r?\n/);
+  let offset = 0;
+  for (const raw of rawLines) {
+    const match = /^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$/i.exec(raw);
+    if (match) offset = (Number(match[1]) || 0) / 1000;
+  }
+  const parseStamp = (minutes, seconds, fractionRaw) => {
+    const fraction = String(fractionRaw || "0").padEnd(3, "0").slice(0, 3);
+    return Math.max(0, Number(minutes) * 60 + Number(seconds) + Number(fraction) / 1000 - offset);
+  };
   const lines = [];
-  for (const raw of String(text || "").split(/\r?\n/)) {
-    const stamps = [...raw.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+  for (const raw of rawLines) {
+    const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
     if (!stamps.length) continue;
-    const words = raw.replace(/\[[^\]]+\]/g, "").replace(/<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g, "").trim();
-    if (!words) continue;
+    const body = raw.replace(/\[[^\]]*\]/g, "").trim();
+    if (!body) continue;
+    const cleanText = body.replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, "").replace(/\s+/g, " ").trim();
+    if (!cleanText) continue;
+    // Enhanced LRC (used by lrc.red) adds a timestamp before every word.
+    // Keep those times for exact karaoke fill; fall back to proportional
+    // timing when a line has no word tags.
+    const words = [];
+    if (/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/.test(body)) {
+      const wordPattern = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<]*)/g;
+      let match;
+      while ((match = wordPattern.exec(body))) {
+        const time = parseStamp(match[1], match[2], match[3]);
+        for (const piece of match[4].split(/\s+/).filter(Boolean)) words.push({ time, text: piece });
+      }
+    }
+    const timedWords = words.length && words.map(word => word.text).join(" ") === cleanText ? words : [];
     for (const stamp of stamps) {
-      const fraction = String(stamp[3] || "0").padEnd(3, "0").slice(0, 3);
-      lines.push({ time: Number(stamp[1]) * 60 + Number(stamp[2]) + Number(fraction) / 1000, text: words });
+      lines.push({ time: parseStamp(stamp[1], stamp[2], stamp[3]), text: cleanText, words: timedWords });
     }
   }
   lines.sort((first, second) => first.time - second.time);
@@ -85,15 +124,25 @@ function parseLrc(text) {
 export function createMusicPage({ onRender, openExternal } = {}) {
   const storedRecent = Array.isArray(readStored(RECENT_KEY, [])) ? readStored(RECENT_KEY, []) : [];
   const storedVolume = Number(readStored(VOLUME_KEY, 0.8));
+  const storedArtists = Array.isArray(readStored(ARTISTS_KEY, [])) ? readStored(ARTISTS_KEY, []) : [];
+  const favorites = storedArtists.filter(item => item && typeof item.name === "string" && item.name.trim())
+    .map(item => ({
+      name: item.name.replace(/\s+/g, " ").trim(),
+      cover: typeof item.cover === "string" && item.cover.startsWith("/api/music/image?") ? item.cover : "",
+      coverFallbacks: Array.isArray(item.coverFallbacks) ? item.coverFallbacks.filter(url => typeof url === "string" && url.startsWith("/api/music/image?") && url !== item.cover).slice(0, 5) : []
+    }));
   const state = {
     view: "home", previousView: "home", returnView: "home", returnScroll: 0,
+    artistName: "", artist: null, artistTracks: [], artistLoading: false, artistError: "",
+    artistInfo: false, artistReturnView: "home", artistReturnScroll: 0,
+    favorites,
     searchQuery: "", searchResults: [], searchSources: {},
     searchLoading: false, searchError: "",
     charts: null, chartsLoading: false, chartsError: "",
-    trending: [], recent: uniqueTracks(storedRecent),
+    recent: uniqueTracks(storedRecent),
     queue: [], queueIndex: -1, current: null, playing: false, loading: false,
     currentTime: 0, duration: 0, shuffle: false, repeat: "off", nowTab: "lyrics",
-    lyrics: { key: "", loading: false, error: "", synced: false, lines: [], plain: "", source: "" },
+    lyrics: { key: "", loading: false, error: "", synced: false, lines: [], plain: "", source: "", instrumental: false },
     volume: Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 0.8
   };
 
@@ -121,10 +170,11 @@ export function createMusicPage({ onRender, openExternal } = {}) {
         <section class="music-view" data-music-panel="search" hidden></section>
         <section class="music-view" data-music-panel="charts" hidden></section>
         <section class="music-view" data-music-panel="library" hidden></section>
+        <section class="music-view" data-music-panel="artist" hidden></section>
         <section class="music-view" data-music-panel="now" hidden></section>
       </div>
     </div>
-    <footer class="music-player" aria-label="Music player">
+    <footer class="music-player" aria-label="Music player" hidden>
       <div class="music-playing">
         <button type="button" class="music-player-art-button" data-music-action="open-now" aria-label="Open now playing" title="Open now playing">
           <span class="music-player-art music-art">${icon("music")}</span>
@@ -158,6 +208,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
         <button type="button" class="music-control music-player-tool music-now-button" data-music-action="open-now" aria-label="Open full player" title="Open full player" aria-pressed="false">${icon("maximize")}</button>
       </div>
     </footer>
+    <div class="music-menu" role="menu" aria-label="Track actions" hidden></div>
     <div class="music-notice" role="status" aria-live="polite" hidden></div>
     <audio class="music-audio" preload="metadata"></audio>`;
 
@@ -190,8 +241,10 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     search: page.querySelector('[data-music-panel="search"]'),
     charts: page.querySelector('[data-music-panel="charts"]'),
     library: page.querySelector('[data-music-panel="library"]'),
+    artist: page.querySelector('[data-music-panel="artist"]'),
     now: page.querySelector('[data-music-panel="now"]')
   };
+  const trackMenu = page.querySelector(".music-menu");
   const navButtons = [...page.querySelectorAll(".music-tab[data-music-view]")];
   const listMap = new Map();
   const trackMap = new Map();
@@ -207,6 +260,9 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   let lyricScrollHoldUntil = 0;
   let pendingSeekTime = null;
   let playlistBusy = false;
+  let menuKey = "";
+  let menuListId = "";
+  let artistRequest = 0;
   const scrollAnim = { raf: 0, mode: "", target: 0, from: 0, start: 0, duration: 0, lastTime: 0 };
 
   audio.preload = "metadata";
@@ -283,6 +339,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const limit = maxScrollTop();
     if (limit <= 0) return;
     event.preventDefault();
+    closeTrackMenu();
     markLyricScrollHold();
     const unit = event.deltaMode === 1 ? 28 : event.deltaMode === 2 ? scrollRoot.clientHeight : 1;
     const base = scrollAnim.mode === "glide" ? scrollAnim.target : scrollRoot.scrollTop;
@@ -293,8 +350,8 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     scrollAnim.lastTime = performance.now();
     scrollAnim.raf = requestAnimationFrame(scrollFrame);
   }, { passive: false });
-  scrollRoot.addEventListener("pointerdown", () => { cancelScrollAnim(); markLyricScrollHold(); });
-  scrollRoot.addEventListener("touchstart", () => { cancelScrollAnim(); markLyricScrollHold(); }, { passive: true });
+  scrollRoot.addEventListener("pointerdown", () => { cancelScrollAnim(); closeTrackMenu(); markLyricScrollHold(); });
+  scrollRoot.addEventListener("touchstart", () => { cancelScrollAnim(); closeTrackMenu(); markLyricScrollHold(); }, { passive: true });
   scrollRoot.addEventListener("keydown", markLyricScrollHold);
   function hydrateImages(root) {
     if (!root) return;
@@ -351,6 +408,71 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     return Boolean(state.current && trackKey(state.current) === trackKey(track));
   }
 
+  function closeTrackMenu() {
+    if (trackMenu.hidden && !menuKey) return;
+    menuKey = "";
+    menuListId = "";
+    trackMenu.hidden = true;
+    trackMenu.innerHTML = "";
+    for (const button of page.querySelectorAll('[data-track-menu][aria-expanded="true"]')) button.setAttribute("aria-expanded", "false");
+  }
+  function openTrackMenu(button) {
+    const key = button.dataset.trackMenu || "";
+    const listId = button.dataset.list || "";
+    const list = listMap.get(listId) || null;
+    const track = (list && list.find(item => trackKey(item) === key)) || trackMap.get(key) || null;
+    if (!track) return;
+    if (menuKey === key && !trackMenu.hidden) { closeTrackMenu(); return; }
+    closeTrackMenu();
+    const current = isCurrent(track);
+    const playable = track.playable !== false;
+    const items = [];
+    items.push({ action: "play", icon: current && state.playing ? "player-pause" : "player-play", label: current && state.playing ? "Pause" : playable ? "Play now" : "Open on TIDAL" });
+    if (playable) items.push({ action: "play-next", icon: "playlist-add", label: "Play next" });
+    if (track.artist && !/^unknown artist$/i.test(track.artist)) items.push({ action: "artist", icon: "user", label: "Go to artist" });
+    if (track.source === "tidal" && /^https:\/\/tidal\.com\//i.test(track.link || "")) items.push({ action: "tidal", icon: "external-link", label: "Open on TIDAL" });
+    trackMenu.innerHTML = items.map(item => `<button type="button" role="menuitem" class="music-menu-item" data-menu-action="${item.action}">${icon(item.icon)}<span>${esc(item.label)}</span></button>`).join("");
+    menuKey = key;
+    menuListId = listId;
+    trackMenu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    paintIcons();
+    const pageRect = page.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    const width = trackMenu.offsetWidth || 196;
+    const height = trackMenu.offsetHeight || 160;
+    let left = rect.right - pageRect.left - width;
+    left = Math.max(8, Math.min(pageRect.width - width - 8, left));
+    let top = rect.bottom - pageRect.top + 6;
+    if (top + height > pageRect.height - 8) top = Math.max(8, rect.top - pageRect.top - height - 6);
+    trackMenu.style.left = `${Math.round(left)}px`;
+    trackMenu.style.top = `${Math.round(top)}px`;
+  }
+  function queueTrackNext(track) {
+    const clean = sanitizeTrack(track);
+    if (!clean || !clean.playable) return;
+    if (state.current && trackKey(state.current) === trackKey(clean)) { showNotice("This track is already playing.", 2400); return; }
+    const existing = state.queue.findIndex(item => trackKey(item) === trackKey(clean));
+    if (existing >= 0) {
+      state.queue.splice(existing, 1);
+      if (existing <= state.queueIndex) state.queueIndex = Math.max(0, state.queueIndex - 1);
+    }
+    const insertAt = state.current ? Math.max(0, Math.min(state.queue.length, state.queueIndex + 1)) : state.queue.length;
+    state.queue.splice(insertAt, 0, clean);
+    registerTracks(state.queue);
+    if (state.view === "now") renderQueuePane();
+    showNotice(`“${clean.title}” will play next.`, 2600);
+  }
+
+  function artistLinkMarkup(name) {
+    const clean = String(name == null ? "" : name).replace(/\s+/g, " ").trim();
+    if (!clean || /^unknown artist$/i.test(clean)) return esc(clean);
+    return `<button type="button" class="music-artist-link" data-artist="${esc(clean)}" title="Open ${esc(clean)}">${esc(clean)}</button>`;
+  }
+  function trackMenuButtonMarkup(track, listId) {
+    const key = trackKey(track);
+    return `<button type="button" class="music-row-menu" data-track-menu="${esc(key)}" data-list="${esc(listId)}" aria-label="More options for ${esc(track.title)}" title="More options" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis")}</button>`;
+  }
   function trackRowMarkup(track, listId, rank = 0) {
     const key = trackKey(track);
     const playable = track.playable !== false;
@@ -359,10 +481,35 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     return `<div class="music-row${rank ? " has-rank" : ""}${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
       ${rank ? `<span class="music-row-rank">${String(rank).padStart(2, "0")}</span>` : ""}
       <button type="button" class="music-row-play" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${icon(playable ? "player-play" : "external-link")}</button>
-      <span class="music-art music-art-sm">${artMarkup(track)}</span>
-      <div class="music-row-main"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span class="music-row-artist">${esc(track.artist)}</span></div>
+      <button type="button" class="music-art music-art-sm music-row-art" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${artMarkup(track)}</button>
+      <div class="music-row-main"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span class="music-row-artist">${artistLinkMarkup(track.artist)}</span></div>
       <span class="music-row-duration">${formatTime(track.duration)}</span>
+      ${trackMenuButtonMarkup(track, listId)}
     </div>`;
+  }
+  function songRowMarkup(track, listId, { artistLink = true, subtitle = "" } = {}) {
+    const key = trackKey(track);
+    const playable = track.playable !== false;
+    const actionAttribute = playable ? `data-play="${esc(key)}"` : `data-open-track="${esc(key)}"`;
+    const actionLabel = playable ? `Play ${track.title} by ${track.artist}` : `Open ${track.title} in a new tab`;
+    const subMarkup = subtitle ? esc(subtitle) : artistLink ? artistLinkMarkup(track.artist) : esc(track.artist);
+    return `<div class="music-song-row${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
+      <button type="button" class="music-art music-song-art" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">
+        ${artMarkup(track)}
+        <span class="music-song-hover" aria-hidden="true">${icon(playable ? "filled:player-play" : "external-link")}</span>
+      </button>
+      <div class="music-song-main">
+        <button type="button" class="music-song-title" ${actionAttribute} data-list="${esc(listId)}" title="${esc(track.title)}">${esc(track.title)}</button>
+        <div class="music-song-sub">${subMarkup}</div>
+      </div>
+      ${trackMenuButtonMarkup(track, listId)}
+    </div>`;
+  }
+  function songGridMarkup(tracks, listId, { columns = 3, artistLink = true, subtitleFor = null } = {}) {
+    const clean = registerList(listId, tracks);
+    return `<div class="music-song-grid${columns === 2 ? " is-two" : ""}">${clean.map(track => songRowMarkup(track, listId, {
+      artistLink, subtitle: subtitleFor ? subtitleFor(track) : ""
+    })).join("")}</div>`;
   }
   function searchRowMarkup(track) {
     const key = trackKey(track);
@@ -370,9 +517,10 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const actionAttribute = playable ? `data-play="${esc(key)}"` : `data-open-track="${esc(key)}"`;
     const actionLabel = playable ? `Play ${track.title} by ${track.artist}` : `Open ${track.title} in a new tab`;
     const subtitle = [track.artist, track.album].filter(Boolean).join(" · ");
+    const subMarkup = `${artistLinkMarkup(track.artist)}${track.album ? ` · ${esc(track.album)}` : ""}`;
     return `<div class="music-search-row${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
-      <span class="music-art music-search-art">${artMarkup(track)}</span>
-      <div class="music-search-row-main"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span title="${esc(subtitle)}">${esc(subtitle)}</span></div>
+      <button type="button" class="music-art music-search-art" ${actionAttribute} data-list="search-results" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${artMarkup(track)}<span class="music-song-hover" aria-hidden="true">${icon(playable ? "filled:player-play" : "external-link")}</span></button>
+      <div class="music-search-row-main"><button type="button" class="music-song-title" ${actionAttribute} data-list="search-results" title="${esc(track.title)}">${esc(track.title)}</button><span class="music-song-sub" title="${esc(subtitle)}">${subMarkup}</span></div>
       <span class="music-search-duration">${formatTime(track.duration)}</span>
       <button type="button" class="music-search-play" ${actionAttribute} data-list="search-results" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${icon(playable ? "player-play" : "external-link")}</button>
     </div>`;
@@ -392,22 +540,6 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const clean = registerList(listId, tracks);
     return `<div class="music-list">${clean.map((track, index) => trackRowMarkup(track, listId, ranked ? index + 1 : 0)).join("")}</div>`;
   }
-  function trackTileMarkup(track, listId) {
-    const key = trackKey(track);
-    const playable = track.playable !== false;
-    const actionAttribute = playable ? `data-play="${esc(key)}"` : `data-open-track="${esc(key)}"`;
-    const actionLabel = playable ? `Play ${track.title} by ${track.artist}` : `Open ${track.title} in a new tab`;
-    return `<article class="music-tile${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
-      <button type="button" class="music-tile-play" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">
-        <span class="music-art">${artMarkup(track)}</span>
-        <span class="music-tile-copy"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span title="${esc(track.artist)}">${esc(track.artist)}</span></span>
-      </button>
-    </article>`;
-  }
-  function tileGridMarkup(tracks, listId) {
-    const clean = registerList(listId, tracks);
-    return `<div class="music-tiles">${clean.map(track => trackTileMarkup(track, listId)).join("")}</div>`;
-  }
   function playlistTileMarkup(playlist) {
     return `<article class="music-tile">
       <button type="button" class="music-tile-play" data-playlist="${esc(playlist.id)}" aria-label="Play playlist ${esc(playlist.title)}">
@@ -419,8 +551,33 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function playlistGridMarkup(playlists) {
     return `<div class="music-tiles">${playlists.map(playlistTileMarkup).join("")}</div>`;
   }
-  function sectionHead(title, note = "") {
-    return `<div class="music-section-head"><h2>${esc(title)}</h2>${note ? `<span>${esc(note)}</span>` : ""}</div>`;
+  function artistCardMarkup(artist) {
+    const name = artist && artist.name ? String(artist.name).replace(/\s+/g, " ").trim() : "";
+    if (!name) return "";
+    return `<button type="button" class="music-artist-card" data-artist="${esc(name)}" title="${esc(name)}">
+      <span class="music-artist-avatar music-art">${artMarkup(artist)}</span>
+      <span class="music-artist-name">${esc(name)}</span>
+    </button>`;
+  }
+  function artistStripMarkup(artists) {
+    const clean = (artists || []).filter(item => item && item.name);
+    if (!clean.length) return "";
+    return `<div class="music-artist-strip">${clean.map(artistCardMarkup).join("")}</div>`;
+  }
+  function featuredCardMarkup({ title, subtitle, track, listId }) {
+    const key = track ? trackKey(track) : "";
+    return `<button type="button" class="music-feature" data-play="${esc(key)}" data-list="${esc(listId)}" aria-label="Play ${esc(title)}"${track ? "" : " disabled"}>
+      <span class="music-feature-art" aria-hidden="true">${track ? artMarkup(track) : ""}</span>
+      <span class="music-feature-shade" aria-hidden="true"></span>
+      <span class="music-feature-copy"><strong>${esc(title)}</strong><span>${esc(subtitle)}</span></span>
+      <span class="music-feature-play" aria-hidden="true">${icon("filled:player-play")}</span>
+    </button>`;
+  }
+  function sectionHead(title, note = "", action = "") {
+    return `<div class="music-section-head"><h2>${esc(title)}</h2>${action || (note ? `<span>${esc(note)}</span>` : "")}</div>`;
+  }
+  function sectionLinkMarkup(label, view, attribute = "data-music-view") {
+    return `<button type="button" class="music-section-link" ${attribute}="${esc(view)}">${esc(label)}</button>`;
   }
   function viewHeadMarkup(title, subtitle = "", aside = "") {
     return `<header class="music-view-head"><div class="music-view-head-text"><h1>${esc(title)}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ""}</div>${aside ? `<span class="music-pill">${esc(aside)}</span>` : ""}</header>`;
@@ -440,19 +597,51 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function renderHome() {
     const root = viewRoots.home;
     let html = viewHeadMarkup("Home", "Your music, mixes and what is rising right now.");
-    if (state.recent.length) html += sectionHead("Recently played", "Pick up where you left off") + tileGridMarkup(state.recent.slice(0, 6), "home-recent");
     if (!state.charts) {
       html += state.chartsError
         ? stateMarkup("music", "Charts could not load", state.chartsError, "retry-charts", "Try again")
         : stateMarkup("music", "Loading music…", "Getting the latest top tracks.", "loading");
-    } else {
-      if (state.trending.length) html += sectionHead("Trending now", "US top songs right now") + panelMarkup(listMarkup(state.trending.slice(0, 10), "home-trending", { ranked: true }));
-      if (state.charts.playlists.length) html += sectionHead("Mixes for you", "Playlists") + playlistGridMarkup(state.charts.playlists);
-      const columns = [];
-      if (state.charts.audius.length) columns.push(`<div class="music-column">${sectionHead("Fresh finds", "Independent artists")}${panelMarkup(listMarkup(state.charts.audius.slice(0, 5), "home-audius"))}</div>`);
-      if (state.charts.netease.length) columns.push(`<div class="music-column">${sectionHead("Popular now", "US favorites right now")}${panelMarkup(listMarkup(state.charts.netease.slice(0, 6), "home-netease"))}</div>`);
-      if (columns.length) html += `<div class="music-columns">${columns.join("")}</div>`;
+      root.innerHTML = html;
+      paintIcons();
+      return;
     }
+    const topTracks = registerList("home-top", combinedChartTracks(state.charts, 12));
+    const topGrid = registerList("home-top-grid", topTracks.slice(0, 9));
+    const audiusTracks = registerList("home-audius", state.charts.audius.slice(0, 12));
+
+    const features = [];
+    if (topTracks.length) features.push(featuredCardMarkup({ title: "Today’s hits", subtitle: "Top tracks right now", track: topTracks[0], listId: "home-top" }));
+    if (audiusTracks.length) features.push(featuredCardMarkup({ title: "Trending", subtitle: "Fresh finds on Audius", track: audiusTracks[0], listId: "home-audius" }));
+    if (features.length) html += sectionHead("Featured") + `<div class="music-features">${features.join("")}</div>`;
+
+    if (topGrid.length) {
+      html += sectionHead("Top songs", "", sectionLinkMarkup("See all", "charts")) + `<div class="music-song-grid">${topGrid.map(track => songRowMarkup(track, "home-top-grid")).join("")}</div>`;
+    }
+
+    let artists = Array.isArray(state.charts.artists) ? state.charts.artists.filter(item => item && item.name) : [];
+    if (!artists.length) {
+      const seenArtists = new Set();
+      const derived = [];
+      for (const track of topTracks) {
+        const nameKey = normalizeArtistName(track.artist);
+        if (!nameKey || seenArtists.has(nameKey) || /^unknown artist$/i.test(track.artist)) continue;
+        seenArtists.add(nameKey);
+        derived.push({ name: track.artist, cover: track.cover, coverFallbacks: track.coverFallbacks });
+        if (derived.length >= 12) break;
+      }
+      artists = derived;
+    }
+    if (artists.length) {
+      const stripNav = `<div class="music-strip-nav"><button type="button" data-music-action="artist-strip-prev" aria-label="Scroll artists left" title="Scroll left">${icon("chevron-left")}</button><button type="button" data-music-action="artist-strip-next" aria-label="Scroll artists right" title="Scroll right">${icon("chevron-right")}</button></div>`;
+      html += sectionHead("Trending artists", "", stripNav) + artistStripMarkup(artists.slice(0, 14));
+    }
+
+    if (state.charts.playlists.length) html += sectionHead("Mixes for you", "Playlists") + playlistGridMarkup(state.charts.playlists);
+
+    const columns = [];
+    if (state.charts.audius.length) columns.push(`<div class="music-column">${sectionHead("Fresh finds", "Independent artists")}${panelMarkup(listMarkup(state.charts.audius.slice(0, 5), "home-audius-list"))}</div>`);
+    if (state.charts.netease.length) columns.push(`<div class="music-column">${sectionHead("Popular now", "US favorites right now")}${panelMarkup(listMarkup(state.charts.netease.slice(0, 6), "home-netease"))}</div>`);
+    if (columns.length) html += `<div class="music-columns">${columns.join("")}</div>`;
     root.innerHTML = html;
     hydrateImages(root);
     paintIcons();
@@ -528,13 +717,103 @@ export function createMusicPage({ onRender, openExternal } = {}) {
 
   function renderLibrary() {
     const root = viewRoots.library;
-    let html = viewHeadMarkup("Library", "Recent plays stay on this device.", `${state.recent.length} saved`);
+    let html = viewHeadMarkup("Library", "Recent plays and favorite artists stay on this device.", `${state.recent.length} saved`);
+    if (state.favorites.length) html += sectionHead("Favorite artists", "Saved in this browser") + artistStripMarkup(state.favorites);
     if (!state.recent.length) {
       html += stateMarkup("clock", "Your library is empty", "Play a track and it will show up here.", "focus-search", "Find music");
     } else {
-      html += sectionHead("Recently played", "Saved in this browser") + panelMarkup(listMarkup(state.recent.slice(0, 12), "library-recent"));
+      html += sectionHead("Recently played", "Saved in this browser") + songGridMarkup(state.recent.slice(0, 12), "library-recent", { columns: 2 });
     }
     root.innerHTML = html;
+    hydrateImages(root);
+    paintIcons();
+  }
+
+  function favoriteArtistKey(name) {
+    return normalizeArtistName(name);
+  }
+  function isFavoriteArtist(name) {
+    const key = favoriteArtistKey(name);
+    return Boolean(key) && state.favorites.some(item => favoriteArtistKey(item.name) === key);
+  }
+  function toggleArtistFavorite(artist) {
+    if (!artist || !artist.name) return;
+    const key = favoriteArtistKey(artist.name);
+    const index = state.favorites.findIndex(item => favoriteArtistKey(item.name) === key);
+    if (index >= 0) {
+      state.favorites.splice(index, 1);
+      showNotice(`Removed ${artist.name} from favorites.`, 2400);
+    } else {
+      state.favorites.unshift({
+        name: artist.name,
+        cover: typeof artist.cover === "string" && artist.cover.startsWith("/api/music/image?") ? artist.cover : "",
+        coverFallbacks: Array.isArray(artist.coverFallbacks) ? artist.coverFallbacks.filter(url => typeof url === "string" && url.startsWith("/api/music/image?")).slice(0, 5) : []
+      });
+      state.favorites = state.favorites.slice(0, 60);
+      showNotice(`Added ${artist.name} to favorites.`, 2400);
+    }
+    writeStored(ARTISTS_KEY, state.favorites);
+  }
+
+  function renderArtist() {
+    const root = viewRoots.artist;
+    const name = state.artistName || "Artist";
+    const artist = state.artist;
+    const backButton = `<button type="button" class="music-artist-hero-button" data-music-action="artist-back" aria-label="Back" title="Back">${icon("arrow-left")}</button>`;
+    const searchButton = `<button type="button" class="music-artist-hero-button" data-music-action="focus-search" aria-label="Search music" title="Search music">${icon("search")}</button>`;
+    if (state.artistLoading) {
+      root.innerHTML = `<div class="music-artist-view">
+        <div class="music-artist-hero is-loading">
+          <div class="music-artist-hero-top">${backButton}${searchButton}</div>
+          <div class="music-artist-hero-body"><span class="music-artist-hero-skeleton" aria-hidden="true"></span><span class="music-artist-hero-skeleton is-small" aria-hidden="true"></span></div>
+        </div>
+        <div class="music-artist-body">${stateMarkup("music", "Loading artist…", "Getting their top songs.", "loading")}</div>
+      </div>`;
+      paintIcons();
+      return;
+    }
+    if (state.artistError || !artist) {
+      root.innerHTML = `<div class="music-artist-view">
+        <div class="music-artist-hero is-empty">
+          <div class="music-artist-hero-top">${backButton}${searchButton}</div>
+          <div class="music-artist-hero-body"><h1>${esc(name)}</h1></div>
+        </div>
+        <div class="music-artist-body">${stateMarkup("music", "Artist could not load", state.artistError || "Try again in a moment.", "retry-artist", "Try again")}</div>
+      </div>`;
+      paintIcons();
+      return;
+    }
+    const tracks = state.artistTracks || [];
+    const favorite = isFavoriteArtist(artist.name);
+    const artistLink = typeof artist.link === "string" && /^https:\/\/(?:www\.)?deezer\.com\//i.test(artist.link) ? artist.link : "";
+    const infoPanel = state.artistInfo ? `<div class="music-artist-info">
+      <div class="music-artist-info-row"><span>Top songs</span><strong>${tracks.length}</strong></div>
+      <div class="music-artist-info-row"><span>Albums</span><strong>${artist.albums ? formatCount(artist.albums) : "—"}</strong></div>
+      <div class="music-artist-info-row"><span>Fans</span><strong>${artist.fans ? formatCount(artist.fans) : "—"}</strong></div>
+      <p>Artist details and top songs come from Deezer.</p>
+      ${artistLink ? `<button type="button" class="music-btn" data-open-url="${esc(artistLink)}">${icon("external-link")}<span>Open on Deezer</span></button>` : ""}
+    </div>` : "";
+    root.innerHTML = `<div class="music-artist-view">
+      <div class="music-artist-hero">
+        <div class="music-artist-hero-art" aria-hidden="true">${artMarkup(artist)}</div>
+        <div class="music-artist-hero-top">${backButton}${searchButton}<span class="music-artist-hero-spacer"></span>${artistLink ? `<button type="button" class="music-artist-hero-button" data-open-url="${esc(artistLink)}" aria-label="Open on Deezer" title="Open on Deezer">${icon("external-link")}</button>` : ""}</div>
+        <div class="music-artist-hero-body">
+          <h1>${esc(artist.name)}</h1>
+          <div class="music-artist-actions">
+            <button type="button" class="music-artist-action${state.artistInfo ? " is-active" : ""}" data-music-action="toggle-artist-info" aria-expanded="${state.artistInfo}" aria-label="Artist info" title="Artist info">${icon("info")}</button>
+            <button type="button" class="music-artist-play" data-music-action="play-artist" aria-label="Play top songs" title="Play top songs"${tracks.length ? "" : " disabled"}>${icon("filled:player-play")}</button>
+            <button type="button" class="music-artist-action${favorite ? " is-active" : ""}" data-music-action="toggle-artist-favorite" aria-pressed="${favorite}" aria-label="${favorite ? "Remove from favorites" : "Add to favorites"}" title="${favorite ? "Remove from favorites" : "Add to favorites"}">${icon(favorite ? "filled:star" : "star")}</button>
+          </div>
+        </div>
+      </div>
+      <div class="music-artist-body">
+        ${infoPanel}
+        <div class="music-section-head"><h2>Top songs</h2>${tracks.length ? `<span>${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}</span>` : ""}</div>
+        ${tracks.length
+          ? songGridMarkup(tracks.slice(0, 12), "artist-top", { columns: 2, artistLink: false, subtitleFor: trackAlbumMeta })
+          : stateMarkup("music", "No top songs", "This artist has no top songs right now.")}
+      </div>
+    </div>`;
     hydrateImages(root);
     paintIcons();
   }
@@ -599,7 +878,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const activePanel = state.view === "search" ? "search" : state.view;
     for (const name of Object.keys(viewRoots)) viewRoots[name].hidden = name !== activePanel;
     for (const button of navButtons) {
-      const active = state.view !== "search" && button.dataset.musicView === state.view;
+      const active = state.view !== "search" && state.view !== "artist" && button.dataset.musicView === state.view;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-selected", String(active));
       if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
@@ -625,6 +904,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     else if (state.view === "search") renderSearch();
     else if (state.view === "charts") renderCharts();
     else if (state.view === "library") renderLibrary();
+    else if (state.view === "artist") renderArtist();
     else renderNowView();
   }
   function emptySearchState() {
@@ -643,7 +923,8 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     else updateSearchClear();
   }
   function setView(view, { focus = false } = {}) {
-    if (!VIEWS.includes(view)) return;
+    if (!VIEWS.includes(view) || view === "artist") return;
+    closeTrackMenu();
     const leavingNow = state.view === "now" && view !== "now";
     if (view === "now" && state.view !== "now") {
       state.returnView = state.view;
@@ -653,6 +934,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     state.view = view;
     if (view !== "search" && view !== "now") state.previousView = view;
     page.classList.toggle("is-now-open", view === "now");
+    page.classList.toggle("is-artist-open", view === "artist");
     syncViewChrome();
     if (view === "now") { cancelScrollAnim(); scrollRoot.scrollTop = 0; }
     renderCurrentView();
@@ -667,6 +949,55 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function closeNowPlaying() {
     const target = ["home", "charts", "library", "search"].includes(state.returnView) ? state.returnView : "home";
     setView(target);
+  }
+  function closeArtist() {
+    const target = RETURN_VIEWS.includes(state.artistReturnView) ? state.artistReturnView : "home";
+    setView(target);
+    cancelScrollAnim();
+    scrollRoot.scrollTop = Math.max(0, Number(state.artistReturnScroll) || 0);
+  }
+  async function openArtist(rawName, { force = false } = {}) {
+    const name = String(rawName == null ? "" : rawName).replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!name || /^unknown artist$/i.test(name)) return;
+    closeTrackMenu();
+    if (state.view !== "artist") {
+      state.artistReturnView = RETURN_VIEWS.includes(state.view) ? state.view : "home";
+      state.artistReturnScroll = scrollRoot.scrollTop;
+    }
+    const sameArtist = Boolean(state.artist && normalizeArtistName(state.artist.name) === normalizeArtistName(name) && !force);
+    state.artistName = name;
+    state.artistInfo = false;
+    if (!sameArtist) {
+      state.artist = null;
+      state.artistTracks = [];
+      state.artistError = "";
+      state.artistLoading = true;
+    }
+    state.view = "artist";
+    page.classList.remove("is-now-open");
+    page.classList.add("is-artist-open");
+    syncViewChrome();
+    cancelScrollAnim();
+    if (!sameArtist) scrollRoot.scrollTop = 0;
+    renderArtist();
+    if (sameArtist && state.artist) return;
+    const request = ++artistRequest;
+    try {
+      const response = await fetch(`/api/music/artist?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (request !== artistRequest || state.view !== "artist" || state.artistName !== name) return;
+      if (!response.ok || !data || !data.artist) throw new Error(data && data.error ? data.error : "This artist could not be loaded.");
+      state.artist = data.artist;
+      state.artistTracks = registerTracks(data.tracks || []);
+      state.artistError = "";
+      state.artistLoading = false;
+      renderArtist();
+    } catch (error) {
+      if (request !== artistRequest || state.view !== "artist" || state.artistName !== name) return;
+      state.artistLoading = false;
+      state.artistError = error && error.message ? error.message : "This artist could not be loaded.";
+      renderArtist();
+    }
   }
 
   async function loadCharts(force = false) {
@@ -841,6 +1172,8 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   function renderPlayerState() {
     const hasTrack = Boolean(state.current);
     const canStep = hasTrack && state.queue.length > 0;
+    player.hidden = !hasTrack;
+    page.classList.toggle("has-track", hasTrack);
     player.classList.toggle("has-track", hasTrack);
     player.classList.toggle("is-playing", state.playing);
     playButton.disabled = !hasTrack;
@@ -933,8 +1266,10 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const widths = [72, 54, 86, 63, 90, 48, 78, 68, 57];
     return `<div class="music-lyrics-skeleton" role="status" aria-label="Loading lyrics">${widths.map((width, index) => `<span class="music-lyrics-skeleton-line" style="--w:${width}%;--delay:${(index * 0.09).toFixed(2)}s"></span>`).join("")}</div>`;
   }
-  function lyricWordsMarkup(text) {
-    const words = String(text || "").split(/\s+/).filter(Boolean);
+  function lyricWordsMarkup(line) {
+    const text = line && typeof line === "object" ? line.text : String(line || "");
+    const timed = line && Array.isArray(line.words) && line.words.length ? line.words : null;
+    const words = timed ? timed.map(word => word.text) : String(text || "").split(/\s+/).filter(Boolean);
     if (!words.length) return "";
     const weights = words.map(word => Math.max(1, Array.from(word).length));
     const total = weights.reduce((sum, value) => sum + value, 0) || 1;
@@ -950,17 +1285,30 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const line = state.lyrics.lines[active];
     if (!line) return;
     const next = state.lyrics.lines[active + 1];
-    const end = next && next.time > line.time ? next.time : line.time + 5;
-    const lineDuration = Math.max(1.4, Math.min(8, end - line.time));
-    const progress = Math.max(0, Math.min(1, (time - line.time) / lineDuration));
+    const lineEnd = next && next.time > line.time ? next.time : line.time + 5;
+    const lineDuration = Math.max(1.4, Math.min(8, lineEnd - line.time));
     const button = viewRoots.now.querySelector(`.music-lyric-line[data-lrc-index="${active}"]`);
     if (!button) return;
-    for (const word of button.querySelectorAll(".music-lyric-word")) {
-      const start = Number(word.dataset.wordStart) || 0;
-      const finish = Number(word.dataset.wordEnd) || 1;
-      const fill = Math.max(0, Math.min(1, (progress - start) / Math.max(0.001, finish - start)));
+    const spans = [...button.querySelectorAll(".music-lyric-word")];
+    const timed = Array.isArray(line.words) && line.words.length === spans.length;
+    spans.forEach((word, index) => {
+      let start;
+      let end;
+      if (timed) {
+        // Exact word timing from enhanced LRC (lrc.red): each word fills
+        // from its own timestamp to the next word.
+        start = line.words[index].time;
+        end = index + 1 < line.words.length ? line.words[index + 1].time : Math.max(lineEnd, start + 0.5);
+        if (end <= start) end = start + 0.45;
+      } else {
+        const wordStart = Number(word.dataset.wordStart) || 0;
+        const wordEnd = Number(word.dataset.wordEnd) || 1;
+        start = line.time + wordStart * lineDuration;
+        end = line.time + wordEnd * lineDuration;
+      }
+      const fill = Math.max(0, Math.min(1, (time - start) / Math.max(0.05, end - start)));
       word.style.setProperty("--word-fill", `${(fill * 100).toFixed(1)}%`);
-    }
+    });
   }
   function scrollLyricIntoView(button, smooth = true) {
     if (!button || state.view !== "now" || state.nowTab !== "lyrics") return;
@@ -1026,9 +1374,11 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       ? `<a class="music-lyrics-credit" href="https://lrc.red" target="_blank" rel="noopener noreferrer">Lyrics from lrc.red</a>`
       : "";
     if (state.lyrics.synced && state.lyrics.lines.length) {
-      pane.innerHTML = `${credit}<div class="music-lyrics-list">${state.lyrics.lines.map((line, index) => `<button type="button" class="music-lyric-line" data-lrc-time="${line.time}" data-lrc-index="${index}" aria-label="Jump to ${esc(line.text)}"><span class="music-lyric-text">${lyricWordsMarkup(line.text)}</span></button>`).join("")}</div>`;
+      pane.innerHTML = `${credit}<div class="music-lyrics-list">${state.lyrics.lines.map((line, index) => `<button type="button" class="music-lyric-line" data-lrc-time="${line.time}" data-lrc-index="${index}" aria-label="Jump to ${esc(line.text)}"><span class="music-lyric-text">${lyricWordsMarkup(line)}</span></button>`).join("")}</div>`;
     } else if (state.lyrics.plain) {
       pane.innerHTML = `${credit}<div class="music-lyrics-plain">${esc(state.lyrics.plain)}</div>`;
+    } else if (state.lyrics.instrumental) {
+      pane.innerHTML = `<div class="music-pane-empty">${icon("waveform")}<span>This track is instrumental. There are no lyrics to show.</span></div>`;
     } else {
       pane.innerHTML = `<div class="music-pane-empty">${icon("music")}<span>Lyrics are not available for this track.</span></div>`;
     }
@@ -1070,16 +1420,16 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       const data = await response.json().catch(() => null);
       if (!state.current || trackKey(state.current) !== key) return;
       if (!response.ok || !data) {
-        state.lyrics = { key, loading: false, error: (data && data.error) || "Lyrics are not available for this track.", synced: false, lines: [], plain: "", source: "" };
+        state.lyrics = { key, loading: false, error: (data && data.error) || "Lyrics are not available for this track.", synced: false, lines: [], plain: "", source: "", instrumental: false };
       } else {
         const synced = typeof data.syncedLyrics === "string" ? data.syncedLyrics : "";
         const plain = typeof data.plainLyrics === "string" ? data.plainLyrics : "";
         const lines = parseLrc(synced);
-        state.lyrics = { key, loading: false, error: "", synced: lines.length > 0, lines, plain, source: data.source || "lrclib" };
+        state.lyrics = { key, loading: false, error: "", synced: lines.length > 0, lines, plain, source: data.source || "lrclib", instrumental: Boolean(data.instrumental) && !lines.length && !plain };
       }
     } catch {
       if (!state.current || trackKey(state.current) !== key) return;
-      state.lyrics = { key, loading: false, error: "Lyrics are not available for this track.", synced: false, lines: [], plain: "", source: "" };
+      state.lyrics = { key, loading: false, error: "Lyrics are not available for this track.", synced: false, lines: [], plain: "", source: "", instrumental: false };
     }
     if (state.view === "now") renderLyricsPane();
   }
@@ -1203,7 +1553,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     state.currentTime = 0;
     pendingSeekTime = null;
     state.duration = next.duration || 0;
-    state.lyrics = { key, loading: true, error: "", synced: false, lines: [], plain: "", source: "" };
+    state.lyrics = { key, loading: true, error: "", synced: false, lines: [], plain: "", source: "", instrumental: false };
     if (Array.isArray(list) && list.length) {
       const playableList = list.map(sanitizeTrack).filter(item => item && item.playable);
       state.queue = registerTracks(playableList.length ? playableList : [next]);
@@ -1221,8 +1571,8 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     renderPlayerForTrack();
     refreshTrackStates();
     if (state.view === "now") { cancelScrollAnim(); scrollRoot.scrollTop = 0; renderNowView(); }
-    else if (state.view === "home" && state.recent.length) renderHome();
     else if (state.view === "library") renderLibrary();
+    else if (state.view === "artist") renderArtist();
     loadLyrics(next, key);
     startAudio();
   }
@@ -1432,6 +1782,35 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     if (queueItem) { playQueueIndex(Number(queueItem.dataset.queueIndex)); return; }
     const playlistButton = event.target.closest("[data-playlist]");
     if (playlistButton) { void playPlaylist(playlistButton.dataset.playlist); return; }
+    const menuButton = event.target.closest("[data-track-menu]");
+    if (menuButton) { openTrackMenu(menuButton); return; }
+    const menuItem = event.target.closest("[data-menu-action]");
+    if (menuItem) {
+      const menuAction = menuItem.dataset.menuAction || "";
+      const key = menuKey;
+      const list = listMap.get(menuListId) || null;
+      const track = (list && list.find(item => trackKey(item) === key)) || trackMap.get(key) || null;
+      closeTrackMenu();
+      if (!track) return;
+      if (menuAction === "play") {
+        if (!track.playable) { openTidalTrack(track); return; }
+        playTrack(track, list);
+      } else if (menuAction === "play-next") queueTrackNext(track);
+      else if (menuAction === "artist") void openArtist(track.artist);
+      else if (menuAction === "tidal") openTidalTrack(track);
+      return;
+    }
+    const artistHit = event.target.closest("[data-artist]");
+    if (artistHit) { void openArtist(artistHit.dataset.artist); return; }
+    const openUrlHit = event.target.closest("[data-open-url]");
+    if (openUrlHit) {
+      const url = openUrlHit.dataset.openUrl || "";
+      if (/^https:\/\/(?:www\.)?deezer\.com\//i.test(url)) {
+        if (typeof openExternal === "function") openExternal(url);
+        else window.open(url, "_blank", "noopener,noreferrer");
+      }
+      return;
+    }
     const openTrackHit = event.target.closest("[data-open-track]");
     if (openTrackHit) {
       const key = openTrackHit.dataset.openTrack || "";
@@ -1476,10 +1855,33 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       setView("now");
     }
     else if (name === "close-now") closeNowPlaying();
+    else if (name === "artist-back") closeArtist();
+    else if (name === "toggle-artist-info") { state.artistInfo = !state.artistInfo; renderArtist(); }
+    else if (name === "toggle-artist-favorite") { if (state.artist) { toggleArtistFavorite(state.artist); renderArtist(); } }
+    else if (name === "play-artist") {
+      const tracks = state.artistTracks || [];
+      if (tracks.length) playTrack(tracks[0], tracks);
+    }
+    else if (name === "retry-artist") { void openArtist(state.artistName, { force: true }); }
+    else if (name === "artist-strip-prev" || name === "artist-strip-next") {
+      const strip = page.querySelector(".music-artist-strip");
+      if (strip) strip.scrollBy({ left: (name === "artist-strip-prev" ? -1 : 1) * Math.max(220, strip.clientWidth * 0.7), behavior: "smooth" });
+    }
     else if (name === "focus-search") { setView("home"); searchInput.focus(); }
     else if (name === "retry-charts") { state.chartsError = ""; state.charts = null; void loadCharts(true); }
     else if (name === "retry-search") { void runSearch(state.searchQuery); }
   });
+  document.addEventListener("click", event => {
+    if (trackMenu.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Element)) { closeTrackMenu(); return; }
+    if (target.closest(".music-menu") || target.closest("[data-track-menu]")) return;
+    closeTrackMenu();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !trackMenu.hidden) closeTrackMenu();
+  });
+  window.addEventListener("resize", closeTrackMenu);
 
   function load() {
     renderPlayerForTrack();
