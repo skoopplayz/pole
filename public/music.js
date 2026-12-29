@@ -857,10 +857,9 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const finish = () => {
       if (scrubbingInput !== input) return;
       scrubbingInput = null;
-      input.classList.remove("is-scrubbing");
       updateProgress();
     };
-    input.addEventListener("pointerdown", () => { scrubbingInput = input; input.classList.add("is-scrubbing"); });
+    input.addEventListener("pointerdown", () => { scrubbingInput = input; });
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
     input.addEventListener("change", finish);
