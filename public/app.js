@@ -247,12 +247,16 @@ async function startupVpnConnect() {
 function positionVpnPopover() {
   if (!vpnPopover || vpnPopover.hidden || !vpnButton) return;
   const anchor = vpnButton.getBoundingClientRect();
-  const width = vpnPopover.offsetWidth || 288;
-  const height = vpnPopover.offsetHeight || 270;
+  const bar = vpnButton.closest(".page-address");
+  const barBottom = bar ? bar.getBoundingClientRect().bottom : anchor.bottom;
+  const width = vpnPopover.offsetWidth || 224;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, anchor.right - width));
-  const top = Math.max(8, Math.min(window.innerHeight - height - 12, anchor.bottom + 40));
+  const top = Math.max(0, Math.round(barBottom));
+  const caret = Math.max(14, Math.min(width - 14, anchor.left + anchor.width / 2 - left));
   vpnPopover.style.left = `${Math.round(left)}px`;
-  vpnPopover.style.top = `${Math.round(top)}px`;
+  vpnPopover.style.top = `${top}px`;
+  vpnPopover.style.setProperty("--vpn-caret-left", `${Math.round(caret - 5)}px`);
+  vpnPopover.style.setProperty("--vpn-caret-x", `${Math.round(caret)}px`);
 }
 function openVpnPopover() {
   if (!vpnPopover) return;

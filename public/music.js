@@ -1,14 +1,10 @@
-const LIKED_KEY = "polestar-music-liked";
 const RECENT_KEY = "polestar-music-recent";
 const VOLUME_KEY = "polestar-music-volume";
 const SOURCE_LABEL = { deezer: "Deezer", audius: "Audius", netease: "NetEase", tidal: "TIDAL" };
-const VIEWS = ["home", "search", "charts", "library", "now"];
+const VIEWS = ["home", "search", "charts", "library", "now", "artist"];
 
 function icon(name) {
   return `<i data-lucide="${name}"></i>`;
-}
-function heartIcon() {
-  return icon("heart");
 }
 function esc(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
@@ -26,7 +22,22 @@ function formatTime(value) {
   const hours = Math.floor(total / 3600);
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}` : `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
+function formatCount(value) {
+  const number = Math.max(0, Math.round(Number(value) || 0));
+  if (number >= 1000000) return `${(number / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (number >= 1000) return `${(number / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(number);
+}
 function trackKey(track) { return track ? `${track.source}:${track.id}` : ""; }
+function trackDedupeKey(track) {
+  if (!track) return "";
+  const clean = value => String(value == null ? "" : value).toLowerCase()
+    .replace(/\b(?:feat|ft|featuring)\.?\s+.*$/iu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  const title = clean(track.title);
+  return title ? `${title}|${clean(track.artist)}` : trackKey(track);
+}
 function sanitizeTrack(track) {
   if (!track || typeof track !== "object") return null;
   const source = String(track.source || "");
@@ -78,15 +89,16 @@ function parseLrc(text) {
 }
 
 export function createMusicPage({ onRender, openExternal } = {}) {
-  const storedLiked = Array.isArray(readStored(LIKED_KEY, [])) ? readStored(LIKED_KEY, []) : [];
   const storedRecent = Array.isArray(readStored(RECENT_KEY, [])) ? readStored(RECENT_KEY, []) : [];
   const storedVolume = Number(readStored(VOLUME_KEY, 0.8));
   const state = {
     view: "home", previousView: "home", returnView: "home", returnScroll: 0,
+    artistReturnView: "home", artistReturnScroll: 0,
     searchQuery: "", searchResults: [], searchSources: {},
     searchLoading: false, searchError: "",
     charts: null, chartsLoading: false, chartsError: "",
-    trending: [], liked: uniqueTracks(storedLiked), recent: uniqueTracks(storedRecent),
+    trending: [], recent: uniqueTracks(storedRecent),
+    artistName: "", artist: null, artistLoading: false, artistError: "",
     queue: [], queueIndex: -1, current: null, playing: false, loading: false,
     currentTime: 0, duration: 0, shuffle: false, repeat: "off", nowTab: "lyrics",
     lyrics: { key: "", loading: false, error: "", synced: false, lines: [], plain: "", source: "" },
@@ -116,6 +128,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
         <section class="music-view" data-music-panel="home"></section>
         <section class="music-view" data-music-panel="search" hidden></section>
         <section class="music-view" data-music-panel="charts" hidden></section>
+        <section class="music-view" data-music-panel="artist" hidden></section>
         <section class="music-view" data-music-panel="library" hidden></section>
         <section class="music-view" data-music-panel="now" hidden></section>
       </div>
@@ -127,16 +140,15 @@ export function createMusicPage({ onRender, openExternal } = {}) {
         </button>
         <div class="music-playing-info">
           <strong class="music-player-title">Nothing playing</strong>
-          <span class="music-player-artist">Pick a song to start</span>
+          <button type="button" class="music-player-artist music-artist-link" data-artist="" title="View artist" disabled>Pick a song to start</button>
         </div>
-        <button type="button" class="music-like music-player-like" data-like="" aria-label="Like song" aria-pressed="false" disabled>${heartIcon()}</button>
       </div>
       <div class="music-controls">
         <div class="music-buttons">
           <button type="button" class="music-control music-shuffle" data-music-action="shuffle" aria-label="Shuffle" aria-pressed="false" title="Shuffle">${icon("arrows-shuffle")}</button>
-          <button type="button" class="music-control music-prev" data-music-action="prev" aria-label="Previous track" title="Previous">${icon("filled:player-track-prev")}</button>
-          <button type="button" class="music-control music-play" data-music-action="play" aria-label="Play" title="Play" disabled>${icon("filled:player-play")}</button>
-          <button type="button" class="music-control music-next" data-music-action="next" aria-label="Next track" title="Next">${icon("filled:player-track-next")}</button>
+          <button type="button" class="music-control music-prev" data-music-action="prev" aria-label="Previous track" title="Previous">${icon("player-track-prev")}</button>
+          <button type="button" class="music-control music-play" data-music-action="play" aria-label="Play" title="Play" disabled>${icon("player-play")}</button>
+          <button type="button" class="music-control music-next" data-music-action="next" aria-label="Next track" title="Next">${icon("player-track-next")}</button>
           <button type="button" class="music-control music-repeat" data-music-action="repeat" aria-label="Repeat off" title="Repeat off" aria-pressed="false">${icon("repeat")}</button>
         </div>
         <div class="music-progress">
@@ -166,7 +178,6 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   const playerArt = page.querySelector(".music-player-art");
   const playerTitle = page.querySelector(".music-player-title");
   const playerArtist = page.querySelector(".music-player-artist");
-  const playerLike = page.querySelector(".music-player-like");
   const playButton = page.querySelector(".music-play");
   const prevButton = page.querySelector(".music-prev");
   const nextButton = page.querySelector(".music-next");
@@ -183,6 +194,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     home: page.querySelector('[data-music-panel="home"]'),
     search: page.querySelector('[data-music-panel="search"]'),
     charts: page.querySelector('[data-music-panel="charts"]'),
+    artist: page.querySelector('[data-music-panel="artist"]'),
     library: page.querySelector('[data-music-panel="library"]'),
     now: page.querySelector('[data-music-panel="now"]')
   };
@@ -191,7 +203,11 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   const trackMap = new Map();
 
   let searchSeq = 0;
+  let artistSeq = 0;
   let searchTimer = 0;
+  let warmTimer = 0;
+  let scrubbingInput = null;
+  let playbackRetryKey = "";
   let noticeTimer = 0;
   let lyricsActiveIndex = -2;
   let lyricFrame = 0;
@@ -204,6 +220,8 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   audio.volume = state.volume;
   volumeRange.value = String(Math.round(state.volume * 100));
   setRangeFill(volumeRange, state.volume * 100);
+  bindRangeInteractions(progressRange);
+  bindRangeInteractions(volumeRange);
 
   function setRangeFill(input, percent) {
     input.style.setProperty("--fill", `${Math.max(0, Math.min(100, Number(percent) || 0))}%`);
@@ -234,20 +252,20 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     if (scrollAnim.mode === "glide") {
       const current = scrollRoot.scrollTop;
       const diff = scrollAnim.target - current;
-      if (Math.abs(diff) < 0.35) {
+      if (Math.abs(diff) < 0.5) {
         scrollRoot.scrollTop = scrollAnim.target;
         scrollAnim.raf = 0;
         scrollAnim.mode = "";
         return;
       }
       const elapsed = Math.min(40, Math.max(8, now - scrollAnim.lastTime));
-      const factor = 1 - Math.pow(1 - 0.115, elapsed / 16.6667);
+      const factor = 1 - Math.pow(1 - 0.24, elapsed / 16.6667);
       scrollRoot.scrollTop = current + diff * factor;
       scrollAnim.lastTime = now;
       scrollAnim.raf = requestAnimationFrame(scrollFrame);
     }
   }
-  function animateScrollTo(target, duration = 560) {
+  function animateScrollTo(target, duration = 300) {
     const limit = maxScrollTop();
     const next = Math.max(0, Math.min(limit, Number(target) || 0));
     cancelScrollAnim();
@@ -275,7 +293,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     markLyricScrollHold();
     const unit = event.deltaMode === 1 ? 28 : event.deltaMode === 2 ? scrollRoot.clientHeight : 1;
     const base = scrollAnim.mode === "glide" ? scrollAnim.target : scrollRoot.scrollTop;
-    const next = Math.max(0, Math.min(limit, base + rawDelta * unit * 0.72));
+    const next = Math.max(0, Math.min(limit, base + rawDelta * unit));
     cancelScrollAnim();
     scrollAnim.mode = "glide";
     scrollAnim.target = next;
@@ -336,25 +354,20 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     listMap.set(listId, clean);
     return clean;
   }
-  function isLiked(key) {
-    return state.liked.some(track => trackKey(track) === key);
-  }
   function isCurrent(track) {
     return Boolean(state.current && trackKey(state.current) === trackKey(track));
   }
 
   function trackRowMarkup(track, listId) {
     const key = trackKey(track);
-    const liked = isLiked(key);
     const playable = track.playable !== false;
     const actionAttribute = playable ? `data-play="${esc(key)}"` : `data-open-track="${esc(key)}"`;
     const actionLabel = playable ? `Play ${track.title} by ${track.artist}` : `Open ${track.title} in a new tab`;
     return `<div class="music-row${isCurrent(track) ? " is-current" : ""}" data-track-key="${esc(key)}">
-      <button type="button" class="music-row-play" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${icon(playable ? "filled:player-play" : "external-link")}</button>
+      <button type="button" class="music-row-play" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}" title="${esc(actionLabel)}">${icon(playable ? "player-play" : "external-link")}</button>
       <span class="music-art music-art-sm">${artMarkup(track)}</span>
-      <div class="music-row-main"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span title="${esc(track.artist)}">${esc(track.artist)}</span></div>
+      <div class="music-row-main"><strong title="${esc(track.title)}">${esc(track.title)}</strong><button type="button" class="music-row-artist" data-artist="${esc(track.artist)}" title="View ${esc(track.artist)}">${esc(track.artist)}</button></div>
       <span class="music-row-duration">${formatTime(track.duration)}</span>
-      <button type="button" class="music-like music-row-like${liked ? " is-active" : ""}" data-like="${esc(key)}" aria-label="${liked ? "Remove from" : "Add to"} liked songs" aria-pressed="${liked}">${heartIcon()}</button>
     </div>`;
   }
   function listMarkup(tracks, listId) {
@@ -370,7 +383,6 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       <button type="button" class="music-card-play" ${actionAttribute} data-list="${esc(listId)}" aria-label="${esc(actionLabel)}">
         <span class="music-art">${artMarkup(track)}</span>
         <span class="music-card-info"><strong title="${esc(track.title)}">${esc(track.title)}</strong><span title="${esc(track.artist)}">${esc(track.artist)}</span></span>
-        <span class="music-card-play-icon">${icon(playable ? "filled:player-play" : "external-link")}</span>
       </button>
     </article>`;
   }
@@ -383,7 +395,6 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       <button type="button" class="music-card-play" data-playlist="${esc(playlist.id)}" aria-label="Play playlist ${esc(playlist.title)}">
         <span class="music-art">${artMarkup(playlist, "playlist")}</span>
         <span class="music-card-info"><strong title="${esc(playlist.title)}">${esc(playlist.title)}</strong><span>${playlist.count ? `${playlist.count} tracks` : "Playlist"}</span></span>
-        <span class="music-card-play-icon">${icon("filled:player-play")}</span>
       </button>
     </article>`;
   }
@@ -410,10 +421,10 @@ export function createMusicPage({ onRender, openExternal } = {}) {
         ? stateMarkup("music", "Charts could not load", state.chartsError, "retry-charts", "Try again")
         : stateMarkup("music", "Loading music…", "Getting the latest top tracks.", "loading");
     } else {
-      if (state.trending.length) html += sectionHead("Trending now", "Popular right now") + cardGridMarkup(state.trending, "home-trending");
+      if (state.trending.length) html += sectionHead("Trending now", "US top songs right now") + cardGridMarkup(state.trending, "home-trending");
       if (state.charts.playlists.length) html += sectionHead("Mixes for you", "Playlists") + `<div class="music-cards">${state.charts.playlists.map(playlistCardMarkup).join("")}</div>`;
       if (state.charts.audius.length) html += sectionHead("Fresh finds", "Independent artists") + listMarkup(state.charts.audius.slice(0, 5), "home-audius");
-      if (state.charts.netease.length) html += sectionHead("Popular now", "Songs people love") + listMarkup(state.charts.netease.slice(0, 6), "home-netease");
+      if (state.charts.netease.length) html += sectionHead("Popular now", "US favorites right now") + listMarkup(state.charts.netease.slice(0, 6), "home-netease");
     }
     root.innerHTML = html;
     hydrateImages(root);
@@ -453,18 +464,20 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   }
 
   function combinedChartTracks(charts, limit = 30) {
-    const lists = [charts.deezer, charts.netease, charts.audius].filter(Array.isArray);
+    const lists = [charts.deezer, charts.netease].filter(Array.isArray);
+    const maxLength = Math.max(0, ...lists.map(list => list.length));
     const mixed = [];
-    for (let index = 0; mixed.length < limit; index += 1) {
-      let added = false;
+    const seen = new Set();
+    for (let index = 0; index < maxLength && mixed.length < limit; index += 1) {
       for (const list of lists) {
-        if (index < list.length) {
-          mixed.push(list[index]);
-          added = true;
-          if (mixed.length >= limit) break;
-        }
+        if (index >= list.length) continue;
+        const item = list[index];
+        const key = trackDedupeKey(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        mixed.push(item);
+        if (mixed.length >= limit) break;
       }
-      if (!added) break;
     }
     return uniqueTracks(mixed).slice(0, limit);
   }
@@ -492,22 +505,124 @@ export function createMusicPage({ onRender, openExternal } = {}) {
 
   function renderLibrary() {
     const root = viewRoots.library;
-    let html = captionMarkup("Liked songs and recent plays stay on this device.", `${state.liked.length + state.recent.length} saved`);
-    if (!state.liked.length && !state.recent.length) {
-      html += `<div class="music-state">${icon("heart")}<strong>Your library is empty</strong><p>Like a song or play a track and it will show up here.</p><button type="button" class="music-btn" data-music-action="focus-search">${icon("search")}<span>Find music</span></button></div>`;
+    let html = captionMarkup("Recent plays stay on this device.", `${state.recent.length} saved`);
+    if (!state.recent.length) {
+      html += `<div class="music-state">${icon("clock")}<strong>Your library is empty</strong><p>Play a track and it will show up here.</p><button type="button" class="music-btn" data-music-action="focus-search">${icon("search")}<span>Find music</span></button></div>`;
     } else {
-      if (state.liked.length) {
-        html += sectionHead("Liked songs", `${state.liked.length} saved`) + listMarkup(state.liked, "library-liked");
-      } else {
-        html += sectionHead("Liked songs", "") + `<div class="music-state"><p>Tap the heart on a track to keep it here.</p></div>`;
-      }
-      if (state.recent.length) {
-        html += sectionHead("Recently played", "Saved in this browser") + listMarkup(state.recent.slice(0, 12), "library-recent");
-      }
+      html += sectionHead("Recently played", "Saved in this browser") + listMarkup(state.recent.slice(0, 12), "library-recent");
     }
     root.innerHTML = html;
     hydrateImages(root);
     paintIcons();
+  }
+
+  function formatArtistFans(fans) {
+    const count = Math.max(0, Math.round(Number(fans) || 0));
+    if (!count) return "";
+    return `${formatCount(count)} ${count === 1 ? "fan" : "fans"}`;
+  }
+  function artistAlbumMarkup(album) {
+    const kind = album.type === "single" ? "Single" : album.type === "ep" ? "EP" : album.type === "compilation" ? "Compilation" : "Album";
+    const meta = [album.year ? String(album.year) : "", kind].filter(Boolean).join(" · ");
+    return `<article class="music-album">
+      <span class="music-art">${artMarkup(album, "disc")}</span>
+      <strong title="${esc(album.title)}">${esc(album.title)}</strong>
+      <span>${esc(meta)}</span>
+    </article>`;
+  }
+  function renderArtist() {
+    const root = viewRoots.artist;
+    const backButton = `<button type="button" class="music-artist-back" data-music-action="close-artist" aria-label="Back" title="Back">${icon("chevron-left")}<span>Back</span></button>`;
+    if (state.artistLoading) {
+      root.innerHTML = `<div class="music-artist-view">${backButton}${stateMarkup("microphone", "Loading artist…", `Getting ${state.artistName} and their top tracks.`, "loading")}</div>`;
+      paintIcons();
+      return;
+    }
+    if (state.artistError || !state.artist) {
+      root.innerHTML = `<div class="music-artist-view">${backButton}<div class="music-state">${icon("microphone")}<strong>Artist could not load</strong><p>${esc(state.artistError || "This artist is not available right now.")}</p><button type="button" class="music-btn" data-music-action="close-artist">${icon("chevron-left")}<span>Go back</span></button></div></div>`;
+      paintIcons();
+      return;
+    }
+    const artist = state.artist;
+    const tracks = registerTracks(artist.tracks);
+    const firstTrack = tracks[0];
+    const fans = formatArtistFans(artist.fans);
+    let html = `<div class="music-artist-view">
+      ${backButton}
+      <header class="music-artist-hero">
+        <span class="music-art music-artist-image">${artMarkup({ cover: artist.image, coverFallbacks: artist.imageFallbacks }, "microphone")}</span>
+        <div class="music-artist-meta">
+          <span class="music-artist-eyebrow">Artist</span>
+          <h1>${esc(artist.name)}</h1>
+          ${fans ? `<p>${esc(fans)}</p>` : ""}
+          <div class="music-artist-actions">
+            ${firstTrack ? `<button type="button" class="music-artist-play" data-music-action="artist-play">${icon("player-play")}<span>Play</span></button>` : ""}
+            ${tracks.length > 1 ? `<button type="button" class="music-artist-shuffle" data-music-action="artist-shuffle">${icon("arrows-shuffle")}<span>Shuffle</span></button>` : ""}
+          </div>
+        </div>
+      </header>`;
+    if (tracks.length) html += sectionHead("Popular", `${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`) + listMarkup(tracks, "artist-top");
+    else html += `<div class="music-state">${icon("music")}<strong>No top tracks</strong><p>No playable tracks were found for this artist.</p></div>`;
+    if (artist.albums && artist.albums.length) html += sectionHead("Discography", `${artist.albums.length} releases`) + `<div class="music-artist-albums">${artist.albums.map(artistAlbumMarkup).join("")}</div>`;
+    html += `</div>`;
+    root.innerHTML = html;
+    hydrateImages(root);
+    paintIcons();
+  }
+  async function loadArtist(name) {
+    const seq = ++artistSeq;
+    state.artistLoading = true;
+    state.artistError = "";
+    if (state.view === "artist") renderArtist();
+    try {
+      const response = await fetch(`/api/music/artist?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (seq !== artistSeq) return;
+      if (!response.ok || !data) throw new Error(data && data.error ? data.error : "This artist could not be loaded.");
+      const isImage = value => typeof value === "string" && value.startsWith("/api/music/image?");
+      state.artist = {
+        name: String(data.name || name),
+        image: isImage(data.image) ? data.image : "",
+        imageFallbacks: Array.isArray(data.imageFallbacks) ? data.imageFallbacks.filter(url => isImage(url)).slice(0, 5) : [],
+        fans: Math.max(0, Number(data.fans) || 0),
+        tracks: uniqueTracks(data.tracks || []),
+        albums: Array.isArray(data.albums) ? data.albums.filter(item => item && item.title).map(item => {
+          const cover = isImage(item.cover) ? item.cover : "";
+          const coverFallbacks = Array.isArray(item.coverFallbacks) ? item.coverFallbacks.filter(url => isImage(url) && url !== cover).slice(0, 5) : [];
+          return { id: String(item.id || item.title), title: String(item.title), cover, coverFallbacks, year: Number(item.year) || 0, type: String(item.type || "album"), count: Number(item.count) || 0 };
+        }) : []
+      };
+    } catch (error) {
+      if (seq !== artistSeq) return;
+      state.artist = null;
+      state.artistError = error && error.message ? error.message : "This artist could not be loaded.";
+    } finally {
+      if (seq === artistSeq) {
+        state.artistLoading = false;
+        if (state.view === "artist") renderArtist();
+      }
+    }
+  }
+  function openArtist(name) {
+    const clean = String(name || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!clean) return;
+    if (state.view !== "artist") {
+      state.artistReturnView = state.view;
+      state.artistReturnScroll = scrollRoot.scrollTop;
+    }
+    state.artistName = clean;
+    state.artist = null;
+    state.artistError = "";
+    state.artistLoading = true;
+    setView("artist");
+    void loadArtist(clean);
+  }
+  function closeArtist() {
+    const target = ["home", "charts", "library", "search", "now"].includes(state.artistReturnView) ? state.artistReturnView : "home";
+    if (target === "now") { setView("now", { preserveReturn: true }); return; }
+    const scroll = state.artistReturnScroll;
+    setView(target);
+    cancelScrollAnim(); scrollRoot.scrollTop = Math.max(0, Number(scroll) || 0);
   }
 
   function renderNowView() {
@@ -515,32 +630,21 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const current = state.current;
     const closeButton = `<button type="button" class="music-now-close" data-music-action="close-now" aria-label="Close now playing" title="Close">${icon("chevron-down")}</button>`;
     if (!current) {
-      root.innerHTML = `<div class="music-now-view"><header class="music-now-top">${closeButton}<div class="music-now-top-title"><span>Now playing</span></div><span class="music-now-top-spacer" aria-hidden="true"></span></header><div class="music-state">${icon("music")}<strong>Nothing playing yet</strong><p>Pick a song from Home, Charts or Search. It will keep playing while you browse.</p><button type="button" class="music-btn" data-music-action="focus-search">${icon("search")}<span>Find music</span></button></div></div>`;
+      root.innerHTML = `<div class="music-now-view">${closeButton}<div class="music-state">${icon("music")}<strong>Nothing playing yet</strong><p>Pick a song from Home, Charts or Search. It will keep playing while you browse.</p><button type="button" class="music-btn" data-music-action="focus-search">${icon("search")}<span>Find music</span></button></div></div>`;
       paintIcons();
       return;
     }
-    const key = trackKey(current);
-    const liked = isLiked(key);
-    const queueCount = state.queue.length;
-    const album = current.album && current.album.trim().toLowerCase() !== current.title.trim().toLowerCase() ? ` · ${esc(current.album)}` : "";
+    const albumName = current.album && current.album.trim().toLowerCase() !== current.title.trim().toLowerCase() ? current.album : "";
     const rangeValue = state.duration > 0 ? String(Math.round((state.currentTime / state.duration) * 1000)) : "0";
     root.innerHTML = `<div class="music-now-view">
       <div class="music-now-ambient" aria-hidden="true">${artMarkup(current)}</div>
-      <header class="music-now-top">
-        ${closeButton}
-        <div class="music-now-top-title"><span>Now playing</span>${queueCount ? `<small>${state.queueIndex + 1} of ${queueCount}</small>` : ""}</div>
-        <span class="music-now-top-spacer" aria-hidden="true"></span>
-      </header>
+      ${closeButton}
       <div class="music-now-stage">
         <div class="music-now-left">
           <span class="music-art music-now-art">${artMarkup(current)}</span>
           <div class="music-now-copy">
             <h2>${esc(current.title)}</h2>
-            <p>${esc(current.artist)}${album}</p>
-          </div>
-          <div class="music-now-actions">
-            <button type="button" class="music-like music-now-like${liked ? " is-active" : ""}" data-like="${esc(key)}" aria-label="${liked ? "Remove from" : "Add to"} liked songs" aria-pressed="${liked}">${heartIcon()}</button>
-            ${queueCount ? `<span class="music-now-queue-note">${state.queueIndex + 1} of ${queueCount} in queue</span>` : ""}
+            <p><button type="button" class="music-artist-link" data-artist="${esc(current.artist)}">${esc(current.artist)}</button>${albumName ? ` <span class="music-now-album">· ${esc(albumName)}</span>` : ""}</p>
           </div>
           <div class="music-now-progress">
             <input class="music-range music-now-range" type="range" min="0" max="1000" step="1" value="${rangeValue}" aria-label="Playback position"${state.duration > 0 ? "" : " disabled"} />
@@ -548,16 +652,16 @@ export function createMusicPage({ onRender, openExternal } = {}) {
           </div>
           <div class="music-now-buttons">
             <button type="button" class="music-control music-shuffle music-now-shuffle" data-music-action="shuffle" aria-label="Shuffle" aria-pressed="${state.shuffle}" title="Shuffle">${icon("arrows-shuffle")}</button>
-            <button type="button" class="music-control music-prev music-now-prev" data-music-action="prev" aria-label="Previous track" title="Previous">${icon("filled:player-track-prev")}</button>
-            <button type="button" class="music-control music-now-play" data-music-action="play" aria-label="${state.playing ? "Pause" : "Play"}" title="${state.playing ? "Pause" : "Play"}">${icon(state.playing ? "filled:player-pause" : "filled:player-play")}</button>
-            <button type="button" class="music-control music-next music-now-next" data-music-action="next" aria-label="Next track" title="Next">${icon("filled:player-track-next")}</button>
+            <button type="button" class="music-control music-prev music-now-prev" data-music-action="prev" aria-label="Previous track" title="Previous">${icon("player-track-prev")}</button>
+            <button type="button" class="music-control music-now-play" data-music-action="play" aria-label="${state.playing ? "Pause" : "Play"}" title="${state.playing ? "Pause" : "Play"}">${icon(state.playing ? "player-pause" : "player-play")}</button>
+            <button type="button" class="music-control music-next music-now-next" data-music-action="next" aria-label="Next track" title="Next">${icon("player-track-next")}</button>
             <button type="button" class="music-control music-repeat music-now-repeat" data-music-action="repeat" aria-label="Repeat off" title="Repeat off" aria-pressed="${state.repeat !== "off"}">${icon(state.repeat === "one" ? "repeat-once" : "repeat")}</button>
           </div>
         </div>
         <div class="music-now-right">
           <div class="music-chips" role="tablist" aria-label="Track details">
             <button type="button" role="tab" class="music-chip${state.nowTab === "lyrics" ? " is-active" : ""}" data-now-tab="lyrics" aria-selected="${state.nowTab === "lyrics"}">${icon("quote")}<span>Lyrics</span></button>
-            <button type="button" role="tab" class="music-chip${state.nowTab === "queue" ? " is-active" : ""}" data-now-tab="queue" aria-selected="${state.nowTab === "queue"}">${icon("playlist")}<span>Queue</span>${queueCount ? `<span class="music-chip-count">${queueCount}</span>` : ""}</button>
+            <button type="button" role="tab" class="music-chip${state.nowTab === "queue" ? " is-active" : ""}" data-now-tab="queue" aria-selected="${state.nowTab === "queue"}">${icon("playlist")}<span>Queue</span></button>
           </div>
           <div class="music-now-pane" data-now-pane="lyrics"${state.nowTab === "lyrics" ? "" : " hidden"}></div>
           <div class="music-now-pane" data-now-pane="queue"${state.nowTab === "queue" ? "" : " hidden"}></div>
@@ -569,7 +673,10 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     hydrateImages(root);
     syncNowControls();
     const nowRange = root.querySelector(".music-now-range");
-    if (nowRange) nowRange.addEventListener("input", () => seekFromRange(nowRange));
+    if (nowRange) {
+      nowRange.addEventListener("input", () => seekFromRange(nowRange));
+      bindRangeInteractions(nowRange);
+    }
     updateProgress();
     paintIcons();
   }
@@ -593,6 +700,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     if (state.view === "home") renderHome();
     else if (state.view === "search") renderSearch();
     else if (state.view === "charts") renderCharts();
+    else if (state.view === "artist") renderArtist();
     else if (state.view === "library") renderLibrary();
     else renderNowView();
   }
@@ -611,14 +719,14 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     if (searchInput.value || state.searchQuery) emptySearchState();
     else updateSearchClear();
   }
-  function setView(view, { focus = false } = {}) {
+  function setView(view, { focus = false, preserveReturn = false } = {}) {
     if (!VIEWS.includes(view)) return;
     const leavingNow = state.view === "now" && view !== "now";
-    if (view === "now" && state.view !== "now") {
+    if (view === "now" && state.view !== "now" && !preserveReturn) {
       state.returnView = state.view;
       state.returnScroll = scrollRoot.scrollTop;
     }
-    if (view !== "search" && view !== "now" && (state.view === "search" || searchInput.value.trim())) resetSearchInput();
+    if (view !== "search" && view !== "now" && view !== "artist" && (state.view === "search" || searchInput.value.trim())) resetSearchInput();
     state.view = view;
     if (view !== "search" && view !== "now") state.previousView = view;
     page.classList.toggle("is-now-open", view === "now");
@@ -626,7 +734,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     if (view === "now") { cancelScrollAnim(); scrollRoot.scrollTop = 0; }
     renderCurrentView();
     if (leavingNow) { cancelScrollAnim(); scrollRoot.scrollTop = Math.max(0, Number(state.returnScroll) || 0); }
-    else if (view !== "now" && scrollRoot.scrollTop > 0) animateScrollTo(0, 360);
+    else if (view !== "now" && scrollRoot.scrollTop > 0) animateScrollTo(0, 220);
     if ((view === "home" || view === "charts") && !state.charts && !state.chartsLoading) void loadCharts();
     if (view === "search" && focus) {
       searchInput.focus();
@@ -634,7 +742,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     }
   }
   function closeNowPlaying() {
-    const target = ["home", "charts", "library", "search"].includes(state.returnView) ? state.returnView : "home";
+    const target = ["home", "charts", "library", "search", "artist"].includes(state.returnView) ? state.returnView : "home";
     setView(target);
   }
 
@@ -661,10 +769,20 @@ export function createMusicPage({ onRender, openExternal } = {}) {
           return { id: String(item.id), title: String(item.title), cover, coverFallbacks, count: Number(item.count) || 0 };
         }) : []
       };
-      const lists = [state.charts.deezer.slice(0, 6), state.charts.netease.slice(0, 6), state.charts.audius.slice(0, 6)];
+      const lists = [state.charts.deezer, state.charts.netease];
+      const maxLength = Math.max(0, ...lists.map(list => list.length));
       const mixed = [];
-      for (let index = 0; index < 6; index += 1) {
-        for (const list of lists) if (list[index]) mixed.push(list[index]);
+      const seen = new Set();
+      for (let index = 0; index < maxLength && mixed.length < 12; index += 1) {
+        for (const list of lists) {
+          if (index >= list.length) continue;
+          const item = list[index];
+          const key = trackDedupeKey(item);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          mixed.push(item);
+          if (mixed.length >= 12) break;
+        }
       }
       state.trending = uniqueTracks(mixed).slice(0, 12);
     } catch (error) {
@@ -733,43 +851,20 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     }
   }
 
-  function updateLikeButtons() {
-    const currentKey = state.current ? trackKey(state.current) : "";
-    for (const button of page.querySelectorAll("[data-like]")) {
-      const key = button.dataset.like || (button === playerLike ? currentKey : "");
-      if (!key) {
-        if (button === playerLike) {
-          button.disabled = true;
-          button.classList.remove("is-active");
-          button.setAttribute("aria-pressed", "false");
-          button.innerHTML = heartIcon();
-        }
-        continue;
-      }
-      const active = isLiked(key);
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-      button.setAttribute("aria-label", `${active ? "Remove from" : "Add to"} liked songs`);
-      button.innerHTML = heartIcon();
-      if (button === playerLike) button.disabled = !state.current;
-    }
-    paintIcons();
-  }
-  function toggleLike(key) {
-    if (!key) return;
-    const existing = state.liked.findIndex(track => trackKey(track) === key);
-    if (existing >= 0) {
-      state.liked.splice(existing, 1);
-    } else {
-      const track = trackMap.get(key) || state.recent.find(item => trackKey(item) === key) || (state.current && trackKey(state.current) === key ? state.current : null);
-      const clean = sanitizeTrack(track);
-      if (!clean) return;
-      state.liked.unshift(clean);
-      if (state.liked.length > 200) state.liked.length = 200;
-    }
-    writeStored(LIKED_KEY, state.liked);
-    updateLikeButtons();
-    if (state.view === "library") renderLibrary();
+  function bindRangeInteractions(input) {
+    if (!input || input.dataset.rangeBound) return;
+    input.dataset.rangeBound = "1";
+    const finish = () => {
+      if (scrubbingInput !== input) return;
+      scrubbingInput = null;
+      input.classList.remove("is-scrubbing");
+      updateProgress();
+    };
+    input.addEventListener("pointerdown", () => { scrubbingInput = input; input.classList.add("is-scrubbing"); });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    input.addEventListener("change", finish);
+    input.addEventListener("blur", finish);
   }
   function addRecent(track) {
     const clean = sanitizeTrack(track);
@@ -789,7 +884,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const nowPlay = root.querySelector(".music-now-play");
     if (nowPlay) {
       nowPlay.disabled = !hasTrack;
-      nowPlay.innerHTML = icon(state.playing ? "filled:player-pause" : "filled:player-play");
+      nowPlay.innerHTML = icon(state.playing ? "player-pause" : "player-play");
       const label = state.playing ? "Pause" : "Play";
       nowPlay.title = label;
       nowPlay.setAttribute("aria-label", label);
@@ -821,7 +916,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     player.classList.toggle("has-track", hasTrack);
     player.classList.toggle("is-playing", state.playing);
     playButton.disabled = !hasTrack;
-    playButton.innerHTML = icon(state.playing ? "filled:player-pause" : "filled:player-play");
+    playButton.innerHTML = icon(state.playing ? "player-pause" : "player-play");
     playButton.title = state.playing ? "Pause" : "Play";
     playButton.setAttribute("aria-label", state.playing ? "Pause" : "Play");
     prevButton.disabled = !canStep;
@@ -843,7 +938,6 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     muteButton.title = audio.muted ? "Unmute" : "Mute";
     muteButton.setAttribute("aria-label", muteButton.title);
     syncNowControls();
-    updateLikeButtons();
     paintIcons();
   }
   function updateProgress() {
@@ -851,25 +945,31 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const duration = current && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (current ? state.duration || 0 : 0);
     const rawTime = Number.isFinite(audio.currentTime) ? audio.currentTime : state.currentTime;
     const time = current ? Math.min(Math.max(0, Number(rawTime) || 0), duration || Infinity) : 0;
-    state.currentTime = Number.isFinite(time) ? time : 0;
+    if (!scrubbingInput) state.currentTime = Number.isFinite(time) ? time : 0;
     state.duration = duration;
     const rangeValue = duration > 0 ? String(Math.round((state.currentTime / duration) * 1000)) : "0";
     const percent = duration > 0 ? (state.currentTime / duration) * 100 : 0;
-    progressRange.disabled = !current || !duration;
-    progressRange.value = rangeValue;
-    setRangeFill(progressRange, percent);
-    timeCurrent.textContent = formatTime(state.currentTime);
-    timeDuration.textContent = formatTime(duration);
     const nowRange = viewRoots.now.querySelector(".music-now-range");
+    const nowCurrent = viewRoots.now.querySelector(".music-now-time-current");
+    const nowDuration = viewRoots.now.querySelector(".music-now-time-duration");
+    timeDuration.textContent = formatTime(duration);
+    if (nowDuration) nowDuration.textContent = formatTime(duration);
+    if (!scrubbingInput) {
+      timeCurrent.textContent = formatTime(state.currentTime);
+      if (nowCurrent) nowCurrent.textContent = formatTime(state.currentTime);
+    }
+    if (scrubbingInput !== progressRange) {
+      progressRange.disabled = !current || !duration;
+      progressRange.value = rangeValue;
+      setRangeFill(progressRange, percent);
+    }
     if (nowRange) {
       nowRange.disabled = !current || !duration;
-      nowRange.value = rangeValue;
-      setRangeFill(nowRange, percent);
+      if (nowRange !== scrubbingInput) {
+        nowRange.value = rangeValue;
+        setRangeFill(nowRange, percent);
+      }
     }
-    const nowCurrent = viewRoots.now.querySelector(".music-now-time-current");
-    if (nowCurrent) nowCurrent.textContent = formatTime(state.currentTime);
-    const nowDuration = viewRoots.now.querySelector(".music-now-time-duration");
-    if (nowDuration) nowDuration.textContent = formatTime(duration);
     updateLyricsActive(state.currentTime);
     scheduleLyricTick();
   }
@@ -895,7 +995,9 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     playerArt.innerHTML = artMarkup(current);
     playerTitle.textContent = current ? current.title : "Nothing playing";
     playerArtist.textContent = current ? current.artist : "Pick a song to start";
-    playerLike.dataset.like = current ? trackKey(current) : "";
+    playerArtist.dataset.artist = current ? current.artist : "";
+    playerArtist.disabled = !current;
+    playerArtist.title = current ? `View ${current.artist}` : "";
     hydrateImages(playerArt);
     renderPlayerState();
     updateProgress();
@@ -939,12 +1041,12 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     if (smooth && Date.now() < lyricScrollHoldUntil) return;
     const rootRect = scrollRoot.getBoundingClientRect();
     const rect = button.getBoundingClientRect();
-    const header = state.view === "now" ? viewRoots.now.querySelector(".music-now-top") : topBar;
-    const headerHeight = header ? Math.min(header.offsetHeight || 0, 140) : 0;
+    const header = state.view === "now" ? viewRoots.now.querySelector(".music-now-close") : topBar;
+    const headerHeight = state.view === "now" ? 78 : header ? Math.min(header.offsetHeight || 0, 140) : 0;
     const visibleCenter = rootRect.top + headerHeight + (rootRect.height - headerHeight) * 0.43;
     const lineCenter = rect.top + rect.height / 2;
     const target = scrollRoot.scrollTop + (lineCenter - visibleCenter);
-    animateScrollTo(Math.max(0, target), smooth ? 620 : 0);
+    animateScrollTo(Math.max(0, target), smooth ? 340 : 0);
   }
   function updateLyricsActive(time, force = false) {
     if (state.nowTab !== "lyrics" || !state.lyrics.synced || !state.lyrics.lines.length) return;
@@ -1072,9 +1174,56 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     updateProgress();
     updateLyricsActive(time, true);
   }
+  function warmNextTrack() {
+    const total = state.queue.length;
+    if (total < 2 || !state.current || state.shuffle || state.repeat === "one") return;
+    let index = state.queueIndex + 1;
+    if (index >= total) {
+      if (state.repeat !== "all") return;
+      index = 0;
+    }
+    const next = state.queue[index];
+    if (!next || !next.playable || !next.stream || trackKey(next) === trackKey(state.current)) return;
+    fetch(next.stream, { method: "HEAD", headers: { Range: "bytes=0-0" }, cache: "no-store" }).catch(() => {});
+  }
+  function scheduleWarmNext() {
+    clearTimeout(warmTimer);
+    warmTimer = setTimeout(warmNextTrack, 700);
+  }
+  function freshStreamUrl(stream) {
+    try {
+      const url = new URL(stream, window.location.origin);
+      url.searchParams.set("refresh", String(Date.now()));
+      return `${url.pathname}${url.search}`;
+    } catch { return stream; }
+  }
+  function setAudioSource(track, { refresh = false } = {}) {
+    try { audio.pause(); audio.removeAttribute("src"); audio.load(); } catch {}
+    audio.src = refresh ? freshStreamUrl(track.stream) : track.stream;
+    audio.dataset.trackKey = trackKey(track);
+    audio.load();
+  }
+  function retryCurrentTrack({ force = false } = {}) {
+    const track = state.current;
+    if (!track || !track.playable || !track.stream) return false;
+    const key = trackKey(track);
+    if (!force && playbackRetryKey === key) return false;
+    playbackRetryKey = key;
+    pendingSeekTime = null;
+    state.loading = true;
+    state.playing = false;
+    state.currentTime = 0;
+    setAudioSource(track, { refresh: true });
+    updateProgress();
+    renderPlayerState();
+    refreshTrackStates();
+    startAudio();
+    return true;
+  }
   function startAudio() {
     const track = state.current;
     if (!track) return;
+    if (audio.ended) { try { audio.currentTime = 0; } catch {} }
     const key = trackKey(track);
     try {
       const result = audio.play();
@@ -1085,6 +1234,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
           state.playing = true;
           renderPlayerState();
           refreshTrackStates();
+          scheduleWarmNext();
         }).catch(error => {
           if (error && error.name === "AbortError") return;
           if (!state.current || trackKey(state.current) !== key) return;
@@ -1092,6 +1242,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
           state.playing = false;
           renderPlayerState();
           refreshTrackStates();
+          if (audio.error) return;
           showNotice(`Could not play “${track.title}”. Try another result.`);
         });
       }
@@ -1111,18 +1262,13 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     const key = trackKey(next);
     if (state.current && trackKey(state.current) === key) {
       if (audio.error) {
-        try { audio.removeAttribute("src"); audio.load(); } catch {}
-        pendingSeekTime = null;
-        audio.src = next.stream;
-        audio.load();
-        state.currentTime = 0;
-        updateProgress();
-        startAudio();
+        retryCurrentTrack({ force: true });
         return;
       }
       if (audio.paused) startAudio(); else audio.pause();
       return;
     }
+    playbackRetryKey = "";
     state.current = next;
     state.loading = true;
     state.currentTime = 0;
@@ -1142,9 +1288,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     }
     trackMap.set(key, next);
     addRecent(next);
-    try { audio.pause(); audio.removeAttribute("src"); audio.load(); } catch {}
-    audio.src = next.stream;
-    audio.load();
+    setAudioSource(next);
     renderPlayerForTrack();
     refreshTrackStates();
     if (state.view === "now") { cancelScrollAnim(); scrollRoot.scrollTop = 0; renderNowView(); }
@@ -1215,19 +1359,23 @@ export function createMusicPage({ onRender, openExternal } = {}) {
     renderPlayerState();
     refreshTrackStates();
     scheduleLyricTick();
+    scheduleWarmNext();
   });
   audio.addEventListener("pause", () => {
+    if (!audio.paused) return;
     state.playing = false;
     state.loading = false;
     renderPlayerState();
     refreshTrackStates();
   });
   audio.addEventListener("playing", () => {
+    playbackRetryKey = "";
     state.playing = true;
     state.loading = false;
     renderPlayerState();
     refreshTrackStates();
     scheduleLyricTick();
+    scheduleWarmNext();
   });
   audio.addEventListener("waiting", () => {
     if (state.current) state.loading = true;
@@ -1249,11 +1397,17 @@ export function createMusicPage({ onRender, openExternal } = {}) {
   });
   audio.addEventListener("error", () => {
     pendingSeekTime = null;
-    if (!state.current || !audio.src) return;
+    if (!state.current || !audio.getAttribute("src")) return;
+    const key = trackKey(state.current);
+    if (audio.dataset.trackKey && audio.dataset.trackKey !== key) return;
     state.loading = false;
     state.playing = false;
     renderPlayerState();
     refreshTrackStates();
+    if (playbackRetryKey !== key && retryCurrentTrack({ force: true })) {
+      showNotice("Reconnecting audio…", 1500);
+      return;
+    }
     showNotice(`Could not play “${state.current.title}”. Try another result.`);
   });
 
@@ -1285,7 +1439,7 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       state.previousView = state.view;
       state.view = "search";
       syncViewChrome();
-      animateScrollTo(0, 360);
+      animateScrollTo(0, 220);
     }
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { void runSearch(searchInput.value); }, 350);
@@ -1336,20 +1490,41 @@ export function createMusicPage({ onRender, openExternal } = {}) {
       if (track) playTrack(track, list);
       return;
     }
-    const likeButton = event.target.closest("[data-like]");
-    if (likeButton) {
-      const key = likeButton.dataset.like || (state.current ? trackKey(state.current) : "");
-      toggleLike(key);
+    const artistHit = event.target.closest("[data-artist]");
+    if (artistHit) {
+      const name = artistHit.dataset.artist || "";
+      if (name) { event.preventDefault(); openArtist(name); }
       return;
     }
     const action = event.target.closest("[data-music-action]");
     if (!action) return;
     const name = action.dataset.musicAction;
-    if (name === "play") { if (state.current) { if (audio.paused) startAudio(); else audio.pause(); } }
+    if (name === "play") {
+      if (!state.current) return;
+      if (audio.error) { retryCurrentTrack({ force: true }); return; }
+      if (audio.paused) startAudio(); else audio.pause();
+    }
     else if (name === "prev") { if (state.current && audio.currentTime > 3 && !audio.paused) { audio.currentTime = 0; } else stepTrack(-1); }
     else if (name === "next") stepTrack(1);
     else if (name === "shuffle") { state.shuffle = !state.shuffle; renderPlayerState(); }
     else if (name === "repeat") { const order = ["off", "all", "one"]; state.repeat = order[(order.indexOf(state.repeat) + 1) % order.length]; renderPlayerState(); }
+    else if (name === "artist-play") {
+      const tracks = state.artist && Array.isArray(state.artist.tracks) ? state.artist.tracks : [];
+      if (!tracks.length) return;
+      const first = tracks[0];
+      if (!state.current || trackKey(state.current) !== trackKey(first)) { playTrack(first, tracks); return; }
+      if (audio.error) { retryCurrentTrack({ force: true }); return; }
+      if (audio.paused) startAudio();
+      else { try { audio.currentTime = 0; } catch {} startAudio(); }
+    }
+    else if (name === "artist-shuffle") {
+      const tracks = state.artist && Array.isArray(state.artist.tracks) ? state.artist.tracks : [];
+      if (!tracks.length) return;
+      state.shuffle = true;
+      const index = tracks.length > 1 ? Math.floor(Math.random() * tracks.length) : 0;
+      playTrack(tracks[index], tracks);
+    }
+    else if (name === "close-artist") closeArtist();
     else if (name === "mute") { audio.muted = !audio.muted; if (!audio.muted && audio.volume === 0) { audio.volume = 0.5; state.volume = 0.5; writeStored(VOLUME_KEY, state.volume); } renderPlayerState(); }
     else if (name === "open-now" || name === "show-lyrics") {
       if (!state.current) { showNotice("Play a song to open now playing."); return; }

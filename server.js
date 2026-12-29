@@ -170,10 +170,17 @@ app.get("/api/ottaplay/games", async (_request, response) => {
 // The browser only talks to this server, so CORS and COEP do not block audio.
 // ---------------------------------------------------------------------------
 const MUSIC_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const MUSIC_METING = "https://api.qijieya.cn/meting/";
+const MUSIC_METING = "https://api.injahow.cn/meting/";
+const DEEZER_US_CHART_PLAYLIST = "1313621735";
+const NETEASE_US_CHART_ID = "60198";
 const MUSIC_IMAGE_HOST = /^(?:(?:[a-z0-9-]+\.)*(?:dzcdn\.net|deezer\.com|music\.126\.net|126\.net|audius\.co|qijieya\.cn|resources\.tidal\.com|mzstatic\.com|audiusindex\.org|altego\.net|figment\.io|theblueprint\.xyz|staked\.cloud|monophonic\.digital|soundmaxx\.xyz|open-audio-validator\.com|audius-nodes\.com)|audius-content-\d+\.figment\.io|audius-creator-\d+\.theblueprint\.xyz|audius-\d+\.staked\.cloud)$/i;
 const musicCache = new Map();
-const musicDeezerStreamCache = new Map();
+const musicDeezerNeteaseCache = new Map();
+const musicDeezerNeteaseInflight = new Map();
+const musicDeezerAudiusCache = new Map();
+const musicAudioUrlCache = new Map();
+const musicAudioUrlInflight = new Map();
+const musicWarmState = { active: 0, queue: [] };
 const musicImageCache = new Map();
 function musicClean(value) { return String(value == null ? "" : value).replace(/\s+/g, " ").trim(); }
 const TIDAL_API = "https://openapi.tidal.com/v2";
@@ -369,12 +376,18 @@ async function cachedMusic(key, ttl, loader) {
 function deezerTrack(track) {
   if (!track || !track.id) return null;
   const title = musicClean(track.title || track.title_short);
+  const artist = musicClean(track.artist && track.artist.name) || "Unknown artist";
+  const duration = Math.max(0, Math.round(Number(track.duration) || 0));
+  const streamParams = new URLSearchParams({ source: "deezer", id: String(track.id) });
+  if (title) streamParams.set("title", title);
+  if (artist && artist !== "Unknown artist") streamParams.set("artist", artist);
+  if (duration > 0) streamParams.set("duration", String(duration));
   return withCover({
     id: String(track.id), source: "deezer", title: title || "Untitled",
-    artist: musicClean(track.artist && track.artist.name) || "Unknown artist",
+    artist,
     album: musicClean(track.album && track.album.title),
-    duration: Math.max(0, Math.round(Number(track.duration) || 0)),
-    stream: `/api/music/stream?source=deezer&id=${encodeURIComponent(track.id)}`,
+    duration,
+    stream: `/api/music/stream?${streamParams}`,
     link: track.link || `https://www.deezer.com/track/${track.id}`
   }, deezerCoverCandidates(track.album, track.artist));
 }
@@ -450,7 +463,7 @@ async function findNeteaseFullTrack(title, artist, duration) {
     if (!query.trim() || tried.has(key)) continue;
     tried.add(key);
     try {
-      const data = await musicJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(query)}&type=1&limit=12&offset=0`, { timeout: 8000, headers: { referer: "https://music.163.com/" } });
+      const data = await musicJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(query)}&type=1&limit=12&offset=0`, { timeout: 6000, headers: { referer: "https://music.163.com/", cookie: "os=pc; appver=2.9.7" } });
       const songs = Array.isArray(data?.result?.songs) ? data.result.songs : [];
       let best = null;
       for (const song of songs) {
@@ -466,37 +479,208 @@ async function findNeteaseFullTrack(title, artist, duration) {
   }
   return "";
 }
-async function resolveDeezerStream(id) {
-  const hit = musicDeezerStreamCache.get(id);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  let value = "";
-  let expires = Date.now() + 10 * 60 * 1000;
+function cleanMusicAudioUrl(raw) {
+  const value = musicClean(raw);
+  if (!value) return "";
   try {
-    const data = await musicJson(`https://api.deezer.com/track/${id}`, { timeout: 8000 });
-    if (data && data.id) {
-      const title = musicClean(data.title || data.title_short);
-      const artist = musicClean(data.artist && data.artist.name);
-      const duration = Math.max(0, Math.round(Number(data.duration) || 0));
-      const neteaseId = await findNeteaseFullTrack(title, artist, duration);
-      if (neteaseId) {
-        value = `${MUSIC_METING}?server=netease&type=url&id=${encodeURIComponent(neteaseId)}&br=320`;
-        expires = Date.now() + 6 * 60 * 60 * 1000;
+    const parsed = new URL(value);
+    if (!/^https?:$/.test(parsed.protocol)) return "";
+    if (!/(?:^|\.)music\.126\.net$/i.test(parsed.hostname)) return "";
+    if (/^m\d+\.music\.126\.net$/i.test(parsed.hostname)) parsed.hostname = "m801.music.126.net";
+    if (parsed.protocol === "http:") parsed.protocol = "https:";
+    return parsed.href;
+  } catch { return ""; }
+}
+async function metingAudioUrl(id, timeout) {
+  try {
+    const target = `${MUSIC_METING}?server=netease&type=url&id=${encodeURIComponent(id)}&br=320`;
+    const res = await fetch(target, {
+      headers: { "user-agent": MUSIC_UA, referer: "https://music.163.com/" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeout)
+    });
+    let location = "";
+    if (res.status >= 300 && res.status < 400) location = cleanMusicAudioUrl(res.headers.get("location"));
+    else if (res.ok && /^audio\//i.test(res.headers.get("content-type") || "")) location = cleanMusicAudioUrl(res.url);
+    try { await res.body?.cancel(); } catch {}
+    return location;
+  } catch { return ""; }
+}
+async function directNeteaseAudioUrl(id) {
+  try {
+    const res = await fetch(`https://music.163.com/api/song/enhance/player/url?id=${id}&ids=%5B${id}%5D&br=320000`, {
+      headers: { "user-agent": MUSIC_UA, accept: "application/json", referer: "https://music.163.com/", cookie: "os=pc; appver=2.9.7" },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) { try { await res.body?.cancel(); } catch {} return ""; }
+    const data = await res.json().catch(() => null);
+    const item = Array.isArray(data?.data) ? data.data.find(entry => String(entry?.id) === String(id)) || data.data[0] : null;
+    return item && Number(item.code) === 200 ? cleanMusicAudioUrl(item.url) : "";
+  } catch { return ""; }
+}
+async function outerNeteaseAudioUrl(id) {
+  try {
+    const res = await fetch(`https://music.163.com/song/media/outer/url?id=${id}.mp3`, {
+      headers: { "user-agent": MUSIC_UA, referer: "https://music.163.com/" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(3000)
+    });
+    const location = res.status >= 300 && res.status < 400 ? cleanMusicAudioUrl(res.headers.get("location")) : "";
+    try { await res.body?.cancel(); } catch {}
+    return location;
+  } catch { return ""; }
+}
+async function resolveNeteaseAudioUrl(id) {
+  const songId = String(id || "");
+  if (!/^\d{1,15}$/.test(songId)) return "";
+  const cacheKey = `netease:${songId}`;
+  const hit = musicAudioUrlCache.get(cacheKey);
+  if (hit && hit.expires > Date.now()) return hit.url;
+  const inflight = musicAudioUrlInflight.get(cacheKey);
+  if (inflight) return inflight;
+  const task = (async () => {
+    // Race the direct API, the Meting redirect and the outer redirect. The direct
+    // API is fastest for free tracks; the Meting resolver also returns licensed
+    // tracks that the anonymous direct API refuses.
+    const attempts = [
+      directNeteaseAudioUrl(songId),
+      metingAudioUrl(songId, 3500),
+      outerNeteaseAudioUrl(songId)
+    ];
+    const winner = await Promise.any(attempts.map(promise => promise.then(url => {
+      if (!url) throw new Error("No audio URL");
+      return url;
+    }))).catch(() => "");
+    musicAudioUrlCache.set(cacheKey, { url: winner, expires: Date.now() + (winner ? 8 * 60 * 1000 : 45 * 1000) });
+    if (musicAudioUrlCache.size > 600) musicAudioUrlCache.delete(musicAudioUrlCache.keys().next().value);
+    return winner;
+  })();
+  musicAudioUrlInflight.set(cacheKey, task);
+  try { return await task; } finally { musicAudioUrlInflight.delete(cacheKey); }
+}
+async function resolveDeezerNeteaseId(id, hints = {}) {
+  const trackId = String(id || "");
+  if (!/^\d{1,15}$/.test(trackId)) return "";
+  const hit = musicDeezerNeteaseCache.get(trackId);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const inflight = musicDeezerNeteaseInflight.get(trackId);
+  if (inflight) return inflight;
+  const task = (async () => {
+    let title = musicClean(hints.title).slice(0, 120);
+    let artist = musicClean(hints.artist).slice(0, 120);
+    let duration = Math.max(0, Math.round(Number(hints.duration) || 0));
+    let neteaseId = title && artist ? await findNeteaseFullTrack(title, artist, duration) : "";
+    if (!neteaseId && (!title || !artist)) {
+      try {
+        const data = await musicJson(`https://api.deezer.com/track/${trackId}`, { timeout: 5000 });
+        if (data && data.id) {
+          title = title || musicClean(data.title || data.title_short);
+          artist = artist || musicClean(data.artist && data.artist.name);
+          duration = duration || Math.max(0, Math.round(Number(data.duration) || 0));
+          if (title && artist) neteaseId = await findNeteaseFullTrack(title, artist, duration);
+        }
+      } catch {}
+    }
+    musicDeezerNeteaseCache.set(trackId, { value: neteaseId, expires: Date.now() + (neteaseId ? 6 * 60 * 60 * 1000 : 2 * 60 * 1000) });
+    if (musicDeezerNeteaseCache.size > 500) musicDeezerNeteaseCache.delete(musicDeezerNeteaseCache.keys().next().value);
+    return neteaseId;
+  })();
+  musicDeezerNeteaseInflight.set(trackId, task);
+  try { return await task; } finally { musicDeezerNeteaseInflight.delete(trackId); }
+}
+async function resolveDeezerAudiusFallback(id, hints = {}) {
+  const trackId = String(id || "");
+  if (!/^\d{1,15}$/.test(trackId)) return null;
+  const hit = musicDeezerAudiusCache.get(trackId);
+  if (hit && hit.expires > Date.now()) return hit.value ? { target: `https://api.audius.co/v1/tracks/${encodeURIComponent(hit.value)}/stream`, kind: "full" } : null;
+  let title = musicClean(hints.title).slice(0, 120);
+  let artist = musicClean(hints.artist).slice(0, 120);
+  let duration = Math.max(0, Math.round(Number(hints.duration) || 0));
+  if (!title || !artist) {
+    try {
+      const data = await musicJson(`https://api.deezer.com/track/${trackId}`, { timeout: 5000 });
+      if (data && data.id) {
+        title = title || musicClean(data.title || data.title_short);
+        artist = artist || musicClean(data.artist && data.artist.name);
+        duration = duration || Math.max(0, Math.round(Number(data.duration) || 0));
       }
+    } catch {}
+  }
+  let audiusId = "";
+  if (title && artist) {
+    const queries = [`${title} ${artist}`, `${artist} ${title}`];
+    const tried = new Set();
+    for (const query of queries) {
+      const key = query.toLowerCase();
+      if (!query.trim() || tried.has(key)) continue;
+      tried.add(key);
+      try {
+        const data = await musicJson(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=10`, { timeout: 6000 });
+        let best = null;
+        for (const item of Array.isArray(data?.data) ? data.data : []) {
+          if (!item || !item.id) continue;
+          const score = neteaseMatchScore({ id: item.id, name: item.title, artists: [{ name: item.user && item.user.name ? item.user.name : item.artist || "" }], duration: Number(item.duration) || 0 }, title, artist, duration);
+          if (score <= 0) continue;
+          const distance = duration > 0 ? Math.abs((Number(item.duration) || 0) - duration) : 0;
+          if (!best || score > best.score || (score === best.score && distance < best.distance)) best = { id: String(item.id), score, distance };
+        }
+        if (best) { audiusId = best.id; break; }
+      } catch {}
+    }
+  }
+  musicDeezerAudiusCache.set(trackId, { value: audiusId, expires: Date.now() + (audiusId ? 6 * 60 * 60 * 1000 : 2 * 60 * 1000) });
+  if (musicDeezerAudiusCache.size > 500) musicDeezerAudiusCache.delete(musicDeezerAudiusCache.keys().next().value);
+  return audiusId ? { target: `https://api.audius.co/v1/tracks/${encodeURIComponent(audiusId)}/stream`, kind: "full" } : null;
+}
+function musicWarmLimit(task) {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      musicWarmState.active += 1;
+      Promise.resolve().then(task).then(resolve, reject).finally(() => {
+        musicWarmState.active -= 1;
+        const next = musicWarmState.queue.shift();
+        if (next) next();
+      });
+    };
+    if (musicWarmState.active < 2) run(); else musicWarmState.queue.push(run);
+  });
+}
+async function warmTrackStream(track) {
+  if (!track || !track.id) return;
+  try {
+    if (track.source === "netease") {
+      await resolveNeteaseAudioUrl(track.id);
+    } else if (track.source === "deezer") {
+      const neteaseId = await resolveDeezerNeteaseId(track.id, { title: track.title, artist: track.artist, duration: track.duration });
+      if (neteaseId) await resolveNeteaseAudioUrl(neteaseId);
     }
   } catch {}
-  musicDeezerStreamCache.set(id, { value, expires });
-  if (musicDeezerStreamCache.size > 500) musicDeezerStreamCache.delete(musicDeezerStreamCache.keys().next().value);
-  return value;
+}
+function warmChartStreams(tracks) {
+  const seen = new Set();
+  for (const track of tracks || []) {
+    if (!track || !track.id) continue;
+    const key = `${track.source}:${track.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    musicWarmLimit(() => warmTrackStream(track)).catch(() => {});
+  }
 }
 async function searchNeteaseTracks(query, limit) {
   const data = await musicJson(`https://music.163.com/api/cloudsearch/pc?s=${encodeURIComponent(query)}&type=1&limit=${limit}&offset=0`, { headers: { referer: "https://music.163.com/", cookie: "os=pc; appver=2.9.7" } });
   return (data?.result?.songs || []).map(neteaseTrack).filter(Boolean).slice(0, limit);
 }
 async function fetchNeteaseChart(limit = 20) {
-  const data = await musicJson(`https://music.163.com/api/v6/playlist/detail?id=3778678&n=${limit}`, { headers: { referer: "https://music.163.com/", cookie: "os=pc; appver=2.9.7" } });
+  const data = await musicJson(`https://music.163.com/api/v6/playlist/detail?id=${NETEASE_US_CHART_ID}&n=${limit}`, { headers: { referer: "https://music.163.com/", cookie: "os=pc; appver=2.9.7" } });
   const tracks = Array.isArray(data?.playlist?.tracks) ? data.playlist.tracks : [];
   if (!tracks.length) throw new Error("No chart tracks");
   return tracks.slice(0, limit).map(neteaseTrack).filter(Boolean);
+}
+async function fetchDeezerUsChart(limit = 20) {
+  const data = await musicJson(`https://api.deezer.com/playlist/${DEEZER_US_CHART_PLAYLIST}/tracks?limit=${limit}`, { timeout: 8000 });
+  const tracks = (data?.data || []).map(deezerTrack).filter(Boolean).slice(0, limit);
+  if (!tracks.length) throw new Error("No US chart tracks");
+  return tracks;
 }
 async function tidalAccessToken() {
   if (!tidalConfigured) throw new Error("TIDAL is not configured");
@@ -570,9 +754,9 @@ app.get("/api/music/charts", async (_request, response) => {
   try {
     const data = await cachedMusic("music:charts", 10 * 60 * 1000, async () => {
       const [deezerResult, audiusResult, neteaseResult, playlistsResult] = await Promise.allSettled([
-        musicJson("https://api.deezer.com/chart/0/tracks?limit=20").then(data => enrichAppleCovers((data?.data || []).map(deezerTrack).filter(Boolean))),
-        musicJson("https://api.audius.co/v1/tracks/trending?limit=12").then(data => enrichAppleCovers((data?.data || []).map(audiusTrack).filter(Boolean))),
-        fetchNeteaseChart(20).then(tracks => enrichAppleCovers(tracks)),
+        fetchDeezerUsChart(20),
+        musicJson("https://api.audius.co/v1/tracks/trending?limit=12").then(data => (data?.data || []).map(audiusTrack).filter(Boolean)),
+        fetchNeteaseChart(20),
         musicJson("https://api.deezer.com/chart/0/playlists?limit=6").then(data => Promise.all((data?.data || []).map(async item => {
           const id = String(item.id);
           let covers = [item.picture_big, item.picture_medium, item.picture_small];
@@ -594,18 +778,132 @@ app.get("/api/music/charts", async (_request, response) => {
           }, covers);
           playlist.appleLookup = { title: lookupTitle, artist: lookupArtist };
           return playlist;
-        })).then(items => enrichAppleCovers(items.filter(item => item.id && item.title))))
+        })).then(items => items.filter(item => item.id && item.title)))
       ]);
       const value = (result, fallback = []) => result.status === "fulfilled" ? result.value : fallback;
       const deezer = value(deezerResult);
       const audius = value(audiusResult);
       const netease = value(neteaseResult);
+      const playlists = value(playlistsResult);
       if (!deezer.length && !audius.length && !netease.length) throw new Error("No music charts available");
-      return { deezer, audius, netease, playlists: value(playlistsResult), updatedAt: Date.now() };
+      const warmTracks = [];
+      for (let index = 0; index < 4; index += 1) {
+        if (deezer[index]) warmTracks.push(deezer[index]);
+        if (netease[index]) warmTracks.push(netease[index]);
+      }
+      setTimeout(() => warmChartStreams(warmTracks), 0);
+      await Promise.allSettled([enrichAppleCovers(deezer), enrichAppleCovers(audius), enrichAppleCovers(netease), enrichAppleCovers(playlists)]);
+      return { deezer, audius, netease, playlists, updatedAt: Date.now() };
     });
     response.json(data);
   } catch {
     response.status(502).json({ error: "Music charts are unavailable right now." });
+  }
+});
+function musicArtistMatchScore(foundName, query) {
+  const first = musicNorm(foundName);
+  const second = musicNorm(query);
+  if (!first || !second) return 0;
+  if (first === second) return 6;
+  if (second.includes(first) || first.includes(second)) return 4;
+  const tokens = first.split(" ").filter(Boolean);
+  const queryTokens = second.split(" ");
+  const matched = tokens.filter(token => token.length > 1 && queryTokens.some(item => item === token || (token.length > 3 && (item.includes(token) || token.includes(item)))));
+  return matched.length && matched.length === tokens.length ? 2 : 0;
+}
+async function findDeezerArtist(name) {
+  const candidates = [name];
+  const primary = name.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*/i)[0].trim();
+  if (primary && primary !== name && primary.length > 1) candidates.push(primary);
+  for (const query of candidates) {
+    try {
+      const data = await musicJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(query)}&limit=6`, { timeout: 7000 });
+      let best = null;
+      for (const item of Array.isArray(data?.data) ? data.data : []) {
+        if (!item || !item.id || !item.name) continue;
+        const score = musicArtistMatchScore(item.name, name) + musicArtistMatchScore(item.name, query);
+        if (score <= 0) continue;
+        if (!best || score > best.score) best = { item, score };
+      }
+      if (best) return best.item;
+    } catch {}
+  }
+  return null;
+}
+function uniqueTracksByKey(tracks) {
+  const seen = new Set();
+  return tracks.filter(track => {
+    if (!track || !track.id) return false;
+    const key = `${track.source}:${track.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+async function loadArtistFallbackTracks(query) {
+  const [neteaseResult, audiusResult] = await Promise.allSettled([
+    searchNeteaseTracks(query, 12),
+    musicJson(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=12`, { timeout: 7000 }).then(data => (data?.data || []).map(audiusTrack).filter(Boolean))
+  ]);
+  const netease = neteaseResult.status === "fulfilled" ? neteaseResult.value : [];
+  const audius = audiusResult.status === "fulfilled" ? audiusResult.value : [];
+  const terms = [query];
+  const primary = query.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*/i)[0].trim();
+  if (primary && primary !== query) terms.push(primary);
+  const normTerms = [...new Set(terms.map(musicNorm).filter(Boolean))];
+  return uniqueTracksByKey([...netease, ...audius].filter(track => {
+    const artistKey = musicNorm(track.artist);
+    if (!artistKey) return false;
+    return normTerms.some(term => artistKey.includes(term) || (term.includes(artistKey) && artistKey.length > 2));
+  })).slice(0, 10);
+}
+app.get("/api/music/artist", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const name = musicClean(request.query.name).slice(0, 120);
+  if (!name) return response.status(400).json({ error: "Missing artist name." });
+  try {
+    const data = await cachedMusic(`artist:${name.toLowerCase()}`, 15 * 60 * 1000, async () => {
+      const artist = await findDeezerArtist(name);
+      if (artist) {
+        const [topResult, albumsResult] = await Promise.allSettled([
+          musicJson(`https://api.deezer.com/artist/${encodeURIComponent(artist.id)}/top?limit=10`, { timeout: 8000 }),
+          musicJson(`https://api.deezer.com/artist/${encodeURIComponent(artist.id)}/albums?limit=6`, { timeout: 8000 })
+        ]);
+        const tracks = (topResult.status === "fulfilled" ? topResult.value?.data : []).map(deezerTrack).filter(Boolean).slice(0, 10);
+        const albums = (albumsResult.status === "fulfilled" ? albumsResult.value?.data : []).filter(item => item && item.id && item.title).slice(0, 6).map(item => withCover({
+          id: String(item.id), title: musicClean(item.title),
+          year: Number(String(item.release_date || "").slice(0, 4)) || 0,
+          count: Math.max(0, Number(item.nb_tracks) || 0),
+          type: musicClean(item.record_type || "album"),
+          link: item.link || ""
+        }, [item.cover_xl, item.cover_big, item.cover_medium, item.cover_small]));
+        await enrichAppleCovers(tracks);
+        if (tracks.length || albums.length) {
+          const imageUrls = [];
+          for (const raw of [artist.picture_xl, artist.picture_big, artist.picture_medium, artist.picture_small, tracks[0]?.cover, ...(Array.isArray(tracks[0]?.coverFallbacks) ? tracks[0].coverFallbacks : [])]) {
+            const url = typeof raw === "string" && raw.startsWith("/api/music/image?") ? raw : musicImageUrl(raw);
+            if (url && !imageUrls.includes(url)) imageUrls.push(url);
+          }
+          setTimeout(() => warmChartStreams(tracks.slice(0, 4)), 0);
+          return { name: musicClean(artist.name) || name, image: imageUrls[0] || "", imageFallbacks: imageUrls.slice(1, 6), fans: Math.max(0, Number(artist.nb_fan) || 0), tracks, albums };
+        }
+      }
+      let tracks = await loadArtistFallbackTracks(name);
+      const primary = name.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*/i)[0].trim();
+      if (!tracks.length && primary && primary !== name) tracks = await loadArtistFallbackTracks(primary);
+      if (!tracks.length) throw new Error("Artist not found");
+      await enrichAppleCovers(tracks);
+      const imageUrls = [];
+      for (const raw of [tracks[0]?.cover, ...(Array.isArray(tracks[0]?.coverFallbacks) ? tracks[0].coverFallbacks : [])]) {
+        const url = typeof raw === "string" && raw.startsWith("/api/music/image?") ? raw : musicImageUrl(raw);
+        if (url && !imageUrls.includes(url)) imageUrls.push(url);
+      }
+      setTimeout(() => warmChartStreams(tracks.slice(0, 4)), 0);
+      return { name, image: imageUrls[0] || "", imageFallbacks: imageUrls.slice(1, 6), fans: 0, tracks, albums: [] };
+    });
+    response.json(data);
+  } catch {
+    response.status(404).json({ error: "This artist could not be loaded." });
   }
 });
 app.get("/api/music/search", async (request, response) => {
@@ -657,49 +955,78 @@ app.get("/api/music/playlist", async (request, response) => {
 app.get("/api/music/stream", async (request, response) => {
   const source = String(request.query.source || "");
   const id = String(request.query.id || "");
+  const hints = {
+    title: musicClean(request.query.title).slice(0, 120),
+    artist: musicClean(request.query.artist).slice(0, 120),
+    duration: Math.max(0, Math.round(Number(request.query.duration) || 0))
+  };
+  if (request.query.refresh && /^\d{1,15}$/.test(id)) {
+    if (source === "netease") {
+      musicAudioUrlCache.delete(`netease:${id}`);
+    } else if (source === "deezer") {
+      const previous = musicDeezerNeteaseCache.get(id);
+      if (previous && previous.value) musicAudioUrlCache.delete(`netease:${previous.value}`);
+      musicDeezerNeteaseCache.delete(id);
+      musicDeezerAudiusCache.delete(id);
+    }
+  }
   const attempts = [];
+  let lazyFallback = null;
   try {
     if (source === "tidal") {
       return response.status(400).json({ error: "TIDAL catalog tracks open on TIDAL. Streaming is not available." });
     }
     if (source === "netease") {
       if (!/^\d{1,15}$/.test(id)) return response.status(400).json({ error: "Invalid track id." });
-      attempts.push({ target: `${MUSIC_METING}?server=netease&type=url&id=${id}&br=320`, referer: "https://music.163.com/", kind: "full" });
+      const target = await resolveNeteaseAudioUrl(id);
+      if (target) attempts.push({ target, referer: "https://music.163.com/", kind: "full" });
     } else if (source === "audius") {
       if (!/^[A-Za-z0-9_-]{1,48}$/.test(id)) return response.status(400).json({ error: "Invalid track id." });
       attempts.push({ target: `https://api.audius.co/v1/tracks/${encodeURIComponent(id)}/stream`, kind: "full" });
     } else if (source === "deezer") {
       if (!/^\d{1,15}$/.test(id)) return response.status(400).json({ error: "Invalid track id." });
-      const full = await resolveDeezerStream(id);
-      if (full) attempts.push({ target: full, referer: "https://music.163.com/", kind: "full" });
-      if (!attempts.length) throw new Error("No full stream available");
+      const neteaseId = await resolveDeezerNeteaseId(id, hints);
+      const target = neteaseId ? await resolveNeteaseAudioUrl(neteaseId) : "";
+      if (target) attempts.push({ target, referer: "https://music.163.com/", kind: "full" });
+      lazyFallback = () => resolveDeezerAudiusFallback(id, hints);
     } else {
       return response.status(400).json({ error: "Unknown music source." });
     }
+    if (!attempts.length && !lazyFallback) throw new Error("No full stream available");
+    if (response.destroyed) return;
     let activeController = null;
     const abortActive = () => { try { activeController?.abort(); } catch {} };
     response.on("close", abortActive);
-    let upstream = null;
-    let usedAttempt = null;
-    for (const attempt of attempts) {
+    const tryAttempt = async attempt => {
       activeController = new AbortController();
-      const connectTimer = setTimeout(() => activeController.abort(), 12000);
+      const connectTimer = setTimeout(() => activeController.abort(), 9000);
       try {
         const headers = { "user-agent": MUSIC_UA, accept: "*/*" };
         if (attempt.referer) headers.referer = attempt.referer;
         if (request.headers.range) headers.range = request.headers.range;
         const candidate = await fetch(attempt.target, { headers, redirect: "follow", signal: activeController.signal });
         const type = String(candidate.headers.get("content-type") || "");
-        if ((candidate.ok || candidate.status === 206) && /^(audio\/|application\/octet-stream|binary\/octet-stream|video\/mp4|video\/webm)/i.test(type)) {
-          upstream = candidate;
-          usedAttempt = attempt;
-          break;
-        }
+        if ((candidate.ok || candidate.status === 206) && /^(audio\/|application\/octet-stream|binary\/octet-stream|video\/mp4|video\/webm)/i.test(type)) return { response: candidate, attempt };
         try { await candidate.body?.cancel(); } catch {}
       } catch {
         if (response.destroyed) throw new Error("Client closed");
       } finally {
         clearTimeout(connectTimer);
+      }
+      return null;
+    };
+    let upstream = null;
+    let usedAttempt = null;
+    for (const attempt of attempts) {
+      const result = await tryAttempt(attempt);
+      if (result) { upstream = result.response; usedAttempt = result.attempt; break; }
+      if (response.destroyed) return;
+    }
+    if (!upstream && lazyFallback && !response.destroyed) {
+      const fallbackAttempt = await lazyFallback();
+      if (fallbackAttempt) {
+        const result = await tryAttempt(fallbackAttempt);
+        if (result) { upstream = result.response; usedAttempt = result.attempt; }
       }
     }
     if (!upstream || !usedAttempt) throw new Error("Music stream unavailable");
@@ -712,7 +1039,7 @@ app.get("/api/music/stream", async (request, response) => {
     if (!response.getHeader("accept-ranges")) response.setHeader("accept-ranges", "bytes");
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Polestar-Music-Stream", "full");
-    if (request.method === "HEAD" || !upstream.body) return response.end();
+    if (request.method === "HEAD" || !upstream.body) { try { await upstream.body?.cancel(); } catch {} return response.end(); }
     const stream = Readable.fromWeb(upstream.body);
     stream.on("error", () => { try { response.destroy(); } catch {} });
     response.on("close", () => { try { stream.destroy(); controller?.abort(); } catch {} });
@@ -795,7 +1122,7 @@ app.get("/api/music/lyrics", async (request, response) => {
       }
       if (!synced && !plain && source === "netease" && /^\d{1,15}$/.test(id)) {
         try {
-          const text = (await musicBody(`${MUSIC_METING}?server=netease&type=lrc&id=${id}`)).trim();
+          const text = (await musicBody(`${MUSIC_METING}?server=netease&type=lrc&id=${id}`, { timeout: 3500 })).trim();
           if (text && !/^[\[{<]/.test(text)) {
             if (/\[\d{1,2}:\d{2}/.test(text)) synced = text; else plain = text;
             sourceName = "meting";
