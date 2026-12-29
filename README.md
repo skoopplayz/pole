@@ -255,6 +255,16 @@ Changing transport validates the Wisp handshake before installing the new engine
 
 The Hilltop popunder script runs on the main Polestar page. A Scramjet plugin forwards trusted left clicks from proxied pages to the main page, where Polestar replays a mouse sequence for the popunder script. Its listener is passive and never cancels the click, so links and site scripts keep working. Only trusted left clicks are forwarded.
 
+## Music
+
+The Music view uses server-side routes under `/api/music/*` for Deezer, Audius, NetEase via Meting, LRCLIB lyrics and the optional TIDAL catalog. TIDAL search results open on TIDAL because the catalog API does not provide audio streams.
+
+Optional TIDAL environment variables:
+
+- `TIDAL_CLIENT_ID` — TIDAL developer app client ID.
+- `TIDAL_CLIENT_SECRET` — TIDAL developer app client secret.
+- `TIDAL_COUNTRY_CODE` — two-letter catalog country code. Defaults to `US`.
+
 ## Appearance and local features
 
 The Open Sauce Sans SemiBold wordmark is an outlined SVG with a north star, so it doesn't depend on a client font download. Its font license is in `public/licenses/OpenSauceSans-OFL.txt`. Geist and Lucide remain the interface font and icon set.

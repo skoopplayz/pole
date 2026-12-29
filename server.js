@@ -1,6 +1,7 @@
 import express from "express";
 import http from "node:http";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -160,6 +161,391 @@ app.get("/api/ottaplay/games", async (_request, response) => {
     response.set("Cache-Control", "public, max-age=60").json({ games: await ottaplayCatalog() });
   } catch {
     response.status(502).json({ error: "Ottaplay catalog is unavailable. Try again later." });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Music: search, charts, streaming and lyrics through fixed upstream APIs.
+// The browser only talks to this server, so CORS and COEP do not block audio.
+// ---------------------------------------------------------------------------
+const MUSIC_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const MUSIC_METING = "https://api.qijieya.cn/meting/";
+const MUSIC_IMAGE_HOST = /^(?:(?:[a-z0-9-]+\.)*(?:dzcdn\.net|deezer\.com|music\.126\.net|126\.net|audius\.co|qijieya\.cn|resources\.tidal\.com)|audius-content-\d+\.figment\.io|audius-creator-\d+\.theblueprint\.xyz|audius-\d+\.staked\.cloud)$/i;
+const musicCache = new Map();
+const musicPreviewCache = new Map();
+function musicClean(value) { return String(value == null ? "" : value).replace(/\s+/g, " ").trim(); }
+const TIDAL_API = "https://openapi.tidal.com/v2";
+const TIDAL_CLIENT_ID = String(process.env.TIDAL_CLIENT_ID || "").trim();
+const TIDAL_CLIENT_SECRET = String(process.env.TIDAL_CLIENT_SECRET || "").trim();
+const TIDAL_COUNTRY_CODE = /^[A-Z]{2}$/.test(String(process.env.TIDAL_COUNTRY_CODE || "US").trim().toUpperCase()) ? String(process.env.TIDAL_COUNTRY_CODE || "US").trim().toUpperCase() : "US";
+const tidalConfigured = Boolean(TIDAL_CLIENT_ID && TIDAL_CLIENT_SECRET);
+let tidalTokenCache = { token: "", expiresAt: 0 };
+function musicImageUrl(raw) { const value = musicClean(raw); return /^https:\/\//i.test(value) ? "/api/music/image?url=" + encodeURIComponent(value) : ""; }
+async function musicBody(url, { timeout = 9000, headers = {} } = {}) {
+  const response = await fetch(url, {
+    headers: { "user-agent": MUSIC_UA, accept: "application/json, text/plain, */*", ...headers },
+    redirect: "follow",
+    signal: AbortSignal.timeout(timeout)
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return body;
+}
+async function musicJson(url, options = {}) {
+  const body = await musicBody(url, options);
+  if (!body.trim()) throw new Error("Empty response");
+  return JSON.parse(body);
+}
+async function cachedMusic(key, ttl, loader) {
+  const hit = musicCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await loader();
+  musicCache.set(key, { value, expires: Date.now() + ttl });
+  if (musicCache.size > 120) musicCache.delete(musicCache.keys().next().value);
+  return value;
+}
+function deezerTrack(track) {
+  if (!track || !track.id) return null;
+  const title = musicClean(track.title || track.title_short);
+  return {
+    id: String(track.id), source: "deezer", title: title || "Untitled",
+    artist: musicClean(track.artist && track.artist.name) || "Unknown artist",
+    album: musicClean(track.album && track.album.title),
+    cover: musicImageUrl(track.album && (track.album.cover_medium || track.album.cover) || track.artist && track.artist.picture_medium),
+    duration: Math.max(0, Math.round(Number(track.duration) || 0)),
+    stream: `/api/music/stream?source=deezer&id=${encodeURIComponent(track.id)}`,
+    link: track.link || `https://www.deezer.com/track/${track.id}`,
+    preview: true
+  };
+}
+function audiusTrack(track) {
+  if (!track || !track.id) return null;
+  const artwork = track.artwork || {};
+  const title = musicClean(track.title);
+  return {
+    id: String(track.id), source: "audius", title: title || "Untitled",
+    artist: musicClean(track.user && track.user.name) || musicClean(track.artist) || "Unknown artist",
+    album: musicClean(track.album_name) || musicClean(track.genre),
+    cover: musicImageUrl(artwork["480x480"] || artwork["150x150"] || artwork["1000x1000"]),
+    duration: Math.max(0, Math.round(Number(track.duration) || 0)),
+    stream: `/api/music/stream?source=audius&id=${encodeURIComponent(track.id)}`,
+    link: "https://audius.co/",
+    preview: false
+  };
+}
+function neteaseTrack(song) {
+  if (!song || !song.id) return null;
+  const artists = Array.isArray(song.artists) ? song.artists : Array.isArray(song.ar) ? song.ar : [];
+  const album = song.album || song.al || {};
+  const ms = Number(song.duration ?? song.dt ?? 0);
+  return {
+    id: String(song.id), source: "netease", title: musicClean(song.name) || "Untitled",
+    artist: artists.map(artist => musicClean(artist && artist.name)).filter(Boolean).join(", ") || "Unknown artist",
+    album: musicClean(album.name), cover: musicImageUrl(album.picUrl || album.coverImgUrl || ""),
+    duration: ms > 10000 ? Math.round(ms / 1000) : Math.round(ms),
+    stream: `/api/music/stream?source=netease&id=${encodeURIComponent(song.id)}`,
+    link: `https://music.163.com/song?id=${song.id}`,
+    preview: false
+  };
+}
+function metingTrack(entry) {
+  if (!entry || typeof entry !== "object" || typeof entry.url !== "string") return null;
+  let id = "";
+  try { id = new URL(entry.url).searchParams.get("id") || ""; } catch {}
+  if (!/^\d{1,15}$/.test(id)) return null;
+  return {
+    id, source: "netease", title: musicClean(entry.name) || "Untitled",
+    artist: musicClean(entry.artist) || "Unknown artist", album: "",
+    cover: musicImageUrl(entry.pic), duration: 0,
+    stream: `/api/music/stream?source=netease&id=${id}`,
+    link: `https://music.163.com/song?id=${id}`, preview: false
+  };
+}
+async function searchNeteaseTracks(query, limit) {
+  const [direct, meting] = await Promise.allSettled([
+    musicJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(query)}&type=1&limit=${limit}&offset=0`, { headers: { referer: "https://music.163.com/" } }),
+    musicJson(`${MUSIC_METING}?server=netease&type=search&id=${encodeURIComponent(query)}`)
+  ]);
+  const songs = direct.status === "fulfilled" ? direct.value?.result?.songs || [] : [];
+  const results = songs.map(neteaseTrack).filter(Boolean);
+  const seen = new Set(results.map(item => item.id));
+  const extra = meting.status === "fulfilled" && Array.isArray(meting.value) ? meting.value : [];
+  for (const entry of extra) {
+    const track = metingTrack(entry);
+    if (track && !seen.has(track.id)) { seen.add(track.id); results.push(track); }
+  }
+  return results.slice(0, limit);
+}
+async function tidalAccessToken() {
+  if (!tidalConfigured) throw new Error("TIDAL is not configured");
+  if (tidalTokenCache.token && tidalTokenCache.expiresAt > Date.now()) return tidalTokenCache.token;
+  const credentials = Buffer.from(`${TIDAL_CLIENT_ID}:${TIDAL_CLIENT_SECRET}`).toString("base64");
+  const response = await fetch("https://auth.tidal.com/v1/oauth2/token", {
+    method: "POST",
+    headers: { authorization: `Basic ${credentials}`, "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: "grant_type=client_credentials",
+    signal: AbortSignal.timeout(9000)
+  });
+  if (!response.ok) throw new Error(`TIDAL token HTTP ${response.status}`);
+  const data = await response.json().catch(() => null);
+  if (!data || typeof data.access_token !== "string" || !data.access_token) throw new Error("TIDAL token response was invalid");
+  const lifetime = Math.max(60, Number(data.expires_in) || 3600);
+  tidalTokenCache = { token: data.access_token, expiresAt: Date.now() + Math.max(30, lifetime - 60) * 1000 };
+  return tidalTokenCache.token;
+}
+function tidalDuration(value) {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(String(value || ""));
+  if (match) return (Number(match[1]) || 0) * 3600 + (Number(match[2]) || 0) * 60 + (Number(match[3]) || 0);
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.round(number > 10000 ? number / 1000 : number) : 0;
+}
+function tidalArtworkCover(album, included) {
+  const artworkData = album?.relationships?.coverArt?.data;
+  const artworkRef = Array.isArray(artworkData) ? artworkData[0] : artworkData;
+  if (!artworkRef) return "";
+  const artwork = included.get(`artworks:${artworkRef.id}`);
+  const files = Array.isArray(artwork?.attributes?.files) ? artwork.attributes.files : [];
+  const image = files.find(file => file?.meta?.width === 480) || files.find(file => file?.meta?.width === 640) || files.find(file => file?.meta?.width === 320) || files.find(file => file?.type?.startsWith?.("image/")) || files[0];
+  return musicImageUrl(image?.href);
+}
+function tidalTrack(track, included) {
+  if (!track || !track.id || !track.attributes) return null;
+  const attributes = track.attributes;
+  const artistRefs = Array.isArray(track.relationships?.artists?.data) ? track.relationships.artists.data : [];
+  const artist = artistRefs.map(ref => musicClean(included.get(`artists:${ref.id}`)?.attributes?.name)).filter(Boolean).join(", ");
+  const albumRefs = Array.isArray(track.relationships?.albums?.data) ? track.relationships.albums.data : [];
+  const album = included.get(`albums:${albumRefs[0]?.id}`);
+  const link = (Array.isArray(attributes.externalLinks) ? attributes.externalLinks : []).find(item => item?.meta?.type === "TIDAL_SHARING" && /^https:\/\//i.test(item.href || ""))?.href || `https://tidal.com/browse/track/${encodeURIComponent(track.id)}`;
+  return {
+    id: String(track.id), source: "tidal", title: musicClean(attributes.title) || "Untitled",
+    artist: artist || "Unknown artist", album: musicClean(album?.attributes?.title),
+    cover: tidalArtworkCover(album, included), duration: tidalDuration(attributes.duration),
+    stream: "", link, preview: false, playable: false
+  };
+}
+async function searchTidalTracks(query, limit) {
+  if (!tidalConfigured) return [];
+  const token = await tidalAccessToken();
+  const url = new URL(`${TIDAL_API}/searchResults`);
+  url.searchParams.set("filter[query]", query);
+  url.searchParams.set("countryCode", TIDAL_COUNTRY_CODE);
+  url.searchParams.append("include", "tracks");
+  url.searchParams.append("include", "tracks.artists");
+  url.searchParams.append("include", "tracks.albums.coverArt");
+  const response = await fetch(url, {
+    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.api+json" },
+    signal: AbortSignal.timeout(9000)
+  });
+  if (!response.ok) throw new Error(`TIDAL HTTP ${response.status}`);
+  const data = await response.json();
+  const included = new Map((Array.isArray(data?.included) ? data.included : []).map(item => [`${item.type}:${item.id}`, item]));
+  const first = Array.isArray(data?.data) ? data.data[0] : data?.data;
+  const refs = Array.isArray(first?.relationships?.tracks?.data) ? first.relationships.tracks.data : [];
+  return refs.map(ref => tidalTrack(included.get(`tracks:${ref.id}`), included)).filter(Boolean).slice(0, limit);
+}
+app.get("/api/music/charts", async (_request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  try {
+    const data = await cachedMusic("music:charts", 10 * 60 * 1000, async () => {
+      const [deezerResult, audiusResult, neteaseResult, playlistsResult] = await Promise.allSettled([
+        musicJson("https://api.deezer.com/chart/0/tracks?limit=20").then(data => (data?.data || []).map(deezerTrack).filter(Boolean)),
+        musicJson("https://api.audius.co/v1/tracks/trending?limit=12").then(data => (data?.data || []).map(audiusTrack).filter(Boolean)),
+        musicJson(`${MUSIC_METING}?server=netease&type=playlist&id=3778678`).then(data => Array.isArray(data) ? data.map(metingTrack).filter(Boolean).slice(0, 20) : []),
+        musicJson("https://api.deezer.com/chart/0/playlists?limit=6").then(data => (data?.data || []).map(item => ({
+          id: String(item.id), title: musicClean(item.title), cover: musicImageUrl(item.picture_medium || item.picture_small),
+          count: Math.max(0, Number(item.nb_tracks) || 0), link: item.link || ""
+        })).filter(item => item.id && item.title))
+      ]);
+      const value = (result, fallback = []) => result.status === "fulfilled" ? result.value : fallback;
+      const deezer = value(deezerResult);
+      const audius = value(audiusResult);
+      const netease = value(neteaseResult);
+      if (!deezer.length && !audius.length && !netease.length) throw new Error("No music charts available");
+      return { deezer, audius, netease, playlists: value(playlistsResult), updatedAt: Date.now() };
+    });
+    response.json(data);
+  } catch {
+    response.status(502).json({ error: "Music charts are unavailable right now." });
+  }
+});
+app.get("/api/music/search", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const query = musicClean(request.query.q).slice(0, 120);
+  if (!query) return response.status(400).json({ error: "Search for a song or artist." });
+  const limit = Math.min(Math.max(Number.parseInt(request.query.limit, 10) || 12, 1), 20);
+  try {
+    const data = await cachedMusic(`search:${limit}:${query.toLowerCase()}`, 5 * 60 * 1000, async () => {
+      const [deezerResult, audiusResult, neteaseResult, tidalResult] = await Promise.allSettled([
+        musicJson(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=${limit}`).then(data => (data?.data || []).map(deezerTrack).filter(Boolean)),
+        musicJson(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&limit=${limit}`).then(data => (data?.data || []).map(audiusTrack).filter(Boolean)),
+        searchNeteaseTracks(query, limit),
+        searchTidalTracks(query, limit)
+      ]);
+      const value = result => result.status === "fulfilled" ? result.value : [];
+      const deezer = value(deezerResult);
+      const audius = value(audiusResult);
+      const netease = value(neteaseResult);
+      const tidal = value(tidalResult);
+      if ([deezerResult, audiusResult, neteaseResult].every(result => result.status === "rejected") && !tidal.length) throw new Error("All music sources failed");
+      return {
+        results: [...deezer, ...netease, ...tidal, ...audius],
+        sources: { deezer: deezer.length, audius: audius.length, netease: netease.length, tidal: tidal.length }
+      };
+    });
+    response.json(data);
+  } catch {
+    response.status(502).json({ error: "Music search is unavailable right now." });
+  }
+});
+app.get("/api/music/playlist", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const source = String(request.query.source || "deezer");
+  const id = String(request.query.id || "");
+  if (source !== "deezer" || !/^\d{1,15}$/.test(id)) return response.status(400).json({ error: "Unknown playlist." });
+  try {
+    const tracks = await cachedMusic(`playlist:deezer:${id}`, 10 * 60 * 1000, async () => {
+      const data = await musicJson(`https://api.deezer.com/playlist/${id}/tracks?limit=30`);
+      return (data?.data || []).map(deezerTrack).filter(Boolean);
+    });
+    response.json({ tracks });
+  } catch {
+    response.status(502).json({ error: "This playlist could not be loaded." });
+  }
+});
+app.get("/api/music/stream", async (request, response) => {
+  const source = String(request.query.source || "");
+  const id = String(request.query.id || "");
+  let target = "";
+  try {
+    if (source === "tidal") {
+      return response.status(400).json({ error: "TIDAL catalog tracks open on TIDAL. Streaming is not available." });
+    }
+    if (source === "netease") {
+      if (!/^\d{1,15}$/.test(id)) return response.status(400).json({ error: "Invalid track id." });
+      target = `${MUSIC_METING}?server=netease&type=url&id=${id}&br=320`;
+    } else if (source === "audius") {
+      if (!/^[A-Za-z0-9_-]{1,48}$/.test(id)) return response.status(400).json({ error: "Invalid track id." });
+      target = `https://api.audius.co/v1/tracks/${encodeURIComponent(id)}/stream`;
+    } else if (source === "deezer") {
+      if (!/^\d{1,15}$/.test(id)) return response.status(400).json({ error: "Invalid track id." });
+      let preview = musicPreviewCache.get(id);
+      if (!preview || preview.expires < Date.now()) {
+        const data = await musicJson(`https://api.deezer.com/track/${id}`, { timeout: 8000 });
+        if (!data || typeof data.preview !== "string" || !/^https:\/\//i.test(data.preview)) throw new Error("No preview available");
+        preview = { url: data.preview, expires: Date.now() + 5 * 60 * 1000 };
+        musicPreviewCache.set(id, preview);
+        if (musicPreviewCache.size > 200) musicPreviewCache.delete(musicPreviewCache.keys().next().value);
+      }
+      target = preview.url;
+    } else {
+      return response.status(400).json({ error: "Unknown music source." });
+    }
+    const controller = new AbortController();
+    const connectTimer = setTimeout(() => controller.abort(), 15000);
+    response.on("close", () => controller.abort());
+    let upstream;
+    try {
+      const headers = { "user-agent": MUSIC_UA, accept: "*/*" };
+      if (source === "netease") headers.referer = "https://music.163.com/";
+      if (request.headers.range) headers.range = request.headers.range;
+      upstream = await fetch(target, { headers, redirect: "follow", signal: controller.signal });
+    } finally {
+      clearTimeout(connectTimer);
+    }
+    if (!upstream.ok && upstream.status !== 206) throw new Error(`Upstream HTTP ${upstream.status}`);
+    const contentType = String(upstream.headers.get("content-type") || "");
+    if (!/^(audio\/|application\/octet-stream|binary\/octet-stream|video\/mp4|video\/webm)/i.test(contentType)) {
+      throw new Error(`Unexpected music stream type: ${contentType || "unknown"}`);
+    }
+    response.status(upstream.status === 206 ? 206 : 200);
+    for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag"]) {
+      const value = upstream.headers.get(name);
+      if (value) response.setHeader(name, value);
+    }
+    if (!response.getHeader("accept-ranges") && upstream.status === 206) response.setHeader("accept-ranges", "bytes");
+    response.setHeader("Cache-Control", source === "netease" ? "no-store" : "public, max-age=300");
+    if (request.method === "HEAD" || !upstream.body) return response.end();
+    const stream = Readable.fromWeb(upstream.body);
+    stream.on("error", () => { try { response.destroy(); } catch {} });
+    response.on("close", () => { try { stream.destroy(); controller.abort(); } catch {} });
+    stream.pipe(response);
+  } catch {
+    if (!response.headersSent) response.status(502).json({ error: "This track could not be streamed right now." });
+    else response.destroy();
+  }
+});
+app.get("/api/music/image", async (request, response) => {
+  const raw = String(request.query.url || "");
+  let target;
+  try { target = new URL(raw); } catch { return response.sendStatus(400); }
+  if (target.protocol !== "https:" || !MUSIC_IMAGE_HOST.test(target.hostname)) return response.sendStatus(403);
+  try {
+    const upstream = await fetch(target, {
+      headers: { "user-agent": MUSIC_UA, referer: "https://www.deezer.com/" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(9000)
+    });
+    if (!upstream.ok) return response.sendStatus(404);
+    const type = String(upstream.headers.get("content-type") || "");
+    if (!type.startsWith("image/")) return response.sendStatus(502);
+    response.setHeader("Cache-Control", "public, max-age=86400");
+    response.type(type);
+    response.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch {
+    response.sendStatus(502);
+  }
+});
+app.get("/api/music/lyrics", async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  const track = musicClean(request.query.track).slice(0, 120);
+  const artist = musicClean(request.query.artist).slice(0, 120);
+  const album = musicClean(request.query.album).slice(0, 120);
+  const source = musicClean(request.query.source);
+  const id = musicClean(request.query.id);
+  const duration = Number(request.query.duration) || 0;
+  if (!track && !id) return response.status(400).json({ error: "Missing track name." });
+  const cacheKey = `lyrics:${track}|${artist}|${album}|${Math.round(duration)}|${source}|${id}`.toLowerCase();
+  try {
+    const data = await cachedMusic(cacheKey, 30 * 60 * 1000, async () => {
+      let synced = "";
+      let plain = "";
+      let sourceName = "";
+      if (track) {
+        const base = new URLSearchParams({ track_name: track });
+        if (artist) base.set("artist_name", artist);
+        if (album) base.set("album_name", album);
+        if (duration > 0 && duration < 36000) base.set("duration", String(Math.round(duration)));
+        try {
+          const found = await musicJson(`https://lrclib.net/api/get?${base}`);
+          if (found && (found.syncedLyrics || found.plainLyrics)) {
+            synced = String(found.syncedLyrics || ""); plain = String(found.plainLyrics || ""); sourceName = "lrclib";
+          }
+        } catch {}
+        if (!synced && !plain) {
+          try {
+            const search = new URLSearchParams({ track_name: track });
+            if (artist) search.set("artist_name", artist);
+            const list = await musicJson(`https://lrclib.net/api/search?${search}`);
+            const match = Array.isArray(list) ? list.find(item => item && (item.syncedLyrics || item.plainLyrics)) : null;
+            if (match) { synced = String(match.syncedLyrics || ""); plain = String(match.plainLyrics || ""); sourceName = "lrclib"; }
+          } catch {}
+        }
+      }
+      if (!synced && !plain && source === "netease" && /^\d{1,15}$/.test(id)) {
+        try {
+          const text = (await musicBody(`${MUSIC_METING}?server=netease&type=lrc&id=${id}`)).trim();
+          if (text && !/^[\[{<]/.test(text)) {
+            if (/\[\d{1,2}:\d{2}/.test(text)) synced = text; else plain = text;
+            sourceName = "meting";
+          }
+        } catch {}
+      }
+      if (!synced && !plain) throw new Error("No lyrics found");
+      return { syncedLyrics: synced, plainLyrics: plain, source: sourceName };
+    });
+    response.json(data);
+  } catch {
+    response.status(404).json({ error: "No lyrics found for this track." });
   }
 });
 // Extra Cloud catalogs: wasm.rip games and the gmshelf repositories. The gmshelf

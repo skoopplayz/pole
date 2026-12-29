@@ -4,6 +4,7 @@ import { connectFallback, createFallbackFrame } from "./fallback.js";
 import { createCloudPage } from "./cloud.js";
 import { createAiPage } from "./ai.js";
 import { createRobloxPage } from "./roblox.js";
+import { createMusicPage } from "./music.js";
 import { createExtensionsPage } from "./extensions.js";
 import { createKyroLauncher } from "./kyro.js";
 import { addressLabel } from "./address-display.js";
@@ -329,10 +330,10 @@ document.querySelector("#vpn-go")?.addEventListener("click", () => {
 function isUrl(value) { return /^(https?:\/\/|localhost(?::\d+)?(?:\/|$)|(?:[\w-]+\.)+[a-z]{2,}(?:\/|$))/i.test(value); }
 function resolveInput(value) { const trimmed = value.trim(); if (!trimmed) return null; if (/^about:blank$/i.test(trimmed)) return "about:blank"; const internal = internalFromUrl(trimmed); if (internal) return "polestar://" + internal; if (isUrl(trimmed)) return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`; return `${SEARCH_ENGINES[settings.searchEngine]}${encodeURIComponent(trimmed)}`; }
 function labelForUrl(url) { try { return new URL(url).hostname.replace(/^www\./, "") || "New Tab"; } catch { return "New Tab"; } }
-const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", extensions: "Extensions", settings: "Settings" };
-function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|extensions|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
+const INTERNAL_TITLES = { cloud: "Cloud", ai: "AI", roblox: "Roblox", music: "Music", extensions: "Extensions", settings: "Settings" };
+function internalFromUrl(url) { const match = /^polestar:\/\/(cloud|settings|ai|roblox|music|extensions|kyro|games)\/?$/i.exec(String(url || "").trim()); if (!match) return null; const name = match[1].toLowerCase(); return name === "kyro" || name === "games" ? "cloud" : name; }
 function internalTitle(internal) { return INTERNAL_TITLES[internal] || internal || ""; }
-function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : internal === "extensions" ? "puzzle" : "settings-2"; }
+function internalIcon(internal) { return internal === "cloud" ? "cloud" : internal === "ai" ? "sparkles" : internal === "music" ? "music" : internal === "extensions" ? "puzzle" : "settings-2"; }
 function internalIconMarkup(internal) { return internal === "roblox" ? '<img class="internal-icon-img" src="/roblox-logo.png" alt="">' : `<i data-lucide="${internalIcon(internal)}"></i>`; }
 function faviconForUrl(url) {
   try {
@@ -967,6 +968,7 @@ const roblox = createRobloxPage({
   getWisp: () => { try { return effectiveWispUrl(settings); } catch { return ""; } },
   playSound: (name) => sound.play(name)
 });
+const music = createMusicPage({ onRender: renderIcons, openExternal: url => { createTab(url); } });
 const extensions = createExtensionsPage({
   getInstalled: () => sapphire?.getInstalledExtensions() || [],
   onInstall: async (item) => {
@@ -1000,6 +1002,8 @@ const extensions = createExtensionsPage({
 });
 const robloxButton = document.querySelector("#roblox-button");
 if (robloxButton) robloxButton.onclick = () => openBloxPlayer();
+const musicButton = document.querySelector("#music-button");
+if (musicButton) musicButton.onclick = () => openInternal("music");
 const extensionsButton = document.querySelector("#extensions-button");
 if (extensionsButton) extensionsButton.onclick = () => openInternal("extensions");
 gamesButton.onclick = () => openInternal("cloud");
@@ -2950,7 +2954,7 @@ const toolbarSuggestions = bindSuggestions({
 });
 pageInput.addEventListener("blur", () => { pageInput.value = addressLabel(activeTab()); });
 function internalViewNodes() {
-  return { cloud: cloud.page, ai: ai.page, roblox: roblox.page, extensions: extensions.page, settings: elements.settingsForm };
+  return { cloud: cloud.page, ai: ai.page, roblox: roblox.page, music: music.page, extensions: extensions.page, settings: elements.settingsForm };
 }
 function showInternalView(name) {
   const views = internalViewNodes();
@@ -2980,6 +2984,7 @@ switchTab = function(id) {
     if (current.internal === "cloud") { renderIcons(); void cloud.load(); kyro?.sync?.(); }
     else if (current.internal === "ai") { renderIcons(); void ai.load(); }
     else if (current.internal === "roblox") { renderIcons(); roblox.ensureOpen?.(); roblox.syncWisp?.(); roblox.applyTheme(settings.theme); }
+    else if (current.internal === "music") { renderIcons(); music.load(); }
     else if (current.internal === "extensions") { renderIcons(); extensions.load(); }
     else { populateSettings(); populateExtraSettings(); soundToggle.checked = soundEnabled; renderSettingsEngines(); }
   }
