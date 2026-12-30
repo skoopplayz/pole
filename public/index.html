@@ -142,9 +142,10 @@
         <p class="connection-state" id="connection-state" role="status"><i></i> Checking Polestar Wisp status…</p>
       </div>
       <div class="settings-pane" data-pane="cloud">
+        <label class="toggle-row"><span><strong>Cloud with Proxy</strong><small>Play through the Ottaplay website inside the Polestar proxy. Off uses Kyro's direct WebRTC stream, with no Ottaplay page loaded.</small></span><input id="cloud-proxy-toggle" type="checkbox"><b></b></label>
         <label>Cloud stream quality<select id="cloud-stream-quality"><option value="standard">Standard</option><option value="high">High (uses more resources)</option><option value="veryhigh">Very-High (uses more resources)</option><option value="top">Top (maximum resources)</option></select></label>
         <label class="toggle-row"><span><strong>Adaptive stream quality</strong><small>Lower the selected stream quality when frames drop, and raise it again when the stream is smooth.</small></span><input id="cloud-quality-toggle" type="checkbox" checked /><b></b></label>
-        <p class="setting-help">Higher cloud quality uses more bandwidth and server resources. Kyro Cloud can refuse higher quality on new accounts; the game then stays at Standard. Each cloud game uses a new account made through Tor, from the ready pool when it is available. Changes apply to the next cloud game.</p>
+        <p class="setting-help">With Cloud with Proxy off, Kyro Cloud plays in the direct WebRTC player at Standard quality. Kyro Cloud can refuse higher quality on new accounts; the game then stays at Standard. Stream quality and adaptive quality apply only to Cloud with Proxy. Each cloud game uses a new account made through Tor, from the ready pool when it is available, and collects the daily check-ins on Ottaplay's gifts page. Changes apply to the next cloud game.</p>
       </div>
       <div class="settings-pane" data-pane="appearance">
         <p class="setting-title">Theme</p>

@@ -1,6 +1,13 @@
 const OTTAPLAY = "https://www.ottaplay.com";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function formatSessionTime(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return String(minutes).padStart(2, "0") + ":" + String(rest).padStart(2, "0");
+}
+
 const STEPS = [
   { id: "open", label: "Connecting", title: "Preparing your game", text: "Getting everything ready…" },
   { id: "account", label: "Setting up", title: "Setting up your game", text: "This can take a moment…" },
@@ -191,11 +198,16 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
         <button type="button" class="kyro-loader-retry" hidden>Try again</button>
       </div>
     </div>
+    <div class="kyro-direct" hidden>
+      <video class="kyro-video" playsinline muted disablepictureinpicture disableremoteplayback></video>
+      <button type="button" class="kyro-audio-btn" hidden>Click to allow sound</button>
+    </div>
     <div class="kyro-live-bar" hidden>
       <img class="kyro-live-logo" src="/ottaplay-logo.png" alt="" />
       <span class="kyro-live-title"></span>
       <span class="kyro-live-hint" role="status" aria-live="polite"></span>
       <button type="button" class="kyro-live-exit">Exit game</button>
+      <span class="kyro-live-timer" role="timer" aria-live="off" hidden></span>
     </div>`;
   const endedAlert = document.createElement("div");
   endedAlert.className = "kyro-ended-alert";
@@ -222,6 +234,10 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   const liveTitle = loader.querySelector(".kyro-live-title");
   const liveHint = loader.querySelector(".kyro-live-hint");
   const liveExit = loader.querySelector(".kyro-live-exit");
+  const liveTimer = loader.querySelector(".kyro-live-timer");
+  const directStage = loader.querySelector(".kyro-direct");
+  const directVideo = loader.querySelector(".kyro-video");
+  const audioButton = loader.querySelector(".kyro-audio-btn");
 
   function hostElement() {
     try { return typeof getHost === "function" ? getHost() : null; } catch { return null; }
@@ -290,6 +306,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   let coverUrl = "";
   let coverToken = 0;
   let liveStartedAt = 0;
+  let direct = null;
+  let timerInterval = null;
+  let timerDeadline = 0;
 
   // ---------- loader ----------
   function setText(text) {
@@ -345,6 +364,9 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     loader.hidden = false;
     loader.classList.remove("is-live", "has-error");
     liveBar.hidden = true;
+    directStage.hidden = true;
+    audioButton.hidden = true;
+    stopLiveTimer();
     retryButton.hidden = true;
     cancelButton.textContent = "Cancel";
     liveTitle.textContent = game ? game.name : "Cloud game";
@@ -369,6 +391,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   }
 
   function detachFrame() {
+    stopLiveTimer();
     stopPlayerStyling();
     if (pixelTimer) {
       clearInterval(pixelTimer);
@@ -387,6 +410,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
   }
 
   function fail(message) {
+    stopDirect(true);
     detachFrame();
     exitCloudFullscreen();
     loader.classList.remove("is-live");
@@ -402,6 +426,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     generation += 1;
     if (accountAbort) { try { accountAbort.abort(); } catch {} accountAbort = null; }
     liveStartedAt = 0;
+    stopDirect(true);
     detachFrame();
     exitCloudFullscreen();
     forgetActiveGame();
@@ -806,15 +831,646 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
       }
       endedChecks = 0;
       ensurePlayerWindow(current);
-      if (liveStartedAt) {
-        const left = 20 * 60 * 1000 - (Date.now() - liveStartedAt);
-        if (left > 0 && left <= 60 * 1000) liveHint.textContent = "Less than 1 minute left in this 20-minute session";
-      }
       if (adaptiveQuality()) adaptStreamQuality(current, true);
       else lockCloudPixels(current, true);
     };
     apply();
     pixelTimer = setInterval(apply, 1000);
+  }
+
+  // ---------- session timer ----------
+  function renderLiveTimer() {
+    if (!timerDeadline) return;
+    const left = Math.max(0, Math.ceil((timerDeadline - Date.now()) / 1000));
+    liveTimer.textContent = formatSessionTime(left);
+    liveTimer.title = "Time left in this game";
+    liveTimer.setAttribute("aria-label", left + " seconds left in this game");
+    liveTimer.classList.toggle("is-low", left > 0 && left <= 60);
+  }
+  function stopLiveTimer() {
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    timerDeadline = 0;
+    liveTimer.hidden = true;
+    liveTimer.textContent = "";
+    liveTimer.classList.remove("is-low");
+    liveTimer.removeAttribute("aria-label");
+    liveTimer.removeAttribute("title");
+  }
+  function startLiveTimer(deadline) {
+    timerDeadline = Number(deadline) || 0;
+    liveTimer.hidden = !timerDeadline;
+    renderLiveTimer();
+    if (timerInterval) clearInterval(timerInterval);
+    timerInterval = setInterval(renderLiveTimer, 1000);
+  }
+  function setLiveTimerDeadline(deadline) {
+    if (!deadline) return;
+    timerDeadline = deadline;
+    if (!liveTimer.hidden) renderLiveTimer();
+  }
+
+  // ---------- direct stream (Kyro WebRTC, no Ottaplay website) ----------
+  // Same connection and input protocol as kyro-cloud/cloud.html, inside the
+  // Polestar live overlay. Cloud with Proxy keeps the old website player.
+  const GAMEPAD_BTN_MASK = [4096, 8192, 16384, 32768, 256, 512, 0, 0, 32, 16, 64, 128, 1, 2, 4, 8, 0];
+  const CURSOR_MIME = { 0: "image/x-icon", 1: "image/jpeg", 2: "image/png", 3: "image/gif" };
+
+  function cloudWithProxy() {
+    try { return Boolean(getSettings?.()?.cloudWithProxy); } catch { return false; }
+  }
+
+  function quitDirect(uuid) {
+    if (!uuid) return;
+    try {
+      fetch("/api/cloud/quit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uuid }),
+        keepalive: true
+      }).catch(() => {});
+    } catch {}
+  }
+
+  async function directApi(path, { body = {}, timeout = 30000 } = {}) {
+    const init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store"
+    };
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") init.signal = AbortSignal.timeout(timeout);
+    const response = await fetch(path, init);
+    let data = null;
+    try { data = await response.json(); } catch {}
+    if (!response.ok) {
+      const error = new Error((data && data.error) || `The cloud service returned HTTP ${response.status}.`);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    if (!data || typeof data !== "object") throw new Error("The cloud service returned an invalid answer.");
+    return data;
+  }
+
+  function addDirectListener(state, target, type, handler, options) {
+    target.addEventListener(type, handler, options);
+    state.listeners.push(() => { try { target.removeEventListener(type, handler, options); } catch {} });
+  }
+
+  function directSignal(state, payload) {
+    const ws = state.ws;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try { ws.send(JSON.stringify(payload)); } catch {}
+    }
+  }
+
+  function directSend(state, buffer) {
+    const dc = state.dc;
+    if (dc && dc.readyState === "open") {
+      try { dc.send(buffer); } catch {}
+    }
+  }
+
+  function directSendKey(state, keyCode, isDown) {
+    const code = Number(keyCode);
+    if (!Number.isFinite(code) || code <= 0) return;
+    if (isDown) state.activeKeys.add(code); else state.activeKeys.delete(code);
+    const buf = new ArrayBuffer(24);
+    const view = new DataView(buf);
+    view.setUint8(0, 1); view.setUint8(2, 1); view.setUint8(3, 1);
+    view.setUint16(4, code);
+    view.setUint8(6, isDown ? 1 : 0);
+    let offset = 7;
+    for (const key of state.activeKeys) {
+      if (key !== code && key > 0 && key < 255 && offset < 21) {
+        view.setUint16(offset, key); offset += 2;
+        view.setUint8(offset, 1); offset += 1;
+      }
+    }
+    view.setUint8(offset, 255); offset += 1;
+    view.setUint8(1, offset - 1);
+    directSend(state, buf.slice(0, offset));
+  }
+
+  function directVideoRect() {
+    const rect = directVideo.getBoundingClientRect();
+    const vw = directVideo.videoWidth || rect.width;
+    const vh = directVideo.videoHeight || rect.height;
+    const scale = vw > 0 && vh > 0 && rect.width > 0 && rect.height > 0 ? Math.min(rect.width / vw, rect.height / vh) : 1;
+    const width = vw * scale;
+    const height = vh * scale;
+    return { left: rect.left + (rect.width - width) / 2, top: rect.top + (rect.height - height) / 2, width, height };
+  }
+
+  function directSendMouse(state, moveX, moveY, scroll) {
+    const rect = directVideoRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    const dx = Math.max(-127, Math.min(127, Math.round(Number(moveX) || 0)));
+    const dy = Math.max(-127, Math.min(127, Math.round(Number(moveY) || 0)));
+    const absX = Math.floor(((state.curX - rect.left) / rect.width) * 10000);
+    const absY = Math.floor(((state.curY - rect.top) / rect.height) * 10000);
+    const buf = new ArrayBuffer(12);
+    const view = new DataView(buf);
+    view.setUint8(0, 1); view.setUint8(1, 11); view.setUint8(2, 2); view.setUint8(3, 8);
+    view.setUint16(4, Math.max(0, Math.min(10000, absX)));
+    view.setUint16(6, Math.max(0, Math.min(10000, absY)));
+    view.setInt8(8, dx); view.setInt8(9, dy);
+    view.setUint8(10, state.mouseButtons & 255);
+    view.setInt8(11, Math.max(-127, Math.min(127, Math.round(Number(scroll) || 0))));
+    directSend(state, buf);
+  }
+
+  function directSendGamepad(state) {
+    let pads = [];
+    try { pads = Array.from((navigator.getGamepads && navigator.getGamepads()) || []); } catch { return; }
+    for (let index = 0; index < pads.length; index += 1) {
+      const pad = pads[index];
+      if (!pad) continue;
+      let mask = 0, leftTrigger = 0, rightTrigger = 0;
+      for (let b = 0; b < Math.min(pad.buttons.length, 17); b += 1) {
+        const button = pad.buttons[b];
+        const pressed = typeof button === "object" ? button.pressed : button > 0;
+        const value = typeof button === "object" ? button.value : button;
+        if (!pressed) continue;
+        if (b === 6) leftTrigger = Math.round((Number(value) || 0) * 255);
+        else if (b === 7) rightTrigger = Math.round((Number(value) || 0) * 255);
+        else mask |= GAMEPAD_BTN_MASK[b] || 0;
+      }
+      const axes = pad.axes || [];
+      const lx = axes[0] ? Math.round(32767 * axes[0]) : 0;
+      const ly = axes[1] ? Math.round(-32767 * axes[1]) : 0;
+      const rx = axes[2] ? Math.round(32767 * axes[2]) : 0;
+      const ry = axes[3] ? Math.round(-32767 * axes[3]) : 0;
+      const buf = new ArrayBuffer(17);
+      const view = new DataView(buf);
+      view.setUint8(0, 1); view.setUint8(1, 16); view.setUint8(2, 3); view.setUint8(3, 2);
+      view.setUint8(4, index & 255); view.setUint16(5, mask);
+      view.setUint8(7, leftTrigger); view.setUint8(8, rightTrigger);
+      view.setInt16(9, lx); view.setInt16(11, ly); view.setInt16(13, rx); view.setInt16(15, ry);
+      directSend(state, buf);
+    }
+  }
+
+  function setupDirectCursor(state, dc) {
+    dc.onmessage = (event) => {
+      if (direct !== state || !(event.data instanceof ArrayBuffer)) return;
+      const view = new DataView(event.data);
+      if (view.byteLength > 4 && view.getUint8(0) === 163 && view.getUint8(1) === 6) {
+        if (view.byteLength <= 32) {
+          directVideo.style.cursor = "none";
+          if (state.cursorUrl) { try { URL.revokeObjectURL(state.cursorUrl); } catch {} state.cursorUrl = ""; }
+        } else {
+          const type = CURSOR_MIME[view.getUint8(2)] || "image/png";
+          const hotX = view.getUint8(3);
+          const hotY = view.getUint8(4);
+          const blob = new Blob([event.data.slice(5)], { type });
+          if (state.cursorUrl) { try { URL.revokeObjectURL(state.cursorUrl); } catch {} }
+          state.cursorUrl = URL.createObjectURL(blob);
+          directVideo.style.cursor = `url(${state.cursorUrl}) ${hotX} ${hotY}, default`;
+          if (state.pointerLocked && document.pointerLockElement === directVideo) { try { document.exitPointerLock(); } catch {} }
+        }
+      }
+    };
+  }
+
+  function setupDirectInput(state) {
+    const move = (event) => {
+      if (direct !== state || !state.live) { state.curX = event.clientX; state.curY = event.clientY; return; }
+      if (event.target && event.target.closest && event.target.closest(".kyro-live-bar, .kyro-audio-btn")) return;
+      if (!state.focused) { state.curX = event.clientX; state.curY = event.clientY; return; }
+      const dx = event.movementX || 0;
+      const dy = event.movementY || 0;
+      if (state.pointerLocked) {
+        const rect = directVideoRect();
+        state.vMouseX = Math.max(0, Math.min(rect.width, state.vMouseX + dx));
+        state.vMouseY = Math.max(0, Math.min(rect.height, state.vMouseY + dy));
+        state.curX = rect.left + state.vMouseX;
+        state.curY = rect.top + state.vMouseY;
+      } else {
+        state.curX = event.clientX;
+        state.curY = event.clientY;
+      }
+      directSendMouse(state, dx, dy, 0);
+    };
+    const down = (event) => {
+      if (direct !== state || !state.live) return;
+      state.focused = true;
+      state.curX = event.clientX;
+      state.curY = event.clientY;
+      if (directVideo.style.cursor === "none" && !state.pointerLocked) {
+        try {
+          const result = directVideo.requestPointerLock?.();
+          if (result && typeof result.catch === "function") result.catch(() => {});
+        } catch {}
+      }
+      state.mouseButtons = event.buttons || 0;
+      directSendMouse(state, 0, 0, 0);
+    };
+    const up = (event) => {
+      if (direct !== state || !state.live || !state.focused) return;
+      state.mouseButtons = event.buttons || 0;
+      directSendMouse(state, 0, 0, 0);
+    };
+    const wheel = (event) => {
+      if (direct !== state || !state.live) return;
+      event.preventDefault();
+      state.focused = true;
+      directSendMouse(state, 0, 0, event.deltaY > 0 ? -1 : 1);
+    };
+    const contextMenu = (event) => { if (direct === state && state.live) event.preventDefault(); };
+    const doubleClick = (event) => {
+      if (direct !== state || !state.live) return;
+      event.preventDefault();
+      try {
+        if (document.fullscreenElement) exitCloudFullscreen();
+        else {
+          const result = loader.requestFullscreen?.();
+          if (result && typeof result.catch === "function") result.catch(() => {});
+        }
+      } catch {}
+    };
+    const keyDown = (event) => {
+      if (direct !== state || !state.live || !endedAlert.hidden) return;
+      if (handleFullscreenEscape(event)) return;
+      if (event.target && event.target.closest && event.target.closest(".kyro-live-bar, .kyro-audio-btn")) return;
+      if (typingInField()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      directSendKey(state, event.keyCode || event.which, true);
+    };
+    const keyUp = (event) => {
+      if (direct !== state || !state.live || !endedAlert.hidden) return;
+      if (event.target && event.target.closest && event.target.closest(".kyro-live-bar, .kyro-audio-btn")) return;
+      if (typingInField()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      directSendKey(state, event.keyCode || event.which, false);
+    };
+    const pointerLockChange = () => {
+      if (direct !== state) return;
+      state.pointerLocked = document.pointerLockElement === directVideo;
+      if (state.pointerLocked) {
+        const rect = directVideoRect();
+        state.vMouseX = Math.max(0, Math.min(rect.width, state.curX - rect.left));
+        state.vMouseY = Math.max(0, Math.min(rect.height, state.curY - rect.top));
+      }
+    };
+    const audioClick = (event) => {
+      event.stopPropagation();
+      try { directVideo.muted = false; directVideo.play().catch(() => {}); } catch {}
+      audioButton.hidden = true;
+    };
+    addDirectListener(state, directVideo, "playing", () => { if (direct === state && !state.live && state.pc) onDirectLive(state); });
+    addDirectListener(state, window, "mousemove", move, true);
+    addDirectListener(state, directVideo, "mousedown", down);
+    addDirectListener(state, window, "mouseup", up, true);
+    addDirectListener(state, directVideo, "wheel", wheel, { passive: false });
+    addDirectListener(state, directVideo, "contextmenu", contextMenu);
+    addDirectListener(state, directVideo, "dblclick", doubleClick);
+    addDirectListener(state, window, "keydown", keyDown, true);
+    addDirectListener(state, window, "keyup", keyUp, true);
+    addDirectListener(state, document, "pointerlockchange", pointerLockChange);
+    addDirectListener(state, audioButton, "click", audioClick);
+  }
+
+  function directInputLoop(state) {
+    if (direct !== state || state.stopped) return;
+    if (state.live) directSendGamepad(state);
+    state.inputRaf = requestAnimationFrame(() => directInputLoop(state));
+  }
+
+  function closeDirectPeer(state) {
+    if (!state) return;
+    if (state.connectTimer) { clearTimeout(state.connectTimer); state.connectTimer = 0; }
+    if (state.disconnectTimer) { clearTimeout(state.disconnectTimer); state.disconnectTimer = 0; }
+    if (state.ws) {
+      try { state.ws.onmessage = null; state.ws.onclose = null; state.ws.onerror = null; state.ws.onopen = null; state.ws.close(); } catch {}
+      state.ws = null;
+    }
+    if (state.pc) {
+      try {
+        state.pc.oniceconnectionstatechange = null;
+        state.pc.onicecandidate = null;
+        state.pc.ontrack = null;
+        state.pc.ondatachannel = null;
+        state.pc.close();
+      } catch {}
+      state.pc = null;
+    }
+    state.dc = null;
+    state.pendingCandidates = [];
+    state.remoteDescriptionSet = false;
+    state.focused = false;
+    state.pointerLocked = false;
+    state.activeKeys.clear();
+    state.mouseButtons = 0;
+    try { if (document.pointerLockElement === directVideo) document.exitPointerLock(); } catch {}
+    if (state.cursorUrl) { try { URL.revokeObjectURL(state.cursorUrl); } catch {} state.cursorUrl = ""; }
+    try { directVideo.style.cursor = ""; } catch {}
+    try { directVideo.pause(); } catch {}
+    try { directVideo.srcObject = null; } catch {}
+    try { directVideo.muted = true; } catch {}
+  }
+
+  function stopDirect(quit = true) {
+    const state = direct;
+    if (!state) return;
+    direct = null;
+    state.stopped = true;
+    if (state.tickTimer) { clearInterval(state.tickTimer); state.tickTimer = 0; }
+    if (state.pingTimer) { clearInterval(state.pingTimer); state.pingTimer = 0; }
+    if (state.inputRaf) { try { cancelAnimationFrame(state.inputRaf); } catch {} state.inputRaf = 0; }
+    const uuid = state.uuid;
+    if (state.controller) { try { state.controller.abort(); } catch {} }
+    closeDirectPeer(state);
+    for (const off of state.listeners) { try { off(); } catch {} }
+    state.listeners.length = 0;
+    directStage.hidden = true;
+    audioButton.hidden = true;
+    if (quit && uuid) quitDirect(uuid);
+  }
+
+  function endDirect(state, title, text) {
+    if (!state || direct !== state) return;
+    stop();
+    showEndedAlert(title || "Game session ended", text || "Pick a game to play again.");
+  }
+
+  function onDirectLive(state) {
+    if (!state || direct !== state || state.stopped || state.live) return;
+    if (state.connectTimer) { clearTimeout(state.connectTimer); state.connectTimer = 0; }
+    state.live = true;
+    liveStartedAt = Date.now();
+    liveHint.textContent = "";
+    directStage.hidden = false;
+    loader.classList.add("is-live");
+    liveBar.hidden = false;
+    audioButton.hidden = false;
+    try { directVideo.muted = true; directVideo.play().catch(() => {}); } catch {}
+    startLiveTimer(state.endsAt);
+    syncFullscreenGuard();
+    if (state.inputRaf) { try { cancelAnimationFrame(state.inputRaf); } catch {} }
+    state.inputRaf = requestAnimationFrame(() => directInputLoop(state));
+  }
+
+  function startDirectTimer(state) {
+    if (state.tickTimer) clearInterval(state.tickTimer);
+    state.tickTimer = setInterval(() => {
+      if (direct !== state || state.stopped) return;
+      const left = Math.max(0, Math.ceil((state.endsAt - Date.now()) / 1000));
+      if (left <= 0 && state.live) {
+        const minutes = Math.max(1, Math.round(state.maxSeconds / 60));
+        endDirect(state, minutes + " minute limit reached", "Your Cloud session reached its time limit. Pick a game to start a new one.");
+      }
+    }, 1000);
+    if (state.pingTimer) clearInterval(state.pingTimer);
+    state.pingTimer = setInterval(async () => {
+      if (direct !== state || state.stopped || !state.uuid) return;
+      try {
+        const response = await fetch("/api/cloud/ping", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uuid: state.uuid }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(10000)
+        });
+        const data = await response.json().catch(() => null);
+        if (direct !== state || state.stopped) return;
+        if (response.status === 404 || response.status === 410) {
+          const limited = Boolean(data && data.code === "out_of_time");
+          if (limited) endDirect(state, "20 minute limit reached", "Your Cloud session reached its time limit. Pick a game to start a new one.");
+          else endDirect(state, "Session ended", (data && data.error) || "The game session closed on the server. Pick a game to play again.");
+          return;
+        }
+        if (!response.ok || !data) return;
+        if (Number.isFinite(data.session_time_limit_seconds) && Number.isFinite(data.session_time_used_seconds)) {
+          state.maxSeconds = data.session_time_limit_seconds;
+          const left = Math.max(0, data.session_time_limit_seconds - data.session_time_used_seconds);
+          const localLeft = Math.max(0, (state.endsAt - Date.now()) / 1000);
+          if (Math.abs(left - localLeft) > 3 || localLeft <= 0) state.endsAt = Date.now() + left * 1000;
+          if (state.live) setLiveTimerDeadline(state.endsAt);
+        }
+      } catch {}
+    }, 15000);
+  }
+
+  function setupDirectPeer(state, data) {
+    let ws;
+    try { ws = new WebSocket(data.signaling_ws); } catch {
+      throw new Error("Could not reach the game stream service. Try again.");
+    }
+    state.ws = ws;
+    if (state.connectTimer) clearTimeout(state.connectTimer);
+    state.connectTimer = setTimeout(() => {
+      if (direct !== state || state.stopped || state.live) return;
+      endDirect(state, "The stream did not connect in time", "The game is not responding right now. Try again or pick another game.");
+    }, 165000);
+    ws.onmessage = async (event) => {
+      if (direct !== state || state.stopped) return;
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === "session_error") {
+        endDirect(state, "Could not connect to the game", msg.message || "The game did not start. Try again or pick another game.");
+        return;
+      }
+      if (msg.type === "session_end") {
+        endDirect(state, "Session ended", msg.message || "The game session ended. Pick a game to play again.");
+        return;
+      }
+      if (msg.type === "game_ready") {
+        if (state.pc) return;
+        let pc;
+        try {
+          pc = new RTCPeerConnection({ iceServers: Array.isArray(data.ice_servers) ? data.ice_servers : [] });
+        } catch {
+          endDirect(state, "Connection failed", "Could not create the game stream connection.");
+          return;
+        }
+        state.pc = pc;
+        state.pendingCandidates = [];
+        state.remoteDescriptionSet = false;
+        pc.addTransceiver("video", { direction: "recvonly" });
+        const dc = pc.createDataChannel("JYSDK", { id: 1, ordered: false, maxRetransmits: 0 });
+        dc.onopen = () => {
+          if (direct !== state) { try { dc.close(); } catch {} return; }
+          state.dc = dc;
+          setupDirectCursor(state, dc);
+        };
+        pc.ondatachannel = (ev) => {
+          if (ev.channel && ev.channel.label === "JYSDK" && direct === state) {
+            state.dc = ev.channel;
+            setupDirectCursor(state, ev.channel);
+          }
+        };
+        pc.ontrack = (ev) => {
+          if (direct !== state) return;
+          if (!directVideo.srcObject) directVideo.srcObject = new MediaStream();
+          try { directVideo.srcObject.addTrack(ev.track); } catch {}
+          directVideo.play().catch(() => {});
+        };
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) directSignal(state, { type: "rtc_candidate", candidate: ev.candidate.toJSON() });
+        };
+        pc.oniceconnectionstatechange = () => {
+          if (direct !== state || pc !== state.pc || state.stopped) return;
+          const ice = pc.iceConnectionState;
+          if (ice === "connected" || ice === "completed") {
+            if (state.disconnectTimer) { clearTimeout(state.disconnectTimer); state.disconnectTimer = 0; }
+            onDirectLive(state);
+          } else if (ice === "failed") {
+            endDirect(state, "Connection failed", "The game stream could not connect. Pick a game to play again.");
+          } else if (ice === "disconnected") {
+            if (state.disconnectTimer) clearTimeout(state.disconnectTimer);
+            state.disconnectTimer = setTimeout(() => {
+              if (direct === state && pc === state.pc && pc.iceConnectionState === "disconnected" && !state.stopped) {
+                endDirect(state, "Connection lost", "The game stream disconnected. Pick a game to play again.");
+              }
+            }, 4000);
+          }
+        };
+        try {
+          const offer = await pc.createOffer();
+          if (direct !== state || pc !== state.pc) return;
+          await pc.setLocalDescription(offer);
+          directSignal(state, { type: "rtc_offer", sdp: offer.sdp });
+        } catch {
+          endDirect(state, "Connection failed", "Could not create the game stream connection.");
+        }
+      } else if (msg.type === "rtc_answer") {
+        if (!state.pc) return;
+        const pc = state.pc;
+        pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).then(() => {
+          if (direct !== state || state.pc !== pc) return;
+          state.remoteDescriptionSet = true;
+          const queued = state.pendingCandidates.splice(0);
+          for (const candidate of queued) pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+        }).catch(() => {});
+      } else if (msg.type === "rtc_candidate") {
+        if (!state.pc || !msg.candidate) return;
+        const candidate = typeof msg.candidate === "string" ? { candidate: msg.candidate } : msg.candidate;
+        if (!state.remoteDescriptionSet) state.pendingCandidates.push(candidate);
+        else state.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+      }
+    };
+    ws.onclose = () => {
+      if (direct === state && !state.stopped) endDirect(state, "Connection closed", "The game stream closed. Pick a game to play again.");
+    };
+    ws.onerror = () => {
+      if (direct === state && !state.stopped) endDirect(state, "Connection error", "The game stream could not connect. Pick a game to try again.");
+    };
+  }
+
+  async function startDirectStream(state, stale) {
+    let data;
+    try {
+      data = await directApi("/api/cloud/game", { body: { uuid: state.uuid } });
+    } catch (error) {
+      if (stale()) return;
+      throw new Error((error && error.message) || "Could not open the game stream. Try again.");
+    }
+    if (stale() || direct !== state) { quitDirect(state.uuid); return; }
+    state.active = true;
+    state.maxSeconds = Math.max(60, Number(data.max_seconds) || 20 * 60);
+    state.endsAt = Date.now() + state.maxSeconds * 1000;
+    setText("Connecting to the game…");
+    startDirectTimer(state);
+    setupDirectInput(state);
+    setupDirectPeer(state, data);
+  }
+
+  async function runDirect(game, session) {
+    const stale = () => session !== generation;
+    const controller = new AbortController();
+    if (accountAbort) { try { accountAbort.abort(); } catch {} }
+    accountAbort = controller;
+    const state = {
+      generation: session, game, controller, uuid: "", active: false, live: false, stopped: false,
+      maxSeconds: 20 * 60, endsAt: 0, queueTracker: null, pc: null, ws: null, dc: null,
+      pendingCandidates: [], remoteDescriptionSet: false, connectTimer: 0, disconnectTimer: 0,
+      pingTimer: 0, tickTimer: 0, inputRaf: 0, activeKeys: new Set(), mouseButtons: 0,
+      curX: 0, curY: 0, vMouseX: 0, vMouseY: 0, pointerLocked: false, focused: false,
+      cursorUrl: "", listeners: []
+    };
+    direct = state;
+    setStep("account");
+    setText("Making a new Ottaplay account through Tor…");
+    let response;
+    try {
+      response = await fetch("/api/cloud/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+        body: JSON.stringify({ game_id: game.id, game_key: game.key || undefined, title: game.name, cover: game.cover || game.img || game.icon || "" }),
+        cache: "no-store",
+        signal: controller.signal
+      });
+    } catch {
+      if (stale() || controller.signal.aborted) return;
+      throw new Error("Could not reach the cloud service. Check that the Kyro service is running, then try again.");
+    }
+    if (stale() || controller.signal.aborted) return;
+    if (response.status === 404) {
+      throw new Error("The cloud service is not connected to Polestar. Set KYRO_INTERNAL_URL on the Polestar server, restart it, and check that the Kyro service is running.");
+    }
+    if (!response.ok || !response.body) {
+      let message = `The cloud service returned HTTP ${response.status}.`;
+      try { const data = await response.json(); if (data && data.error) message = data.error; } catch {}
+      throw new Error(message);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finished = false;
+    let streamError = "";
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        if (stale() || controller.signal.aborted) { try { reader.cancel(); } catch {} return; }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let index;
+        while ((index = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line || line.startsWith(":")) continue;
+          let msg;
+          try { msg = JSON.parse(line); } catch { continue; }
+          if (stale() || controller.signal.aborted) { try { reader.cancel(); } catch {} return; }
+          if (msg.uuid && !state.uuid) state.uuid = msg.uuid;
+          if (msg.status === "reserving") {
+            setText("Making a new Ottaplay account through Tor…");
+          } else if (msg.status === "account_ready") {
+            setStep("account");
+            setText(msg.pooled ? "Account ready. Opening a game slot on Ottaplay…" : "New account ready. Opening a game slot on Ottaplay…");
+          } else if (msg.status === "requesting_game") {
+            setText("Opening a game slot on Ottaplay…");
+          } else if (msg.status === "queue" && msg.queue_pos != null) {
+            if (!state.queueTracker) state.queueTracker = createQueueTracker();
+            state.queueTracker.update(Math.max(1, (Number(msg.queue_pos) || 0) + 1));
+            setStep("queue");
+            queueLabel(state.queueTracker);
+          } else if (msg.status === "finished_queue") {
+            finished = true;
+            setStep("launch");
+            setText("Your turn. Starting your game…");
+          } else if (msg.status === "error") {
+            streamError = msg.error || "Could not start the game. Try again in a moment.";
+          }
+          if (finished || streamError) break;
+        }
+        if (finished || streamError) break;
+      }
+    } catch {
+      if (stale() || controller.signal.aborted) return;
+      throw new Error("The cloud service stopped while starting the game. Try again.");
+    } finally {
+      try { reader.cancel(); } catch {}
+      if (accountAbort === controller) accountAbort = null;
+    }
+    if (stale() || direct !== state) return;
+    if (streamError) throw new Error(streamError);
+    if (!finished || !state.uuid) throw new Error("The cloud service closed before the game was ready. Try again.");
+    await startDirectStream(state, stale);
   }
 
   // Find the site's queue component that holds the live queue state.
@@ -1228,9 +1884,21 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     warmPool(true);
     currentGame = game;
     const session = ++generation;
+    stopDirect(true);
     detachFrame();
     resetLoader(game);
     rememberActiveGame(game);
+    if (!cloudWithProxy()) {
+      try {
+        await runDirect(game, session);
+      } catch (error) {
+        if (session === generation) {
+          console.error("[kyro]", error);
+          fail(error && error.message ? error.message : undefined);
+        }
+      }
+      return;
+    }
     const iframe = document.createElement("iframe");
     iframe.className = "kyro-frame";
     iframe.title = game && game.name ? game.name : "Cloud game";
@@ -1404,6 +2072,7 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     liveBar.hidden = false;
     liveStartedAt = Date.now();
     liveFrame = iframe;
+    startLiveTimer(liveStartedAt + 20 * 60 * 1000);
     startPlayerStyling(iframe);
     syncFullscreenGuard();
     focusGame(iframe);
@@ -1417,5 +2086,5 @@ export function createKyroLauncher({ createFrame, releaseFrame, getHost, request
     return true;
   }
 
-  return { start, stop, restart, sync: syncMount, savedGame: readActiveGame, isLive: () => Boolean(liveFrame), isOpen: () => !loader.hidden };
+  return { start, stop, restart, sync: syncMount, savedGame: readActiveGame, isLive: () => Boolean(liveFrame) || Boolean(direct && direct.live), isOpen: () => !loader.hidden };
 }

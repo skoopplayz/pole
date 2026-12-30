@@ -637,6 +637,10 @@ function createCloudRouter({
       }
       reservation.account = account;
       reservation.sn = account.sn;
+      if (api.collectGifts) {
+        try { await api.collectGifts(account, 'session'); } catch {}
+        if (!manager.reservations.has(uuid) || reservation.closing) return;
+      }
       push({ status: 'account_ready', uuid, pooled: Boolean(account.pooled), pool: manager.poolStatus() });
 
       push({ status: 'requesting_game', uuid });

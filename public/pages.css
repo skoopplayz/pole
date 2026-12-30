@@ -335,6 +335,7 @@ body.reduce-motion :is(.cloud-skeleton,.cloud-cover-placeholder,.cloud-cover-pla
 .kyro-loader:not(.is-live) { top:var(--kyro-top,0px); }
 .kyro-loader[hidden] { display:none; }
 /* A live game and native full screen fill the whole window, above the sidebar. */
+.internal-panel:has(.kyro-loader.is-live) { z-index:30; }
 .kyro-loader.is-live,
 .kyro-loader:fullscreen { inset:0 !important; width:100vw; height:100vh; }
 .kyro-loader.is-live { background:#000; }
@@ -344,6 +345,18 @@ body.reduce-motion :is(.cloud-skeleton,.cloud-cover-placeholder,.cloud-cover-pla
   opacity:0; pointer-events:none; z-index:0;
 }
 .kyro-loader.is-live .kyro-frame { opacity:1; pointer-events:auto; z-index:1; top:42px; height:calc(100% - 42px); }
+.kyro-direct { position:absolute; inset:0; display:none; overflow:hidden; background:#000; z-index:1; }
+.kyro-direct[hidden] { display:none !important; }
+.kyro-loader.is-live .kyro-direct { display:block; top:42px; height:calc(100% - 42px); }
+.kyro-video { display:block; width:100%; height:100%; object-fit:contain; background:#000; outline:none; }
+.kyro-audio-btn {
+  position:absolute; left:50%; bottom:18px; transform:translateX(-50%); z-index:2;
+  height:34px; padding:0 16px; border-radius:999px; border:1px solid #ffffff44;
+  background:#000000b3; color:#fff; font:inherit; font-size:12px; font-weight:600; cursor:pointer;
+  backdrop-filter:blur(8px);
+}
+.kyro-audio-btn:hover { background:#000000d9; }
+.kyro-audio-btn[hidden] { display:none; }
 .kyro-loader-page {
   position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; justify-content:center;
   gap:28px; width:100%; height:100%; padding:24px; text-align:center;
@@ -417,6 +430,13 @@ body[data-theme=light] .kyro-loader.has-error .kyro-loader-text { color:#c0392b;
   background:var(--chrome-tile); color:var(--ink); font-size:12px; cursor:pointer;
 }
 .kyro-live-exit:hover { background:color-mix(in srgb,var(--ink) 9%,var(--chrome-tile)); }
+.kyro-live-timer {
+  flex:none; min-width:56px; height:28px; padding:0 10px; display:inline-flex; align-items:center; justify-content:center;
+  border-radius:999px; border:1px solid var(--chrome-edge); background:var(--chrome-tile);
+  color:var(--ink); font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:.02em;
+}
+.kyro-live-timer[hidden] { display:none; }
+.kyro-live-timer.is-low { color:#e97070; border-color:color-mix(in srgb,#e97070 45%,transparent); }
 @media(max-width:560px) {
   .kyro-loader-page { gap:22px; }
   .kyro-loader-spinner { width:38px; height:38px; border-width:3px; }

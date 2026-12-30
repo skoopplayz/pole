@@ -147,6 +147,90 @@ async function accountPost(account, pathname, fields = {}) {
   return json;
 }
 
+// Daily check-ins and weekly rewards from Ottaplay's gifts page. Rewards are
+// claimed right after an account is made or signed in, so the next game gets
+// them. Every failure is logged and ignored: a launch never waits on gifts.
+const giftCollected = new Map();
+function giftSummary(items) {
+  const parts = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item) continue;
+    const goods = item.goods !== undefined && item.goods !== null ? item.goods : item.num;
+    const hasGoods = goods !== undefined && goods !== null && String(goods) !== '';
+    const name = item.goods_name ? String(item.goods_name) : '';
+    if (item.type === 1 && hasGoods) parts.push(`gold x ${goods}`);
+    else if (item.type === 2 && hasGoods) parts.push(`active value x ${goods}`);
+    else if (item.type === 3 && name && hasGoods) parts.push(`${name} x ${goods}`);
+    else if ((item.type === 4 || item.type === 5) && name && hasGoods) parts.push(`${name} x ${goods} mins`);
+  }
+  return parts;
+}
+
+async function collectDailyGifts(account, tag = 'session') {
+  if (!account || !account.token || !account.tokenRaw) return { ok: false, skipped: true };
+  const key = String(account.sn || account.email || '');
+  const day = new Date().toISOString().slice(0, 10);
+  if (key && giftCollected.get(key) === day) return { ok: true, skipped: true };
+  const result = { ok: true, signed: false, awards: 0, rewards: [] };
+  try {
+    let week = null;
+    try { week = await accountPost(account, '/api/sign/week', {}); } catch (e) {
+      log(`gifts ${tag}: sign/week failed for ${key}: ${e.message}`);
+    }
+    const alreadySigned = Boolean(week && week.data && week.data.is_done);
+    if (!alreadySigned) {
+      try {
+        const res = await accountPost(account, '/api/sign/signIn', {});
+        if (res && Number(res.status) === 200) {
+          result.signed = true;
+          result.rewards.push(...giftSummary(res.data && res.data.list));
+        } else {
+          log(`gifts ${tag}: signIn refused for ${key}: ${res && res.msg ? res.msg : 'status ' + (res && res.status)}`);
+        }
+      } catch (e) {
+        log(`gifts ${tag}: signIn failed for ${key}: ${e.message}`);
+      }
+    }
+    try {
+      const weekRewards = await accountPost(account, '/api/actives/week', {});
+      const data = (weekRewards && weekRewards.data) || {};
+      const stages = data.list && typeof data.list === 'object' ? data.list : {};
+      const progress = Number(data.actives) || 0;
+      for (const entry of Object.values(stages)) {
+        for (const reward of Array.isArray(entry) ? entry : [entry]) {
+          if (!reward || reward.has_done || !reward.id) continue;
+          if (progress < (Number(reward.stage_value) || 0)) continue;
+          try {
+            const award = await accountPost(account, '/api/actives/award', { award_id: reward.id });
+            if (award && Number(award.status) === 200) {
+              result.awards += 1;
+              result.rewards.push(...giftSummary(award.data && award.data.list));
+            } else {
+              log(`gifts ${tag}: award ${reward.id} refused for ${key}: ${award && award.msg ? award.msg : 'status ' + (award && award.status)}`);
+            }
+          } catch (e) {
+            log(`gifts ${tag}: award ${reward.id} failed for ${key}: ${e.message}`);
+          }
+        }
+      }
+    } catch (e) {
+      log(`gifts ${tag}: actives/week failed for ${key}: ${e.message}`);
+    }
+    if (key) {
+      giftCollected.set(key, day);
+      if (giftCollected.size > 500) giftCollected.delete(giftCollected.keys().next().value);
+    }
+    if (result.signed || result.awards) {
+      const extra = result.rewards.length ? `: ${result.rewards.join('; ')}` : '';
+      log(`gifts ${tag}: ${key} signed=${result.signed} awards=${result.awards}${extra}`);
+    }
+    return result;
+  } catch (e) {
+    log(`gifts ${tag}: failed for ${key}: ${e.message}`);
+    return { ok: false, error: e.message };
+  }
+}
+
 function decryptPlayData(result) {
   const decipher = crypto.createDecipheriv('aes-256-cbc', AES_KEY, AES_IV);
   const raw = decipher.update(result, 'base64', 'utf8') + decipher.final('utf8');
@@ -1386,6 +1470,7 @@ const cloudRouter = createCloudRouter({
     claimGame,
     applyServerData,
     applyInitialQuality,
+    collectGifts: collectDailyGifts,
   },
 });
 
@@ -1473,6 +1558,7 @@ app.post('/api/cloud/login', async (req, res) => {
     });
   }
   cloudLog(`sign-in ok for ${email}`);
+  await collectDailyGifts({ sn: login.sn, token: login.token, tokenRaw: login.tokenRaw, email }, 'login').catch(() => {});
   res.json({ ok: true, session: { token: login.token, tokenRaw: login.tokenRaw, sn: login.sn } });
 });
 
@@ -1600,6 +1686,8 @@ app.post('/otta/v1/createSession', async (req, res) => {
     if (!sessions.has(uuid)) return;
     session.account = account;
     session.sn = account.sn;
+    await collectDailyGifts(account, 'launch').catch(() => {});
+    if (!sessions.has(uuid)) return;
 
     push({ status: 'account_ready', uuid });
     push({ status: 'requesting_game', uuid });
