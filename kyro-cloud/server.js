@@ -1875,7 +1875,9 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 server.on('upgrade', (req, socket, head) => {
   let pathname = '';
   try { pathname = new URL(req.url, 'http://localhost').pathname; } catch {}
-  const match = pathname.match(/^\/otta\/v1\/signal\/([0-9a-f-]{36})$/i);
+  // Polestar's proxy forwards /api/cloud/signal/<uuid> unchanged, so accept
+  // both the launcher path and the cloud path here.
+  const match = pathname.match(/^\/(?:otta\/v1|api\/cloud)\/signal\/([0-9a-f-]{36})$/i);
   if (!match) return socket.destroy();
   const session = sessions.get(match[1]);
   const cloudReservation = cloudManager.reservations.get(match[1]);
