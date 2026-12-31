@@ -265,8 +265,8 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     if (!reservation || !reservation.account || !reservation.sc_id) return;
     try {
       const res = await servers().cost(reservation);
-      if (!res || res.status !== 200) {
-        log(`cost rejected on ${reservation.uuid.slice(0, 8)}: ${res && res.status}`);
+      if (!res || Number(res.status) !== 200) {
+        log(`cost rejected on ${reservation.uuid.slice(0, 8)}: ${res && (res.status != null ? res.status : 'no status')} raw=${JSON.stringify(res).slice(0, 600)}`);
         killReservation(reservation.uuid, 'cost_rejected');
         return;
       }
