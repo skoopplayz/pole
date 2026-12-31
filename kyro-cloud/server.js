@@ -1166,22 +1166,38 @@ async function stopGame(session) {
   }
 }
 
+// Same fields as the Ottaplay page (sc_id, game_type '1') plus the device
+// fields and user_token that accountPost adds.
+function requestCost(account, scId) {
+  return accountPost(account, '/userGame/cost', {
+    sc_id: String(scId),
+    game_type: '1',
+  });
+}
+
+// Ottaplay's page ends a session when /userGame/cost reports status 3013 (the
+// game server ended it). A 200 with no time left is also the end. Any other
+// reply is logged and ignored, so a valid session stays open.
+function costReportsOutOfTime(res) {
+  if (!res) return false;
+  const status = Number(res.status);
+  if (status === 3013) return true;
+  if (status === 200) {
+    const remain = Number(res.data && res.data.remain_times);
+    if (Number.isFinite(remain) && remain <= 0) return true;
+  }
+  return false;
+}
+
 async function doCost(session) {
   if (!session || !session.account || !session.sc_id) return;
   try {
-    const res = await accountPost(session.account, '/userGame/cost', {
-      sc_id: String(session.sc_id),
-      game_type: '1',
-    });
-    if (!res || Number(res.status) !== 200) {
-      log(`cost rejected on ${session.uuid.slice(0, 8)}: ${res && (res.status != null ? res.status : 'no status')} raw=${JSON.stringify(res).slice(0, 600)}`);
-      killSession(session.uuid, 'cost_rejected');
-      return;
-    }
-    const remain = Number(res.data && res.data.remain_times);
-    if (Number.isFinite(remain) && remain <= 0) {
-      killSession(session.uuid, 'out_of_time');
-    }
+    const res = await requestCost(session.account, session.sc_id);
+    const raw = JSON.stringify(res);
+    const tag = session.uuid.slice(0, 8);
+    const outOfTime = costReportsOutOfTime(res);
+    log(`cost check on ${tag}: status=${res && res.status != null ? res.status : 'none'}${outOfTime ? ' out of time' : ''} raw=${String(raw).slice(0, 600)}`);
+    if (outOfTime) killSession(session.uuid, 'out_of_time');
   } catch (e) {
     log('cost check failed: ' + e.message);
   }
@@ -1439,7 +1455,7 @@ const cloudManager = createSessionManager({
     pingTimeoutMs: PING_TIMEOUT_MS,
   },
   log: cloudLog,
-  servers: () => ({ WebSocket, decodeToken, stopGame, cost: doCost }),
+  servers: () => ({ WebSocket, decodeToken, stopGame, cost: (reservation) => requestCost(reservation.account, reservation.sc_id) }),
   createAccount: async ({ purpose }) => {
     cloudLog(`making an account for the ${purpose} through Tor`);
     return createOttaAccount(purpose || 'launch');

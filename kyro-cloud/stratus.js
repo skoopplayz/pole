@@ -265,13 +265,13 @@ function createSessionManager({ createAccount, log = () => {}, servers = () => [
     if (!reservation || !reservation.account || !reservation.sc_id) return;
     try {
       const res = await servers().cost(reservation);
-      if (!res || Number(res.status) !== 200) {
-        log(`cost rejected on ${reservation.uuid.slice(0, 8)}: ${res && (res.status != null ? res.status : 'no status')} raw=${JSON.stringify(res).slice(0, 600)}`);
-        killReservation(reservation.uuid, 'cost_rejected');
-        return;
-      }
-      const remain = Number(res.data && res.data.remain_times);
-      if (Number.isFinite(remain) && remain <= 0) killReservation(reservation.uuid, 'out_of_time');
+      const raw = JSON.stringify(res);
+      const tag = reservation.uuid.slice(0, 8);
+      const status = Number(res && res.status);
+      const remain = status === 200 ? Number(res.data && res.data.remain_times) : NaN;
+      const outOfTime = Boolean(res) && (status === 3013 || (status === 200 && Number.isFinite(remain) && remain <= 0));
+      log(`cost check on ${tag}: status=${res && res.status != null ? res.status : 'none'}${outOfTime ? ' out of time' : ''} raw=${String(raw).slice(0, 600)}`);
+      if (outOfTime) killReservation(reservation.uuid, 'out_of_time');
     } catch (error) {
       log('cost check failed: ' + (error && error.message));
     }
